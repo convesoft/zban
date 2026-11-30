@@ -1,8 +1,8 @@
 //! The pause point of the write path in a debug build
 //! (`ADR-DEBUG-PAUSE-POINT`), through the real binary: a write stops once its
 //! temporary file is written, before it is renamed or linked into place, and
-//! completes once the test removes `paused`. The Release workflow checks that
-//! a release build has none of it.
+//! completes once the test removes `paused`. A release build has none of it,
+//! which a check on a release binary shows, as `ADR-DEBUG-PAUSE-POINT` says.
 
 #![cfg(debug_assertions)]
 
