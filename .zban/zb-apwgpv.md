@@ -2,10 +2,11 @@
 title: Share the integration test helpers in tests/common
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: low
+parent: zb-ybvth5
+blocked_by:
+  - zb-ys313f
+  - zb-10p5bw
 created_at: 2026-11-22T14:29:23Z
 ---
 

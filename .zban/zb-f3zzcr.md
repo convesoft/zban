@@ -2,10 +2,8 @@
 title: Stop the guide snapshot tests racing in snapshot-update mode
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: low
+parent: zb-ybvth5
 created_at: 2026-11-22T14:29:23Z
 ---
 

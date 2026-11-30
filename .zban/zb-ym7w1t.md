@@ -2,10 +2,9 @@
 title: Close VER-CHECK gaps for interrupted-write temporary files and findings on moved files
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+parent: zb-ybvth5
+blocked_by:
+  - zb-kjnq43
 discovered_from: zb-a76tqw
 created_at: 2026-11-22T13:03:10Z
 ---
@@ -19,3 +18,5 @@ Two gaps between `VER-CHECK` and its tests, both older than zb-a76tqw and found 
 
 - [ ] Cover the temporary file of a real interrupted write through the binary, or record in `VER-CHECK` why the library check suffices
 - [ ] Reconcile `VER-CHECK`'s "untouched" with findings reported at a moved file's new path, in Mara, and test the result
+
+Note of 2026-11-30: zb-kjnq43 adds a debug-build pause point to the write path. Use it for the first task: stop the real binary after it has written its temporary file, end that process, and run `zban check` and `zban check --fix` against what it left behind.

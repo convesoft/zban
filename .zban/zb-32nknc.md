@@ -2,10 +2,9 @@
 title: Refuse an invalid tag in update --remove-tag
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+parent: zb-ybvth5
+blocked_by:
+  - zb-2aac1e
 discovered_from: zb-esx9nv
 created_at: 2026-11-22T14:01:49Z
 ---

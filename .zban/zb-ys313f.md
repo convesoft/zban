@@ -2,10 +2,10 @@
 title: Remove repeated whole-project work from show, list and Graph::new
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: low
+parent: zb-ybvth5
+blocked_by:
+  - zb-93yy22
 created_at: 2026-11-22T14:29:23Z
 ---
 

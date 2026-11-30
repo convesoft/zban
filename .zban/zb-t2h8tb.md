@@ -2,10 +2,7 @@
 title: Correct DES-AGENT-GUIDE on which commands the CLI guide lists
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+parent: zb-ybvth5
 discovered_from: zb-banzx5
 created_at: 2026-11-22T13:09:00Z
 ---
