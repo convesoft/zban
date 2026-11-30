@@ -1,6 +1,6 @@
 ---
 title: Fail update --remove-related when the link may be stored on a damaged issue
-status: todo
+status: in-progress
 type: bug
 tags:
   - audit
