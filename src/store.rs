@@ -465,8 +465,9 @@ impl Project {
             })
         })?;
         if placed.archived != file.archived {
-            // The new entry first: a power loss between the two syncs can
-            // then leave the file in both directories, never in neither.
+            // The destination first: once it and its own entry are durable,
+            // a power loss before the source is synced can leave both names,
+            // which `check` reports as `duplicate_id`.
             let dirs = [&placed.path, &file.path].map(|path| path.parent().unwrap_or(path));
             sync_dirs(&dirs, || {
                 format!("moved {} to {}", file.path.display(), placed.path.display())
@@ -631,8 +632,9 @@ fn unsupported(error: &io::Error) -> bool {
 /// linked or removed a file in them, so that the change survives a power
 /// loss (`ADR-DIRECTORY-SYNC`). Callers have released the lock on `.zban/`.
 /// Where the file system cannot sync a directory, the write goes on without
-/// it. Any other failure fails with `io`, saying with `done` that the change
-/// is in place, so that nobody repeats it.
+/// it. Any other failure stops at that directory and fails with `io`,
+/// saying with `done` which file or directory change is already applied,
+/// so that nobody repeats it.
 // @mara implements DES-SHARED-CORE
 fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
     for dir in dirs {
@@ -642,8 +644,8 @@ fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
             return Err(Error::new(
                 ErrorCode::Io,
                 format!(
-                    "{}, but cannot sync {}: {error}; the change is in place, but a power loss \
-                     may undo it, so do not repeat the command",
+                    "{}, but cannot sync {}: {error}; that change is already applied, but a \
+                     power loss may undo it, so do not repeat the command",
                     done(),
                     dir.display()
                 ),
