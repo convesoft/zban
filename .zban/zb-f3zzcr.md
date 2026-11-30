@@ -1,6 +1,6 @@
 ---
 title: Stop the guide snapshot tests racing in snapshot-update mode
-status: todo
+status: in-progress
 type: task
 priority: low
 parent: zb-ybvth5
