@@ -349,6 +349,35 @@ Rejected alternatives:
 
 ---
 
+<a id="01M8PW1XJDJE7ZF7EF3VFN56R7"></a>
+
+### Sync the directory after each rename, link or removal
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-DIRECTORY-SYNC |
+| Status | Accepted |
+| Justifies | [DES-SHARED-CORE](cli.mara.md#01M764FJ3ZNZPGXYJ4CS2QFHPK) |
+
+Each zban write syncs its temporary file before it renames or links the file into place, so an issue file always holds the old bytes or the new ones ([REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK)). The directory entry that a rename, link or removal changes can still be held in memory for a while after the call returns. A power loss in that time can undo a create, update, close or delete that zban reported as done, and can leave a closed issue's file in `.zban/` or a reopened one in the archive. This was found on 2026-11-30 while comparing zban's writes with Mara's, whose writer syncs the directory after each rename (`sync_directory` in `crates/mara/src/write.rs`, `DES-WRITE-PROCEDURE`); zban 0.1.0 behaves the same.
+
+After each rename, link or removal of a write, zban opens the directory that holds the changed entry and syncs it with `File::sync_all`, before the command takes its next step or reports the change. A move between `.zban/` and the archive syncs both directories, the one that gained the entry first, so that a power loss between the two syncs can leave the file in both directories, which `check` reports, but never in neither. A create in the archive also syncs `.zban/`, which holds the entry of an archive the create may have made, and `init` syncs the directory that holds the new `.zban/` once the configuration is in place. Deleting a temporary file that an interrupted write left, as `check --fix` does, is not synced: a power loss can then only bring back a leftover that `check` reports again.
+
+The sync happens after the exclusive lock of [ADR-WRITE-LOCK](#01M77YZD0BXR4H9NYMR7CFMW6R) is released. The lock lasts from the byte comparison until the rename or removal, which is all it needs to keep two zban processes from both passing the comparison, and holding it through the sync would make every other zban write and read wait for the disk too. Another zban process can therefore read a change in the moment before it is synced, as it can read any change that its writer has not reported yet; when it then writes into the same directory, its own sync makes that change durable as well.
+
+Where the file system cannot sync a directory, opening or syncing it fails as unsupported (`Unsupported`, or the raw errors that [ADR-WRITE-LOCK](#01M77YZD0BXR4H9NYMR7CFMW6R) lists) or with `EINVAL`, which `fsync(2)` documents for a file that does not support synchronization. zban then goes on without the sync, as it goes on without the lock. Any other failure fails the command with `io`. The rename or removal has happened by then, so the message says what is in place, such as `created .zban/zb-k3m9x2.md`, that a power loss may undo it, and not to repeat the command, which would create a second issue or append the same text twice. A close whose first sync fails stops before it moves the file, which `check --fix` then moves. Mara likewise reports a failed directory sync as an error that names the files it has already replaced.
+
+Proposed by the orchestrator of the 1.0.0-rc.2 milestone on 2026-11-30 (zb-10p5bw), after the maintainer pointed to Mara's write code; provisional until the maintainer has read it.
+
+Rejected alternatives:
+
+- **Sync inside the exclusive lock**, as Mara does. No zban process could read a change before it is durable, but every write and read would also wait for the syncs of other processes, and the lock would last past the rename that [ADR-WRITE-LOCK](#01M77YZD0BXR4H9NYMR7CFMW6R) ends it with.
+- **Report success when the sync fails**, perhaps with a warning. The change is in place, but success would promise a durability that the disk refused, and mutation results carry no warnings.
+- **Fail with `io` without saying that the change is in place.** A user or agent would repeat the command and create a duplicate issue or append text twice.
+- **Fail on every sync error**, as Mara does. zban would stop writing on file systems that cannot sync a directory, where it works today.
+
+---
+
 ## Risks
 
 ---

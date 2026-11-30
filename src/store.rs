@@ -7,7 +7,9 @@
 //! a lock on `.zban/` that lasts until the file is replaced. Reading the
 //! project holds the same lock, shared, from listing the directories until
 //! the listed files have been read, so that it never overlaps a rename
-//! (`ADR-WRITE-LOCK`).
+//! (`ADR-WRITE-LOCK`). Once the lock is released, each write syncs the
+//! directories it changed before it reports the change
+//! (`ADR-DIRECTORY-SYNC`).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
@@ -104,6 +106,7 @@ impl Project {
             let _ = fs::remove_dir(&dir);
             return Err(error);
         }
+        sync_dirs(&[&project.root], || format!("created {}", dir.display()))?;
         Ok(project)
     }
 
@@ -115,7 +118,9 @@ impl Project {
         if !self.add_file(&mut staged, &path, None, link)? {
             return Err(Error::io(&path, &io::ErrorKind::AlreadyExists.into()));
         }
-        Ok(())
+        // The temporary name goes before the directory is synced.
+        drop(staged);
+        sync_dirs(&[&self.dir()], || format!("wrote {}", path.display()))
     }
 
     /// Finds the project whose `.zban/config.toml` is nearest above `start`.
@@ -364,6 +369,10 @@ impl Project {
             let name = format!("{}.md", next_id()?);
             let path = dir.join(&name);
             if self.add_file(&mut staged, &path, Some(&other.join(&name)), link)? {
+                drop(staged);
+                // `.zban/` holds the entry of an archive created above.
+                let dirs: &[&Path] = if archived { &[&dir, &other] } else { &[&dir] };
+                sync_dirs(dirs, || format!("created {}", path.display()))?;
                 return Ok(self.file(path, archived, bytes));
             }
         }
@@ -423,6 +432,7 @@ impl Project {
             unchanged(file)?;
             staged.rename(&file.path)
         })?;
+        sync_dirs(&[dir], || format!("replaced {}", file.path.display()))?;
         Ok(self.file(file.path.clone(), file.archived, bytes))
     }
 
@@ -435,7 +445,7 @@ impl Project {
         let Some(issue) = &file.issue else {
             return Ok(file.clone());
         };
-        self.locked(|| {
+        let placed = self.locked(|| {
             let Some(target) = self.destination(file, issue.status.is_closed())? else {
                 return Ok(file.clone());
             };
@@ -453,7 +463,16 @@ impl Project {
                 archived: !file.archived,
                 ..file.clone()
             })
-        })
+        })?;
+        if placed.archived != file.archived {
+            // The new entry first: a power loss between the two syncs can
+            // then leave the file in both directories, never in neither.
+            let dirs = [&placed.path, &file.path].map(|path| path.parent().unwrap_or(path));
+            sync_dirs(&dirs, || {
+                format!("moved {} to {}", file.path.display(), placed.path.display())
+            })?;
+        }
+        Ok(placed)
     }
 
     /// The path `file` moves to so that it is archived exactly when `closed`,
@@ -504,6 +523,8 @@ impl Project {
             unchanged(file)?;
             fs::remove_file(&file.path).map_err(|error| Error::io(&file.path, &error))
         })?;
+        let dir = file.path.parent().unwrap_or(&file.path);
+        sync_dirs(&[dir], || format!("deleted {}", file.path.display()))?;
         Ok(file)
     }
 
@@ -604,6 +625,39 @@ fn unsupported(error: &io::Error) -> bool {
         || error
             .raw_os_error()
             .is_some_and(|code| UNSUPPORTED.contains(&code))
+}
+
+/// Flushes the entries of each of `dirs` to disk after a write has renamed,
+/// linked or removed a file in them, so that the change survives a power
+/// loss (`ADR-DIRECTORY-SYNC`). Callers have released the lock on `.zban/`.
+/// Where the file system cannot sync a directory, the write goes on without
+/// it. Any other failure fails with `io`, saying with `done` that the change
+/// is in place, so that nobody repeats it.
+// @mara implements DES-SHARED-CORE
+fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
+    for dir in dirs {
+        if let Err(error) = File::open(dir).and_then(|handle| handle.sync_all())
+            && !sync_unsupported(&error)
+        {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "{}, but cannot sync {}: {error}; the change is in place, but a power loss \
+                     may undo it, so do not repeat the command",
+                    done(),
+                    dir.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether syncing a directory failed with `error` because the file system
+/// cannot sync one: unsupported, or `EINVAL` (22 on Linux and macOS), which
+/// `fsync(2)` documents for a file that does not support synchronization.
+fn sync_unsupported(error: &io::Error) -> bool {
+    unsupported(error) || (cfg!(unix) && error.raw_os_error() == Some(22))
 }
 
 /// Whether linking a new file into place failed with `error` because the
