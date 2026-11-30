@@ -135,6 +135,7 @@ fn a_finding_on_a_file_that_fix_moves_is_reported_at_its_new_path() {
 /// (`ADR-DEBUG-PAUSE-POINT`) and killed there, which a release build cannot do.
 #[cfg(debug_assertions)]
 mod interrupted {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
@@ -157,17 +158,31 @@ mod interrupted {
         ".zban/.zban-0123456789abcdef.txt",
     ];
 
+    /// A writer that is meant to pause, which is killed and reaped when
+    /// dropped, so that it ends on every exit path of a test, a panic
+    /// included, before its pause directory and the fixture are removed.
+    struct Writer(Child);
+
+    impl Drop for Writer {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     /// Starts the real `zban` binary in `dir` with `ZBAN_TEST_PAUSE` set to
     /// `pauses`.
-    fn start(dir: &Path, pauses: &Path, args: &[&str]) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_zban"))
-            .current_dir(dir)
-            .args(args)
-            .env("ZBAN_TEST_PAUSE", pauses)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("zban runs")
+    fn start(dir: &Path, pauses: &Path, args: &[&str]) -> Writer {
+        Writer(
+            Command::new(env!("CARGO_BIN_EXE_zban"))
+                .current_dir(dir)
+                .args(args)
+                .env("ZBAN_TEST_PAUSE", pauses)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("zban runs"),
+        )
     }
 
     /// Waits until `child` creates `paused` in `pauses`, and returns the path
@@ -192,11 +207,12 @@ mod interrupted {
     /// nor removes anything, and returns the temporary file it leaves.
     fn interrupt(root: &Path, args: &[&str]) -> PathBuf {
         let pauses = temp_dir();
-        let mut child = start(root, pauses.path(), args);
-        let temporary = paused(&mut child, pauses.path());
-        child.kill().unwrap();
+        // Declared after `pauses`, so dropped before it.
+        let mut writer = start(root, pauses.path(), args);
+        let temporary = paused(&mut writer.0, pauses.path());
+        writer.0.kill().unwrap();
         let deadline = Instant::now() + LIMIT;
-        while child.try_wait().unwrap().is_none() {
+        while writer.0.try_wait().unwrap().is_none() {
             assert!(Instant::now() < deadline, "zban did not end once killed");
             thread::sleep(Duration::from_millis(5));
         }
@@ -205,20 +221,20 @@ mod interrupted {
     }
 
     /// Builds in `root` a project with one issue and the [`LOOKALIKES`], then
-    /// interrupts a `create` and an `update` of that issue. Returns the two
-    /// temporary files they leave, sorted.
-    fn interrupted_project(root: &Path) -> Vec<PathBuf> {
+    /// interrupts a `create` and an `update` of that issue. Returns the
+    /// project's files before the interrupted writes, and the two temporary
+    /// files they leave, sorted, which are all that they add.
+    fn interrupted_project(root: &Path) -> (BTreeMap<PathBuf, Vec<u8>>, Vec<PathBuf>) {
         assert!(zban(root, &["init"]).status.success());
         let output = zban(root, &["create", "Kept", "--json"]);
         assert!(output.status.success(), "{output:?}");
         let created: Value = serde_json::from_str(&stdout(&output)).unwrap();
         let id = created["id"].as_str().unwrap();
-        let path = PathBuf::from(created["path"].as_str().unwrap());
-        let kept = fs::read(&path).unwrap();
         write_files(
             root,
             &LOOKALIKES.map(|lookalike| (lookalike, "not zban's\n")),
         );
+        let clean = files(root);
 
         let mut temporary = vec![
             interrupt(root, &["create", "Lost", "--json"]),
@@ -226,9 +242,14 @@ mod interrupted {
         ];
         let staged = fs::read_to_string(&temporary[1]).unwrap();
         assert!(staged.ends_with("Lost.\n"), "{staged}");
-        assert_eq!(fs::read(&path).unwrap(), kept);
         temporary.sort();
-        temporary
+        let mut left = clean.clone();
+        for path in &temporary {
+            let relative = path.strip_prefix(root).unwrap().to_owned();
+            left.insert(relative, fs::read(path).unwrap());
+        }
+        assert_eq!(files(root), left);
+        (clean, temporary)
     }
 
     /// What a check reports of `temporary` files and nothing else.
@@ -250,20 +271,15 @@ mod interrupted {
     fn check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave() {
         let dir = temp_dir();
         let root = dir.path();
-        let temporary = interrupted_project(root);
-        let before = files(root);
+        let (clean, temporary) = interrupted_project(root);
+        let left = files(root);
 
         let (status, checked) = check_json(root, &[]);
         assert_eq!((status, summary(&checked)), (0, reported(&temporary)));
-        assert_eq!(files(root), before);
+        assert_eq!(files(root), left);
 
         assert_eq!(check_json(root, &["--fix"]), (0, json!({"findings": []})));
-        let mut expected = before;
-        for path in &temporary {
-            let relative = path.strip_prefix(root).unwrap();
-            expected.remove(relative).expect("the file was there");
-        }
-        assert_eq!(files(root), expected);
+        assert_eq!(files(root), clean);
         for lookalike in LOOKALIKES {
             assert!(root.join(lookalike).is_file(), "{lookalike}");
         }
@@ -279,8 +295,8 @@ mod interrupted {
     fn check_issues_reports_and_fixes_what_interrupted_writes_leave_like_the_cli() {
         let dir = temp_dir();
         let root = dir.path();
-        let temporary = interrupted_project(root);
-        let before = files(root);
+        let (clean, temporary) = interrupted_project(root);
+        let left = files(root);
         let (_, from_cli) = check_json(root, &[]);
 
         let mut client = Client::start(root, &[]);
@@ -288,17 +304,12 @@ mod interrupted {
         assert!(!checked.is_error, "{checked:?}");
         assert_eq!(checked.document, from_cli);
         assert_eq!(summary(&checked.document), reported(&temporary));
-        assert_eq!(files(root), before);
+        assert_eq!(files(root), left);
 
         let fixed = client.call("check_issues", json!({"fix": true}));
         assert!(!fixed.is_error, "{fixed:?}");
         assert_eq!(fixed.document, json!({"findings": []}));
-        let mut expected = before;
-        for path in &temporary {
-            let relative = path.strip_prefix(root).unwrap();
-            expected.remove(relative).expect("the file was there");
-        }
-        assert_eq!(files(root), expected);
+        assert_eq!(files(root), clean);
         assert!(client.finish().success());
     }
 }

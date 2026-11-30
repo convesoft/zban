@@ -42,7 +42,8 @@ impl Project {
     ///
     /// With `fix`, each misplaced file is first moved into the directory its
     /// status requires, unless a file already exists at the target path, and
-    /// each leftover temporary file is deleted; a fixed file is not reported.
+    /// each leftover temporary file is deleted. Repaired findings are
+    /// omitted. Other findings on a moved file use its new path.
     /// Nothing else is ever changed.
     ///
     /// Fails with `project_not_found` outside a project, and with `io` or

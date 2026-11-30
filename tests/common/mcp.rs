@@ -34,6 +34,7 @@ impl Client {
             .current_dir(dir)
             .args(args)
             .arg("mcp")
+            .env_remove("ZBAN_TEST_PAUSE")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
