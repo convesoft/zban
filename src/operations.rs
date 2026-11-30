@@ -56,8 +56,8 @@ pub struct IssueView {
     /// The absolute path of the issue file.
     pub path: String,
     pub checklist: Checklist,
-    /// Direct children only, as `list --parent` selects them, apart from
-    /// the issue itself (`DES-CLI`).
+    /// Direct children only, as `list --all --parent` selects them, apart
+    /// from the issue itself (`DES-CLI`).
     pub child_counts: ChildCounts,
     pub ready: bool,
     /// Every reason from `DES-READINESS`; empty exactly when `ready`.

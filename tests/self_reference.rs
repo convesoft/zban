@@ -1,8 +1,9 @@
 //! `VER-CLI`: an issue whose hand-written file names itself as parent is not
 //! its own child in `child_counts` (`DES-CLI`), and the result of a `create`
-//! or `update` describes the project as written: it equals the issue in a
-//! `show` that follows. Every request goes through the real binary and the
-//! MCP server. The tools refuse to write a self-reference, so the fixture
+//! or `update` describes the project as written: it matches the fields it
+//! shares with the issue in a `show` that follows, for ordinary issues and
+//! for self-references alike. Every request goes through the real binary and
+//! the MCP server. The tools refuse to write a self-reference, so the fixture
 //! files are hand-written.
 
 mod common;
@@ -20,6 +21,16 @@ const SELF_PARENTED: &str = "zb-ssssss";
 const CHILD: &str = "zb-cccccc";
 /// A closed task that names itself as blocker, in the archive.
 const SELF_BLOCKED: &str = "zb-bbbbbb";
+/// An ordinary open task under `PARENT`, with a closed child and a tag.
+const TASK: &str = "zb-kkkkkk";
+/// An open epic, the first parent of `TASK`.
+const PARENT: &str = "zb-pppppp";
+/// Another open epic.
+const OTHER_PARENT: &str = "zb-qqqqqq";
+/// An open task that can block `TASK`.
+const BLOCKER: &str = "zb-mmmmmm";
+/// An open task that stores a `related` link to `TASK`.
+const RELATED: &str = "zb-rrrrrr";
 
 fn fixture() -> TempDir {
     let dir = temp_dir();
@@ -41,6 +52,37 @@ fn fixture() -> TempDir {
                 ".zban/archive/zb-bbbbbb.md",
                 "---\ntitle: Own blocker\nstatus: done\ntype: task\nblocked_by:\n  - zb-bbbbbb\n\
                  created_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
+            ),
+            (
+                ".zban/zb-kkkkkk.md",
+                "---\ntitle: Ordinary task\nstatus: todo\ntype: task\ntags:\n  - old\n\
+                 parent: zb-pppppp\ncreated_at: 2026-01-01T00:00:04Z\n---\n\n- [x] Step\n",
+            ),
+            (
+                ".zban/archive/zb-jjjjjj.md",
+                "---\ntitle: Closed child of the task\nstatus: done\ntype: task\n\
+                 parent: zb-kkkkkk\ncreated_at: 2026-01-01T00:00:05Z\n\
+                 closed_at: 2026-01-02T00:00:00Z\n---\n",
+            ),
+            (
+                ".zban/zb-pppppp.md",
+                "---\ntitle: Parent\nstatus: todo\ntype: epic\n\
+                 created_at: 2026-01-01T00:00:06Z\n---\n",
+            ),
+            (
+                ".zban/zb-qqqqqq.md",
+                "---\ntitle: Other parent\nstatus: todo\ntype: epic\n\
+                 created_at: 2026-01-01T00:00:07Z\n---\n",
+            ),
+            (
+                ".zban/zb-mmmmmm.md",
+                "---\ntitle: Blocker\nstatus: todo\ntype: task\n\
+                 created_at: 2026-01-01T00:00:08Z\n---\n",
+            ),
+            (
+                ".zban/zb-rrrrrr.md",
+                "---\ntitle: Related\nstatus: todo\ntype: task\nrelated:\n  - zb-kkkkkk\n\
+                 created_at: 2026-01-01T00:00:09Z\n---\n",
             ),
         ],
     );
@@ -102,9 +144,8 @@ impl Surface {
             .clone()
     }
 
-    /// Runs a mutation and checks that its result equals the issue in a
-    /// `show` that follows, apart from the fields only `show` has. Returns
-    /// the result.
+    /// Runs a mutation and checks that its result matches the fields it
+    /// shares with the issue in a `show` that follows. Returns the result.
     fn mutate(&mut self, args: &[&str], tool: &str, arguments: Value) -> Value {
         let result = self.run(args, tool, arguments);
         let mut shown = self.show(result["id"].as_str().unwrap());
@@ -206,6 +247,54 @@ fn mutations_of_a_self_blocked_issue_return_the_written_state() {
             json!({"id": SELF_BLOCKED, "status": "done"}),
         );
         assert_eq!(closed["not_ready"], json!(["status"]), "{closed}");
+        surface.finish();
+    }
+}
+
+/// Each ordinary update, run in turn on both surfaces, returns the written
+/// state: the result's fields equal those of a following `show`.
+// @mara implements VER-CLI
+#[test]
+fn ordinary_updates_return_the_written_state() {
+    let cases: Vec<(&[&str], Value)> = vec![
+        (&["--status", "done"], json!({"status": "done"})),
+        (&["--status", "todo"], json!({"status": "todo"})),
+        (&["--status", "cancelled"], json!({"status": "cancelled"})),
+        (&["--status", "todo"], json!({"status": "todo"})),
+        (&["--parent", OTHER_PARENT], json!({"parent": OTHER_PARENT})),
+        (
+            &["--add-blocked-by", BLOCKER],
+            json!({"add_blocked_by": [BLOCKER]}),
+        ),
+        (
+            &["--remove-related", RELATED, "--append", "Unlinked."],
+            json!({"remove_related": [RELATED], "append": "Unlinked."}),
+        ),
+        (
+            &["--add-tag", "new", "--remove-tag", "old"],
+            json!({"add_tag": ["new"], "remove_tag": ["old"]}),
+        ),
+        (&["--title", "Renamed"], json!({"title": "Renamed"})),
+        (&["--priority", "high"], json!({"priority": "high"})),
+        (
+            &["--body", "- [x] Rewritten"],
+            json!({"body": "- [x] Rewritten"}),
+        ),
+        (&[], json!({})),
+    ];
+    for mut surface in surfaces() {
+        let first = surface.show(TASK);
+        assert_eq!(first["parent"], PARENT, "{first}");
+        assert_eq!(first["related_from"], json!([RELATED]), "{first}");
+        for (options, mut arguments) in cases.clone() {
+            arguments["id"] = json!(TASK);
+            let args = [&["update", TASK], options].concat();
+            let result = surface.mutate(&args, "update_issue", arguments);
+            assert_eq!(result["child_counts"], json!({"closed": 1, "total": 1}));
+        }
+        let last = surface.show(TASK);
+        assert_eq!(last["related_from"], json!([]), "{last}");
+        assert_eq!(last["not_ready"], json!([format!("blocked_by:{BLOCKER}")]));
         surface.finish();
     }
 }

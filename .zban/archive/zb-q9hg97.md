@@ -30,7 +30,7 @@ Checks run: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warn
 
 ## Decisions made
 
-- `child_counts` does not count an issue as its own child, matching the close guard, so the count never contradicts what closing does; `zban check` stays the place that reports the self-reference (`DES-CLI`, `DES-LIFECYCLE`). `DES-CLI` now names this as the one difference between `child_counts` and `show`'s `children` / `list --all --parent`, which keep listing what the files say.
+- `child_counts` does not count an issue as its own child, matching the close guard, so a self-reference does not make the count disagree with the close guard; `zban check` stays the place that reports the self-reference (`DES-CLI`, `DES-LIFECYCLE`). `DES-CLI` now names this as the one difference between `child_counts` and `show`'s `children` / `list --all --parent`, which keep listing what the files say.
 - A mutation's result is the issue as the project stands after the write, so its `child_counts` and readiness are those a following `show` reports (`DES-CLI`); `update` gets it by substituting the written files, not by loading again.
 
 Discovered: zb-qks88w (removing a self-related link writes, then fails with `conflict`; a separate code path).
