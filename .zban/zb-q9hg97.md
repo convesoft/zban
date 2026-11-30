@@ -1,6 +1,6 @@
 ---
 title: "Self-parented issue: child_counts counts itself and mutation results can be stale"
-status: todo
+status: in-progress
 type: bug
 priority: low
 parent: zb-ybvth5
