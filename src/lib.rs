@@ -11,6 +11,7 @@ pub mod issue;
 pub mod lifecycle;
 mod markdown;
 pub mod operations;
+mod pause;
 pub mod relations;
 pub mod store;
 pub mod timestamp;

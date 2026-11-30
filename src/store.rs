@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::error::{Error, ErrorCode, Result};
 use crate::id::{Id, Prefix};
 use crate::issue::{Issue, Problem, ProblemCode};
+use crate::pause;
 use crate::relations::Graph;
 
 /// The project directory inside the project root.
@@ -676,6 +677,9 @@ impl Staged {
                     file.write_all(bytes)
                         .and_then(|()| file.sync_all())
                         .map_err(|error| Error::io(&staged.path, &error))?;
+                    // Between the write and the rename or link, a debug build
+                    // can stop for a test (`ADR-DEBUG-PAUSE-POINT`).
+                    pause::pause(&staged.path).map_err(|error| Error::io(&staged.path, &error))?;
                     return Ok(staged);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}

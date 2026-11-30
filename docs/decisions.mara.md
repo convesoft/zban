@@ -318,6 +318,33 @@ The rejected alternatives:
 
 ---
 
+<a id="01M8PR3HAN9WVR08MJDQ4G7E7C"></a>
+
+### Pause writes at one point in debug builds, for tests
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-DEBUG-PAUSE-POINT |
+| Status | Accepted |
+| Justifies | [DES-SHARED-CORE](cli.mara.md#01M764FJ3ZNZPGXYJ4CS2QFHPK) |
+
+Tests of interrupted writes need to stop a real `zban` process at a known point: after a write's temporary file is complete and before it is renamed or linked into place. No event outside the process falls at that point, so a test that kills the process at a random moment would race and seldom land there. The tests of [VER-ISSUE-FILES](verification.mara.md#01M764FJ3ZP3SETQ9WX71Z5RYM) and [VER-CHECK](verification.mara.md#01M764FJ3ZPNVFEX72X29BGRTT) therefore stage such a temporary file themselves, below the CLI.
+
+A debug build, which `cargo test` builds and runs, has one pause point. When the environment variable `ZBAN_TEST_PAUSE` names a directory, every write of an issue file or of the configuration stops once its temporary file is written and synced, before it takes any lock of [ADR-WRITE-LOCK](#01M77YZD0BXR4H9NYMR7CFMW6R) and before it renames or links that file. Moves and deletions write no temporary file and do not pause. It creates `paused` in that directory, whole, under another name first and then renamed, holding the temporary file's path, and goes on once `paused` is gone. An empty value counts as unset. When `paused` cannot be created, the write fails with `io` and removes its temporary file, so that a test cannot go on unaware that nothing paused. The pause is an observation point between two existing steps: it changes nothing that zban reads or writes, or when, and it holds no lock, so a paused write holds up no other zban process. The mechanism is Mara's, whose `ADR-DEBUG-PAUSE-POINT` pauses its writer in the same way.
+
+This puts test-only code into debug builds, which weighs against [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD). It is kept to this one point, in one small module (`src/pause.rs`), with no new dependency ([ADR-DEPENDENCIES](#01M779N7PPXZEFMF6M942DMS6H)), no general fault injection, and no process started by zban ([REQ-NO-GIT](issues.mara.md#01M764FJ3ZMN288AGT0HD4V1DW)). The marker `paused` is the only file that a debug build writes outside `.zban/`, and only where a test names; the binaries that users run are release builds, which never write it.
+
+A release build holds none of it. The module reads the variable through one function, the only place that names it and the only `cfg(debug_assertions)` boundary; in a release build that function returns nothing, so the variable is never read and its name is not in the binary. Every test hook's variable starts with `ZBAN_TEST_`. The Release workflow, which builds the release binaries, checks after its smoke test that none of them holds the bytes `ZBAN_TEST_`, which covers any later hook as well, and that on the runner's own target `init` and `create` with `ZBAN_TEST_PAUSE` set end without creating `paused`.
+
+Proposed by the orchestrator of the 1.0.0-rc.2 milestone on 2026-11-30, after the maintainer pointed to Mara's write code; provisional until the maintainer has read it.
+
+Rejected alternatives:
+
+- **No hook.** A test would kill or signal the process at a random moment and retry until it lands between the write and the rename. It races, and it may flake on a busy machine.
+- **Tests below the CLI only.** The tests stage the temporary file themselves, as they do today. They depart from tests that run the real binary, and they do not show what a real interrupted write leaves.
+
+---
+
 ## Risks
 
 ---
