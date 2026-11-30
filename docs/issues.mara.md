@@ -401,7 +401,7 @@ A file starts with a line `---`, then a YAML mapping, then a closing `---` line.
 | `status` | yes | A status from [REQ-FIXED-VOCABULARY](#01M764FJ3ZJGRCCPD3K9XH12B0) |
 | `type` | yes | A type from [REQ-FIXED-VOCABULARY](#01M764FJ3ZJGRCCPD3K9XH12B0) |
 | `priority` | no | A priority; omitted means `normal`, and zban omits `normal` when writing |
-| `tags` | no | List of distinct tags. A tag is one or more words of lowercase ASCII letters (`a`-`z`) and digits, joined by single hyphens and starting with a letter, such as `storage` or `release-2`. No other character is allowed, and a tag neither ends with a hyphen nor holds two in a row. |
+| `tags` | no | List of distinct tags. A tag is one or more words of ASCII lowercase letters (`a`–`z`) and ASCII digits (`0`–`9`), joined by single hyphens and starting with a letter, such as `storage` or `release-2`. No other character is allowed, and a tag neither ends with a hyphen nor holds two in a row. |
 | `parent` | no | One issue ID |
 | `blocked_by` | no | List of distinct issue IDs |
 | `related` | no | List of distinct issue IDs. The link is symmetric and stored on one of the two issues. |

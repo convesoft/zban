@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
-/// Tags the rule accepts: words of lowercase ASCII letters and digits joined
-/// by single hyphens, starting with a letter.
+/// Tags the rule accepts: words of ASCII lowercase letters and ASCII digits
+/// joined by single hyphens, starting with a letter.
 const ACCEPTED: [&str; 6] = [
     "x",
     "storage",
@@ -29,7 +29,7 @@ const ACCEPTED: [&str; 6] = [
 const REFUSED: [&str; 5] = ["é", "café", "naïve-tag", "wip-", "release-2-"];
 
 /// The rule as the `invalid_value` message states it.
-const RULE: &str = "use words of lowercase ASCII letters and digits joined by single hyphens, starting with a letter";
+const RULE: &str = "use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter";
 
 /// One request, as command-line arguments and as an MCP tool call.
 struct Request {
@@ -122,7 +122,7 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
         Some(&json!("y-2"))
     );
 
-    for tag in ACCEPTED {
+    for tag in ACCEPTED.into_iter().chain(["y-2"]) {
         let listed = call(&request(
             &["list", "--tag", tag],
             "list_issues",
@@ -152,18 +152,17 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
             json!({"id": id, "add_tag": ["z", tag]}),
         ));
         assert_refused(&refused, tag, "update");
-        let refused = call(&request(
-            &["list", "--tag", tag],
-            "list_issues",
-            json!({"tags": [tag]}),
-        ));
-        assert_refused(&refused, tag, "list --tag");
-        let refused = call(&request(
-            &["list", "--not-tag", tag],
-            "list_issues",
-            json!({"not_tags": [tag]}),
-        ));
-        assert_refused(&refused, tag, "list --not-tag");
+        // Each filter refuses the tag alone and beside an accepted one.
+        for (option, parameter) in [("--tag", "tags"), ("--not-tag", "not_tags")] {
+            for tags in [vec![tag], vec!["storage", tag]] {
+                let mut args = vec!["list"];
+                for &tag in &tags {
+                    args.extend([option, tag]);
+                }
+                let refused = call(&request(&args, "list_issues", json!({ parameter: tags })));
+                assert_refused(&refused, tag, &format!("list {option} {tags:?}"));
+            }
+        }
     }
     assert!(before == snapshot(dir, &[]), "a refused tag wrote a file");
 
