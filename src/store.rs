@@ -190,44 +190,45 @@ impl Project {
     /// returned with its problems instead of failing the load
     /// (`REQ-DAMAGED-DATA`). Files are ordered by path.
     ///
-    /// The directories are listed and the files read under one shared lock
-    /// on `.zban/`, so that no zban process replaces, moves or deletes a file
-    /// in between: a file that a close or reopen moves into the other
-    /// directory after the listing would be missed. The files are parsed
-    /// after the lock is released.
+    /// The directories are listed and the files read as
+    /// `Project::load_all` describes.
     pub fn load(&self) -> Result<Vec<IssueFile>> {
-        let read = self.shared(|| {
+        Ok(self.load_all()?.0)
+    }
+
+    /// Reads every issue file, as [`Project::load`] returns them, and lists
+    /// the temporary files that interrupted writes left in `.zban/` or
+    /// `.zban/archive/` (`DES-CHECK`). Both lists are ordered by path.
+    ///
+    /// One listing of the directories finds both, and it and the reading of
+    /// the issue files happen under one shared lock on `.zban/`, so that no
+    /// zban process replaces, moves or deletes a file in between: a file
+    /// that a close or reopen moves into the other directory after the
+    /// listing would be missed, and the temporary files would not belong to
+    /// the same moment as the issue files. The files are parsed after the
+    /// lock is released (`ADR-WRITE-LOCK`).
+    // @mara implements DES-SHARED-CORE
+    pub(crate) fn load_all(&self) -> Result<(Vec<IssueFile>, Vec<PathBuf>)> {
+        let (read, mut temporary) = self.shared(|| {
             let mut read = Vec::new();
+            let mut temporary = Vec::new();
             for (path, archived) in self.entries()? {
                 if is_issue_file(&path) {
                     let bytes = fs::read(&path);
                     read.push((path, archived, bytes));
+                } else if is_temporary_file(&path) {
+                    temporary.push(path);
                 }
             }
-            Ok(read)
+            Ok((read, temporary))
         })?;
         let mut files: Vec<_> = read
             .into_iter()
             .map(|(path, archived, bytes)| self.parse(path, archived, bytes))
             .collect();
         files.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(files)
-    }
-
-    /// The temporary files that interrupted writes left in `.zban/` or
-    /// `.zban/archive/`, ordered by path (`DES-CHECK`). They are listed
-    /// under a shared lock on `.zban/`, as [`Project::load`] does.
-    pub(crate) fn temporary_files(&self) -> Result<Vec<PathBuf>> {
-        let mut paths = self.shared(|| {
-            Ok(self
-                .entries()?
-                .into_iter()
-                .map(|(path, _)| path)
-                .filter(|path| is_temporary_file(path))
-                .collect::<Vec<_>>())
-        })?;
-        paths.sort();
-        Ok(paths)
+        temporary.sort();
+        Ok((files, temporary))
     }
 
     /// Every entry directly inside `.zban/` and `.zban/archive/`, with
