@@ -330,6 +330,10 @@ fn vocabulary_equals_the_code(guide: &str) {
             .map(|form| form.to_string())
             .collect(),
     );
+    assert_eq!(
+        NotReady::FORMS.iter().collect::<BTreeSet<_>>().len(),
+        NotReady::FORMS.len()
+    );
     assert!(guide.contains(&format!("Types: {types}.")), "{guide}");
     assert!(guide.contains(&format!("Statuses: {statuses}.")), "{guide}");
     assert!(

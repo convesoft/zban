@@ -417,6 +417,11 @@ fn each_broken_project_reports_its_code_severity_and_path() {
     }
     let codes: BTreeSet<_> = ProblemCode::ALL.iter().map(|code| code.as_str()).collect();
     assert_eq!(covered, codes);
+    assert_eq!(
+        codes.len(),
+        ProblemCode::ALL.len(),
+        "two codes share a name"
+    );
 }
 
 // @mara implements VER-CHECK
