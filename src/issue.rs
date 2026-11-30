@@ -479,7 +479,7 @@ pub fn check_tag(tag: &str) -> Result<()> {
         Ok(())
     } else {
         Err(Error::invalid_value(format!(
-            "invalid tag {tag:?}: use lowercase letters, digits and single hyphens, starting with a letter"
+            "invalid tag {tag:?}: use words of lowercase ASCII letters and digits joined by single hyphens, starting with a letter"
         )))
     }
 }
