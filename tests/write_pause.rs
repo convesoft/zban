@@ -10,7 +10,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,10 +49,24 @@ fn paused(child: &mut Child, pauses: &Path) -> PathBuf {
     }
 }
 
+/// Waits until `child` ends, killing it and failing the test when it has not
+/// ended within [`LIMIT`], and returns its output.
+fn finish(mut child: Child, what: &str) -> Output {
+    let deadline = Instant::now() + LIMIT;
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            panic!("zban did not end: {what}");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    child.wait_with_output().unwrap()
+}
+
 /// Removes `paused` and returns what `child` printed once it ends.
 fn resume(child: Child, pauses: &Path) -> Value {
     fs::remove_file(pauses.join("paused")).unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = finish(child, "it stayed paused after `paused` was removed");
     assert!(output.status.success(), "{output:?}");
     serde_json::from_str(&stdout(&output)).unwrap()
 }
@@ -116,16 +130,33 @@ fn a_write_stops_at_the_pause_point_until_paused_is_removed() {
 
     // An empty value names no directory: the write ends without pausing,
     // where a relative path would have put `paused` in the project root.
-    let mut child = start(root, Path::new(""), &["create", "Unpaused", "--json"]);
-    let deadline = Instant::now() + LIMIT;
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            panic!("zban paused with an empty ZBAN_TEST_PAUSE");
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
-    let output = child.wait_with_output().unwrap();
+    let child = start(root, Path::new(""), &["create", "Unpaused", "--json"]);
+    let output = finish(child, "it paused with an empty ZBAN_TEST_PAUSE");
     assert!(output.status.success(), "{output:?}");
     assert!(!root.join("paused").exists());
+}
+
+// @mara implements VER-ISSUE-FILES
+#[test]
+fn a_marker_that_cannot_be_created_fails_the_write_and_leaves_no_file() {
+    let dir = temp_dir();
+    let root = dir.path();
+    let pauses = temp_dir();
+    assert!(zban(root, &["init"]).status.success());
+    // A directory named `paused` cannot be replaced by the marker.
+    let marker = pauses.path().join("paused");
+    fs::create_dir(&marker).unwrap();
+
+    let child = start(root, pauses.path(), &["create", "Unwritten", "--json"]);
+    let output = finish(child, "it waited for a marker it could not create");
+    assert!(!output.status.success(), "{output:?}");
+    let error: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(error["error"]["code"], "io", "{error}");
+    let message = error["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with(&format!("{}: ", marker.display())),
+        "{message}"
+    );
+    assert_eq!(names(pauses.path()), ["paused"]);
+    assert_eq!(names(&root.join(".zban")), ["config.toml"]);
 }

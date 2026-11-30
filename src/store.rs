@@ -679,7 +679,7 @@ impl Staged {
                         .map_err(|error| Error::io(&staged.path, &error))?;
                     // Between the write and the rename or link, a debug build
                     // can stop for a test (`ADR-DEBUG-PAUSE-POINT`).
-                    pause::pause(&staged.path).map_err(|error| Error::io(&staged.path, &error))?;
+                    pause::pause(&staged.path)?;
                     return Ok(staged);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
