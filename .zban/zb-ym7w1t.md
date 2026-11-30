@@ -1,6 +1,6 @@
 ---
 title: Close VER-CHECK gaps for interrupted-write temporary files and findings on moved files
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 blocked_by:
