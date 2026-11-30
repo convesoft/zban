@@ -459,25 +459,38 @@ impl<'a> Graph<'a> {
     }
 
     /// Removes the `related` link between issue `id`, in the state `issue`,
-    /// and `other` from whichever issue stores it. When `other` stores it,
-    /// returns that issue and its state without the link, for the caller to
-    /// write.
+    /// and `other` from whichever issue stores it (`DES-ISSUE-FILE`). When
+    /// `other` stores it, returns that issue and its state without the link,
+    /// for the caller to write. An unknown `other` stores nothing.
+    ///
+    /// When `issue` does not store the link, `other` may, so an `other` that
+    /// is unreadable or whose ID names two files fails with `unreadable` or
+    /// `ambiguous_id` (`REQ-DAMAGED-DATA`). When `issue` stores it, the link
+    /// is removed from `issue` all the same, so that a link to a broken issue
+    /// can be cleaned up.
+    // @mara implements DES-ISSUE-FILE
+    // @mara implements REQ-DAMAGED-DATA
     pub fn remove_related(
         &self,
         id: &Id,
         issue: &mut Issue,
         other: &Id,
-    ) -> Option<(IssueRef<'a>, Issue)> {
+    ) -> Result<Option<(IssueRef<'a>, Issue)>> {
+        let stored_here = issue.related.contains(other);
         issue.related.retain(|related| related != other);
-        let Some(Entry::Readable(found)) = self.get(other) else {
-            return None;
+        let found = match self.get(other) {
+            None => return Ok(None),
+            Some(Entry::Readable(found)) => found,
+            Some(Entry::Unreadable(_) | Entry::Ambiguous) if stored_here => return Ok(None),
+            // `resolve` fails for such an entry with its error.
+            Some(Entry::Unreadable(_) | Entry::Ambiguous) => self.resolve(other)?,
         };
         if !found.issue.related.contains(id) {
-            return None;
+            return Ok(None);
         }
         let mut changed = found.issue.clone();
         changed.related.retain(|related| related != id);
-        Some((found, changed))
+        Ok(Some((found, changed)))
     }
 
     fn stores_related(&self, id: &Id, other: &Id) -> bool {
