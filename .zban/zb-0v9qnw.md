@@ -1,6 +1,6 @@
 ---
 title: Read issue files and temporary files under one lock in zban check
-status: todo
+status: in-progress
 type: bug
 priority: low
 tags:
