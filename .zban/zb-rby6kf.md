@@ -1,6 +1,6 @@
 ---
 title: State the exact tag rule in DES-ISSUE-FILE
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 blocked_by:
