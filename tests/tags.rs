@@ -1,6 +1,7 @@
 //! `VER-ISSUE-FILES`: the tag rule of `DES-ISSUE-FILE` holds at every place
-//! the real binary and the MCP server take a tag. Each fixture holds tags the
-//! rule accepts beside tags it refuses, so the tests fail if the rule were
+//! the real binary and the MCP server take a tag, including a tag to remove
+//! (`VER-CLI`, `VER-SURFACE-PARITY`). Each fixture holds tags the rule
+//! accepts beside tags it refuses, so the tests fail if the rule were
 //! ignored or applied too broadly.
 
 mod common;
@@ -138,6 +139,14 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
     }
 
     let before = snapshot(dir, &[]);
+    // Removing a valid tag the issue does not carry changes nothing.
+    let unchanged = call(&request(
+        &["update", &id, "--remove-tag", "absent"],
+        "update_issue",
+        json!({"id": id, "remove_tag": ["absent"]}),
+    ));
+    assert_eq!(unchanged["tags"], updated["tags"], "{unchanged}");
+    assert!(before == snapshot(dir, &[]), "a no-op removal wrote a file");
     for tag in REFUSED {
         // An accepted tag beside the refused one does not save the request.
         let refused = call(&request(
@@ -152,6 +161,20 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
             json!({"id": id, "add_tag": ["z", tag]}),
         ));
         assert_refused(&refused, tag, "update");
+        // A tag to remove is refused alone and beside one the issue carries,
+        // which the request would otherwise remove.
+        for tags in [vec![tag], vec!["storage", tag]] {
+            let mut args = vec!["update", &id];
+            for &tag in &tags {
+                args.extend(["--remove-tag", tag]);
+            }
+            let refused = call(&request(
+                &args,
+                "update_issue",
+                json!({"id": id, "remove_tag": tags}),
+            ));
+            assert_refused(&refused, tag, &format!("update --remove-tag {tags:?}"));
+        }
         // Each filter refuses the tag alone and beside an accepted one.
         for (option, parameter) in [("--tag", "tags"), ("--not-tag", "not_tags")] {
             for tags in [vec![tag], vec!["storage", tag]] {
@@ -165,6 +188,20 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
         }
     }
     assert!(before == snapshot(dir, &[]), "a refused tag wrote a file");
+
+    // The removal the refused requests carried works once it is valid.
+    let removed = call(&request(
+        &["update", &id, "--remove-tag", "storage"],
+        "update_issue",
+        json!({"id": id, "remove_tag": ["storage"]}),
+    ));
+    assert!(
+        !removed["tags"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("storage")),
+        "{removed}"
+    );
 
     // Hand-written files that carry a refused tag between accepted ones.
     let files: Vec<(String, &str)> = REFUSED
@@ -192,6 +229,7 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
 }
 
 // @mara implements VER-ISSUE-FILES
+// @mara implements VER-CLI
 #[test]
 fn the_command_line_takes_exactly_the_tags_the_rule_accepts() {
     let dir = temp_dir();
@@ -200,6 +238,7 @@ fn the_command_line_takes_exactly_the_tags_the_rule_accepts() {
 }
 
 // @mara implements VER-ISSUE-FILES
+// @mara implements VER-SURFACE-PARITY
 #[test]
 fn the_mcp_server_takes_exactly_the_tags_the_rule_accepts() {
     let dir = temp_dir();

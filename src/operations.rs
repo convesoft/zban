@@ -349,7 +349,13 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     let status = parsed::<Status>(request.status.as_deref())?;
     let issue_type = parsed::<IssueType>(request.issue_type.as_deref())?;
     let priority = parsed::<Priority>(request.priority.as_deref())?;
-    request.add_tags.iter().try_for_each(|tag| check_tag(tag))?;
+    // A tag to remove is checked like a tag to add: no readable issue can
+    // carry an invalid one, so removing it would silently hide a typo.
+    request
+        .add_tags
+        .iter()
+        .chain(&request.remove_tags)
+        .try_for_each(|tag| check_tag(tag))?;
     let parent = parent
         .map(|parent| optional_reference(prefix, "parent", parent))
         .transpose()?;

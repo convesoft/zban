@@ -99,6 +99,19 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
             "invalid_value",
         ),
         (
+            // Was `not_found`.
+            &["update", UNKNOWN, "--remove-tag", "Bad Tag"],
+            "update_issue",
+            json!({"id": UNKNOWN, "remove_tag": ["Bad Tag"]}),
+            "invalid_value",
+        ),
+        (
+            &["update", UNKNOWN, "--remove-tag", "good-tag"],
+            "update_issue",
+            json!({"id": UNKNOWN, "remove_tag": ["good-tag"]}),
+            "not_found",
+        ),
+        (
             // A malformed ID is not found only once the values pass.
             &["update", "bogus", "--parent", "nonsense"],
             "update_issue",
@@ -160,6 +173,19 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
             "update_issue",
             json!({"id": A, "add_tag": ["Bad Tag"], "status": "done"}),
             "invalid_value",
+        ),
+        (
+            // Was `unchecked_items`.
+            &["update", A, "--remove-tag", "Bad Tag", "--status", "done"],
+            "update_issue",
+            json!({"id": A, "remove_tag": ["Bad Tag"], "status": "done"}),
+            "invalid_value",
+        ),
+        (
+            &["update", A, "--remove-tag", "good-tag", "--status", "done"],
+            "update_issue",
+            json!({"id": A, "remove_tag": ["good-tag"], "status": "done"}),
+            "unchecked_items",
         ),
         (
             // Was `unchecked_items`.
@@ -293,6 +319,12 @@ fn values_are_checked_before_the_project_is_loaded() {
             &["update", UNKNOWN, "--status", "nope"],
             "update_issue",
             json!({"id": UNKNOWN, "status": "nope"}),
+            "invalid_value",
+        ),
+        (
+            &["update", UNKNOWN, "--remove-tag", "Bad Tag"],
+            "update_issue",
+            json!({"id": UNKNOWN, "remove_tag": ["Bad Tag"]}),
             "invalid_value",
         ),
         (
