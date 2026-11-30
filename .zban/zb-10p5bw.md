@@ -1,6 +1,6 @@
 ---
 title: Sync the directory after a write so that the change survives a power loss
-status: todo
+status: in-progress
 type: task
 priority: low
 parent: zb-ybvth5
