@@ -313,19 +313,11 @@ impl Issue {
             }
         }
 
-        let title = reader.required("title", |title: &str| {
-            valid_title(title)
-                .then(|| title.to_owned())
-                .ok_or_else(|| "`title` must be a non-empty single line".to_owned())
-        });
+        let title = reader.required("title", |title: &str| owned(title, check_title));
         let status = reader.required("status", vocabulary_word::<Status>);
         let issue_type = reader.required("type", vocabulary_word::<IssueType>);
         let priority = reader.optional("priority", vocabulary_word::<Priority>);
-        let tags = reader.list("tags", |tag: &str| {
-            valid_tag(tag)
-                .then(|| tag.to_owned())
-                .ok_or_else(|| format!("invalid tag {tag:?}: use lowercase letters, digits and single hyphens, starting with a letter"))
-        });
+        let tags = reader.list("tags", |tag: &str| owned(tag, check_tag));
         let parent = reader.optional("parent", |id: &str| id_value(prefix, "parent", id));
         let blocked_by = reader.list("blocked_by", |id: &str| id_value(prefix, "blocked_by", id));
         let related = reader.list("related", |id: &str| id_value(prefix, "related", id));
@@ -376,11 +368,7 @@ impl Issue {
 
     /// Checks the rules of `DES-ISSUE-FILE` that the types do not enforce.
     pub fn validate(&self) -> Result<()> {
-        if !valid_title(&self.title) {
-            return Err(Error::invalid_value(
-                "the title must be a non-empty single line",
-            ));
-        }
+        check_title(&self.title)?;
         self.tags.iter().try_for_each(|tag| check_tag(tag))?;
         distinct("tags", &self.tags)?;
         distinct("blocked_by", &self.blocked_by)?;
@@ -470,8 +458,17 @@ fn split(text: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn valid_title(title: &str) -> bool {
-    !title.is_empty() && !title.contains(['\n', '\r'])
+/// Fails with `invalid_value` for a title that is empty or spans several
+/// lines (`DES-ISSUE-FILE`).
+// @mara implements DES-ISSUE-FILE
+pub fn check_title(title: &str) -> Result<()> {
+    if !title.is_empty() && !title.contains(['\n', '\r']) {
+        Ok(())
+    } else {
+        Err(Error::invalid_value(
+            "`title` must be a non-empty single line",
+        ))
+    }
 }
 
 /// Fails with `invalid_value` for a value that is not a tag
@@ -505,6 +502,14 @@ fn distinct<T: AsRef<str>>(key: &str, items: &[T]) -> Result<()> {
         ))),
         None => Ok(()),
     }
+}
+
+/// `value` as an owned string when `check` accepts it, and the message of
+/// its error otherwise, for reading a header.
+fn owned(value: &str, check: fn(&str) -> Result<()>) -> Result<String, String> {
+    check(value)
+        .map(|()| value.to_owned())
+        .map_err(|error| error.message)
 }
 
 fn vocabulary_word<T: FromStr<Err = Error>>(value: &str) -> Result<T, String> {

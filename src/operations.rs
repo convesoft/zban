@@ -17,7 +17,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::guide::Surface;
 use crate::handoff::{self, Handoff};
 use crate::id::{Id, Prefix};
-use crate::issue::{Issue, IssueType, Priority, Severity, Status, check_tag};
+use crate::issue::{Issue, IssueType, Priority, Severity, Status, check_tag, check_title};
 use crate::lifecycle::{self, Checklist};
 use crate::markdown::{joined, stored};
 use crate::relations::{ChildCounts, Entry, Graph, IssueRef, NotReady};
@@ -206,14 +206,19 @@ pub fn init(directory: &Path, prefix: Option<&str>) -> Result<Initialized> {
 }
 
 /// Creates an issue with the defaults and the closing rules of
-/// `DES-LIFECYCLE`, which a creation cannot force.
+/// `DES-LIFECYCLE`, which a creation cannot force. Faults are reported in
+/// the order of `DES-CLI`: every value before the project is loaded, then
+/// the relations, then the closing rules.
+// @mara implements DES-CLI
 pub fn create(project: &Project, request: &CreateRequest) -> Result<IssueView> {
     let prefix = project.prefix();
     let now = Timestamp::now();
+    check_title(&request.title)?;
     let mut issue = Issue::new(request.title.clone(), now.clone());
     set(&mut issue.status, request.status.as_deref())?;
     set(&mut issue.issue_type, request.issue_type.as_deref())?;
     set(&mut issue.priority, request.priority.as_deref())?;
+    request.tags.iter().try_for_each(|tag| check_tag(tag))?;
     issue.tags = distinct(request.tags.clone());
     issue.parent = optional_reference(prefix, "parent", request.parent.as_deref())?;
     issue.blocked_by = references(prefix, "blocked_by", &request.blocked_by)?;
@@ -224,12 +229,13 @@ pub fn create(project: &Project, request: &CreateRequest) -> Result<IssueView> {
         request.discovered_from.as_deref(),
     )?;
     issue.body = request.body.as_deref().map(stored).unwrap_or_default();
-    lifecycle::refuse_unfinished_creation(&issue)?;
     if issue.status.is_closed() {
         issue.closed_at = Some(now);
     }
     let files = project.load()?;
     let graph = Graph::new(&files);
+    graph.check(None, None, &issue)?;
+    lifecycle::refuse_unfinished_creation(&issue)?;
     let file = project.create_among(&graph, &issue, || Id::generate(prefix))?;
     view_of(&graph, &file)
 }
@@ -321,8 +327,12 @@ pub fn show(project: &Project, ids: &[String]) -> Result<Issues<IssueDetail>> {
 
 /// Updates one issue. The whole request is validated before anything is
 /// written, and an issue the request leaves unchanged is not rewritten.
-/// Usage errors name the parameters the way `surface` does.
+/// Faults are reported in the order of `DES-CLI`: every value before the
+/// project is loaded, then the named issue, the body edits, the relations
+/// and the closing rules. Usage errors name the parameters the way
+/// `surface` does.
 // @mara implements REQ-BODY-EDITS
+// @mara implements DES-CLI
 pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> Result<IssueView> {
     let replacements = replacements(request, surface)?;
     let parent = removable("parent", request.parent.as_deref(), request.no_parent)?;
@@ -333,11 +343,26 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     )?;
     let handoff = removable("handoff", request.handoff.as_deref(), request.no_handoff)?;
     let prefix = project.prefix();
-    let id = named(prefix, &request.id)?;
+    if let Some(title) = &request.title {
+        check_title(title)?;
+    }
+    let status = parsed::<Status>(request.status.as_deref())?;
+    let issue_type = parsed::<IssueType>(request.issue_type.as_deref())?;
+    let priority = parsed::<Priority>(request.priority.as_deref())?;
+    request.add_tags.iter().try_for_each(|tag| check_tag(tag))?;
+    let parent = parent
+        .map(|parent| optional_reference(prefix, "parent", parent))
+        .transpose()?;
     let add_blocked_by = references(prefix, "blocked_by", &request.add_blocked_by)?;
     let remove_blocked_by = references(prefix, "blocked_by", &request.remove_blocked_by)?;
     let add_related = references(prefix, "related", &request.add_related)?;
     let remove_related = references(prefix, "related", &request.remove_related)?;
+    let discovered_from = discovered_from
+        .map(|value| optional_reference(prefix, "discovered_from", value))
+        .transpose()?;
+    // The issue is looked up only once every value is known to be valid, as
+    // `list` resolves its parent (`DES-CLI`).
+    let id = named(prefix, &request.id)?;
     both("tag", &request.add_tags, &request.remove_tags)?;
     both("blocker", &add_blocked_by, &remove_blocked_by)?;
     both("related issue", &add_related, &remove_related)?;
@@ -349,9 +374,9 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     if let Some(title) = &request.title {
         issue.title.clone_from(title);
     }
-    set(&mut issue.status, request.status.as_deref())?;
-    set(&mut issue.issue_type, request.issue_type.as_deref())?;
-    set(&mut issue.priority, request.priority.as_deref())?;
+    issue.status = status.unwrap_or(issue.status);
+    issue.issue_type = issue_type.unwrap_or(issue.issue_type);
+    issue.priority = priority.unwrap_or(issue.priority);
     issue.tags.retain(|tag| !request.remove_tags.contains(tag));
     for tag in &request.add_tags {
         if !issue.tags.contains(tag) {
@@ -359,7 +384,7 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         }
     }
     if let Some(parent) = parent {
-        issue.parent = optional_reference(prefix, "parent", parent)?;
+        issue.parent = parent;
     }
     issue
         .blocked_by
@@ -377,7 +402,7 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         graph.add_related(&id, &mut issue, other);
     }
     if let Some(discovered_from) = discovered_from {
-        issue.discovered_from = optional_reference(prefix, "discovered_from", discovered_from)?;
+        issue.discovered_from = discovered_from;
     }
     edit_body(&mut issue.body, request, &replacements, handoff)?;
     graph.check(Some(&id), Some(found.issue), &issue)?;
@@ -615,6 +640,11 @@ fn set<T: FromStr<Err = Error>>(slot: &mut T, value: Option<&str>) -> Result<()>
         *slot = value.parse()?;
     }
     Ok(())
+}
+
+/// Parses a vocabulary word when one is given.
+fn parsed<T: FromStr<Err = Error>>(value: Option<&str>) -> Result<Option<T>> {
+    value.map(str::parse).transpose()
 }
 
 fn parse_all<T: FromStr<Err = Error>>(values: &[String]) -> Result<Vec<T>> {
