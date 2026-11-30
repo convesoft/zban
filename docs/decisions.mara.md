@@ -322,6 +322,33 @@ The rejected alternatives:
 
 ---
 
+<a id="01M8PR3HAN9WVR08MJDQ4G7E7C"></a>
+
+### Pause writes at one point in debug builds, for tests
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-DEBUG-PAUSE-POINT |
+| Status | Accepted |
+| Justifies | [DES-SHARED-CORE](cli.mara.md#01M764FJ3ZNZPGXYJ4CS2QFHPK) |
+
+Tests of interrupted writes need to stop a real `zban` process at a known point: after a write's temporary file is complete and before it is renamed or linked into place. No event outside the process falls at that point, so a test that kills the process at a random moment would race and seldom land there. The tests of [VER-ISSUE-FILES](verification.mara.md#01M764FJ3ZP3SETQ9WX71Z5RYM) and [VER-CHECK](verification.mara.md#01M764FJ3ZPNVFEX72X29BGRTT) therefore stage such a temporary file themselves, below the CLI.
+
+A debug build, which `cargo test` builds and runs, has one pause point. When the environment variable `ZBAN_TEST_PAUSE` names a directory, every write of an issue file or of the configuration stops once its temporary file is written and synced and before it renames or links that file: after any shared lock used to load the project has been released, and before any exclusive lock for the write is taken ([ADR-WRITE-LOCK](#01M77YZD0BXR4H9NYMR7CFMW6R)). Moves and deletions write no temporary file and do not pause. The hook writes a temporary marker in the test-supplied directory and renames it to `paused`, which holds the temporary file's path, and the write goes on once `paused` is gone. An empty value counts as unset. When the marker cannot be published, the hook removes its temporary marker, and the write fails with `io` naming `paused` and removes its own temporary file, so that a test cannot go on unaware that nothing paused. While it waits, only "not found" means that `paused` is gone; any other error fails the write with `io` too. The pause preserves the order of the existing project-file operations and holds no project lock, so a paused write holds up no other zban process. Use a separate pause directory for each writer that can be paused at the same time. The mechanism is Mara's, whose `ADR-DEBUG-PAUSE-POINT` pauses its writer in the same way.
+
+This puts test-only code into debug builds, which weighs against [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD). It is kept to this one point, in one small module (`src/pause.rs`), with no new dependency ([ADR-DEPENDENCIES](#01M779N7PPXZEFMF6M942DMS6H)), no general fault injection, and no process started by zban ([REQ-NO-GIT](issues.mara.md#01M764FJ3ZMN288AGT0HD4V1DW)). The temporary marker and `paused` are the only files that a debug build writes outside `.zban/`, and only where a test names. Release binaries write neither file, and the binaries that users run are release builds.
+
+A release build holds none of it. The module reads the variable through one function, the only place that names it and the only `cfg(debug_assertions)` boundary; in a release build that function returns nothing, so the variable is never read and its name is not in the binary. Every test hook's variable starts with `ZBAN_TEST_`. The Release workflow, which builds the release binaries, checks after its smoke test that none of them holds the bytes `ZBAN_TEST_`, which covers any later hook as well, and fails when it cannot read one. On the runner's own target it runs `init` and `create` with `ZBAN_TEST_PAUSE` set, and fails unless each succeeds within 30 s and writes nothing into that directory.
+
+Proposed by the orchestrator of the 1.0.0-rc.2 milestone on 2026-11-30, after the maintainer pointed to Mara's write code; provisional until the maintainer has read it.
+
+Rejected alternatives:
+
+- **No hook.** A test would kill or signal the process at a random moment and retry until it lands between the write and the rename. It races, and it may flake on a busy machine.
+- **Tests below the CLI only.** The tests stage the temporary file themselves, as they do today. They depart from tests that run the real binary, and they do not show what a real interrupted write leaves.
+
+---
+
 ## Risks
 
 ---

@@ -222,6 +222,72 @@ jobs:
               "$zban" check
             )
           done
+      # A release build holds none of the pause point of a debug build
+      # (ADR-DEBUG-PAUSE-POINT): no binary holds the bytes `ZBAN_TEST_`, the
+      # start of every test hook's variable, and on the runner's own target a
+      # write with ZBAN_TEST_PAUSE set ends without creating `paused`.
+      - name: Check that the binaries hold no test hooks
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.targets[0] }}
+        run: |
+          set -euo pipefail
+          # grep exits 1 only when it read the whole file and found no match.
+          for target in $TARGETS; do
+            binary="target/$target/release/zban"
+            status=0
+            LC_ALL=C grep -aq ZBAN_TEST_ "$binary" || status=$?
+            case $status in
+              1) ;;
+              0)
+                echo "::error::The $target binary holds ZBAN_TEST_"
+                exit 1
+                ;;
+              *)
+                echo "::error::The $target binary $binary could not be read (grep exited $status)"
+                exit 1
+                ;;
+            esac
+          done
+          zban="$GITHUB_WORKSPACE/target/$NATIVE_TARGET/release/zban"
+          if [ ! -x "$zban" ]; then
+            echo "::error::The $NATIVE_TARGET binary $zban is missing or not executable"
+            exit 1
+          fi
+          pauses="$RUNNER_TEMP/pauses"
+          mkdir "$pauses" "$RUNNER_TEMP/pause-check"
+          cd "$RUNNER_TEMP/pause-check"
+          # Runs zban with ZBAN_TEST_PAUSE set and fails unless it ends
+          # within 30 s and succeeds, having written nothing in the pause
+          # directory: neither the marker's temporary file nor `paused`.
+          ends() {
+            ZBAN_TEST_PAUSE="$pauses" "$zban" "$@" &
+            pid=$!
+            for _ in $(seq 1 300); do
+              kill -0 "$pid" 2> /dev/null || break
+              sleep 0.1
+            done
+            if kill -0 "$pid" 2> /dev/null; then
+              kill "$pid" 2> /dev/null || true
+              echo "::error::zban $1 did not end within 30 s with ZBAN_TEST_PAUSE set"
+              exit 1
+            fi
+            status=0
+            wait "$pid" || status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "::error::zban $1 failed with ZBAN_TEST_PAUSE set (exit $status)"
+              exit 1
+            fi
+            # An assignment, so that a failing `ls` stops the step.
+            left=$(ls -A "$pauses")
+            if [ -n "$left" ]; then
+              echo "::error::zban $1 wrote into the ZBAN_TEST_PAUSE directory: $left"
+              exit 1
+            fi
+          }
+          ends init
+          ends create "Pause check"
+          "$zban" list | grep -F "Pause check"
       # Writes the licenses of the crates compiled into zban for each target,
       # from about.toml and about.hbs, into the directory its archive is packed
       # from. cargo-about is not cached: a release should not ship notices
