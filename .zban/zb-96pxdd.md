@@ -2,10 +2,8 @@
 title: Split tests/cli.rs and tests/mcp.rs by concern
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: low
+parent: zb-ybvth5
 blocked_by:
   - zb-apwgpv
 created_at: 2026-11-22T14:29:23Z

@@ -2,10 +2,10 @@
 title: "Self-parented issue: child_counts counts itself and mutation results can be stale"
 status: todo
 type: bug
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: low
+parent: zb-ybvth5
+blocked_by:
+  - zb-32nknc
 discovered_from: zb-y2kwfz
 created_at: 2026-11-22T13:27:04Z
 ---

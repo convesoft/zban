@@ -2,10 +2,9 @@
 title: State the exact tag rule in DES-ISSUE-FILE
 status: todo
 type: task
-priority: deferred
-tags:
-  - deferred
-  - backlog
+parent: zb-ybvth5
+blocked_by:
+  - zb-mpddza
 discovered_from: zb-esx9nv
 created_at: 2026-11-22T14:13:28Z
 ---
