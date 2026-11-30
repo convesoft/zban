@@ -1,6 +1,6 @@
 ---
 title: Add debug-build pause points to the write path for tests
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 blocked_by:
