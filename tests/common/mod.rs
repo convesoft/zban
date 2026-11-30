@@ -58,6 +58,7 @@ pub fn write_files(root: &Path, files: &[(&str, &str)]) {
 pub fn zban(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_zban"))
         .current_dir(dir)
+        .env_remove("ZBAN_TEST_PAUSE")
         .args(args)
         .output()
         .expect("zban runs")
@@ -67,6 +68,7 @@ pub fn zban(dir: &Path, args: &[&str]) -> Output {
 pub fn zban_with_input(dir: &Path, args: &[&str], input: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_zban"))
         .current_dir(dir)
+        .env_remove("ZBAN_TEST_PAUSE")
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -120,6 +122,7 @@ pub fn racing_updates(dir: &Path, id: &str) -> Vec<(String, Output)> {
             .map(|_| {
                 Command::new(env!("CARGO_BIN_EXE_zban"))
                     .current_dir(dir)
+                    .env_remove("ZBAN_TEST_PAUSE")
                     .args(["--json", "update", id, "--append", "-"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())

@@ -56,7 +56,8 @@ pub struct IssueView {
     /// The absolute path of the issue file.
     pub path: String,
     pub checklist: Checklist,
-    /// Direct children only, as `list --parent` selects them.
+    /// Direct children only, as `list --all --parent` selects them, apart
+    /// from the issue itself (`DES-CLI`).
     pub child_counts: ChildCounts,
     pub ready: bool,
     /// Every reason from `DES-READINESS`; empty exactly when `ready`.
@@ -420,15 +421,26 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     }
 
     // The issue first: `save` refuses an unfinished close before it writes.
-    let file = if issue == *found.issue {
-        found.file.clone()
-    } else {
-        project.save(&files, found.file, issue, request.force)?
-    };
-    for (other, changed) in others {
-        project.save(&files, other.file, changed, false)?;
+    let mut written = Vec::new();
+    if issue != *found.issue {
+        let file = project.save(&files, found.file, issue, request.force)?;
+        written.push((found.file.path.clone(), file));
     }
-    view_of(&graph, &file)
+    for (other, changed) in others {
+        let file = project.save(&files, other.file, changed, false)?;
+        written.push((other.file.path.clone(), file));
+    }
+    // The result describes the project as written, without loading it again:
+    // a hand-edited issue can name itself as blocker, and its readiness then
+    // depends on its own new status (`DES-CLI`).
+    let mut files = files;
+    for (path, file) in written {
+        if let Some(slot) = files.iter_mut().find(|slot| slot.path == path) {
+            *slot = file;
+        }
+    }
+    let graph = Graph::new(&files);
+    Ok(IssueView::of(&graph, graph.resolve(&id)?))
 }
 
 /// Deletes an issue and returns it as it was.

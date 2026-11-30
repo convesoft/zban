@@ -81,7 +81,8 @@ pub struct Reverse<'a> {
 }
 
 /// Progress of an issue's direct children: the same issues as the
-/// `children` that `show` lists, and how many of them are closed.
+/// `children` that `show` lists, apart from the issue itself when it names
+/// itself as parent, and how many of them are closed.
 // @mara implements DES-CLI
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ChildCounts {
@@ -118,7 +119,9 @@ impl<'a> Graph<'a> {
             child_counts: HashMap::new(),
         };
         for found in graph.readable().collect::<Vec<_>>() {
-            if let Some(parent) = &found.issue.parent {
+            // An issue that names itself as parent is not its own child, as
+            // the close guard of `DES-LIFECYCLE` has it; `check` reports it.
+            if let Some(parent) = found.issue.parent.as_ref().filter(|&p| p != found.id) {
                 let counts = graph.child_counts.entry(parent).or_default();
                 counts.total += 1;
                 counts.closed += usize::from(found.issue.status.is_closed());
