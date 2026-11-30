@@ -1,6 +1,6 @@
 ---
 title: Refuse an invalid tag in update --remove-tag
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 blocked_by:
