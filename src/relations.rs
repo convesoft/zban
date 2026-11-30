@@ -31,34 +31,53 @@ pub enum Entry<'a> {
     Ambiguous,
 }
 
-/// Why an issue is not ready (`DES-READINESS`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum NotReady {
-    /// The status is not `todo`.
-    Status,
-    /// The issue is an epic.
-    Epic,
-    /// This blocker is open, unknown or unreadable.
-    BlockedBy(Id),
-    /// This ancestor is closed.
-    AncestorClosed(Id),
-    /// This ancestor has an open blocker.
-    AncestorBlocked(Id),
-    /// This ancestor is a `draft`.
-    AncestorDraft(Id),
+/// Declares [`NotReady`] with the word of each reason, its `Display`, and
+/// [`NotReady::FORMS`], which therefore cannot miss a reason. A reason about
+/// another issue is written `word:<id>`, its field's name as the placeholder.
+// @mara implements DES-READINESS
+macro_rules! not_ready {
+    ($($(#[$doc:meta])* $reason:ident $(($field:ident: $type:ty))? => $word:literal,)*) => {
+        /// Why an issue is not ready (`DES-READINESS`).
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub enum NotReady {
+            $($(#[$doc])* $reason $(($type))?,)*
+        }
+
+        impl NotReady {
+            /// Every reason as documented, with `<id>` for the issue it
+            /// names, in the order zban reports them.
+            pub const FORMS: &[&str] = &[
+                $(concat!($word $(, ":<", stringify!($field), ">")?)),*
+            ];
+        }
+
+        impl fmt::Display for NotReady {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match self {
+                    $(Self::$reason $(($field))? => {
+                        f.write_str($word)?;
+                        $(write!(f, ":{}", $field)?;)?
+                        Ok(())
+                    })*
+                }
+            }
+        }
+    };
 }
 
-impl fmt::Display for NotReady {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Status => f.write_str("status"),
-            Self::Epic => f.write_str("epic"),
-            Self::BlockedBy(id) => write!(f, "blocked_by:{id}"),
-            Self::AncestorClosed(id) => write!(f, "ancestor_closed:{id}"),
-            Self::AncestorBlocked(id) => write!(f, "ancestor_blocked:{id}"),
-            Self::AncestorDraft(id) => write!(f, "ancestor_draft:{id}"),
-        }
-    }
+not_ready! {
+    /// The status is not `todo`.
+    Status => "status",
+    /// The issue is an epic.
+    Epic => "epic",
+    /// This blocker is open, unknown or unreadable.
+    BlockedBy(id: Id) => "blocked_by",
+    /// This ancestor is closed.
+    AncestorClosed(id: Id) => "ancestor_closed",
+    /// This ancestor has an open blocker.
+    AncestorBlocked(id: Id) => "ancestor_blocked",
+    /// This ancestor is a `draft`.
+    AncestorDraft(id: Id) => "ancestor_draft",
 }
 
 impl serde::Serialize for NotReady {

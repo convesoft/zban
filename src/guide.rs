@@ -27,7 +27,6 @@
 
 use std::fmt;
 
-use crate::id::{Id, Prefix};
 use crate::issue::{IssueType, Priority, Status};
 use crate::relations::NotReady;
 
@@ -297,18 +296,7 @@ fn expand(tag: &str, surface: Surface) -> String {
         ("types", "") => words(IssueType::ALL),
         ("statuses", "") => words(Status::ALL),
         ("priorities", "") => words(Priority::ALL),
-        ("not_ready", "") => {
-            let id = Id::from_bits(&Prefix::default(), 0);
-            words(&[
-                NotReady::Status,
-                NotReady::Epic,
-                NotReady::BlockedBy(id.clone()),
-                NotReady::AncestorClosed(id.clone()),
-                NotReady::AncestorBlocked(id.clone()),
-                NotReady::AncestorDraft(id.clone()),
-            ])
-            .replace(id.as_str(), "<id>")
-        }
+        ("not_ready", "") => words(NotReady::FORMS),
         ("synopsis", command) => synopsis(Operation::named(command), surface),
         ("param", name) => mention(name, surface),
         (command, arguments) => call(Operation::named(command), arguments, surface),

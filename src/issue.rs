@@ -137,23 +137,46 @@ pub struct Problem {
     pub message: String,
 }
 
-/// A stable `DES-CHECK` code. Loading an issue file records the first five;
-/// `zban check` finds the others across the project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ProblemCode {
-    InvalidFilename,
-    Unparseable,
-    MissingField,
-    InvalidValue,
-    UnknownKey,
-    InvalidConfig,
-    DuplicateId,
-    InvalidReference,
-    Cycle,
-    RelatedBothSides,
-    OpenUnderClosed,
-    Misplaced,
-    TemporaryFile,
+/// Declares [`ProblemCode`] with the JSON name of each code, and
+/// [`ProblemCode::ALL`], which therefore cannot miss a code.
+// @mara implements DES-CHECK
+macro_rules! problem_codes {
+    ($($code:ident => $name:literal,)*) => {
+        /// A stable `DES-CHECK` code. Loading an issue file records the first
+        /// five; `zban check` finds the others across the project.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum ProblemCode {
+            $($code,)*
+        }
+
+        impl ProblemCode {
+            /// Every code, in declaration order.
+            pub const ALL: &[Self] = &[$(Self::$code),*];
+
+            /// The code as it appears in findings and warnings.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$code => $name,)*
+                }
+            }
+        }
+    };
+}
+
+problem_codes! {
+    InvalidFilename => "invalid_filename",
+    Unparseable => "unparseable",
+    MissingField => "missing_field",
+    InvalidValue => "invalid_value",
+    UnknownKey => "unknown_key",
+    InvalidConfig => "invalid_config",
+    DuplicateId => "duplicate_id",
+    InvalidReference => "invalid_reference",
+    Cycle => "cycle",
+    RelatedBothSides => "related_both_sides",
+    OpenUnderClosed => "open_under_closed",
+    Misplaced => "misplaced",
+    TemporaryFile => "temporary_file",
 }
 
 /// How serious a `DES-CHECK` finding is. Only errors make the check fail.
@@ -185,24 +208,6 @@ impl serde::Serialize for Severity {
 }
 
 impl ProblemCode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::InvalidFilename => "invalid_filename",
-            Self::Unparseable => "unparseable",
-            Self::MissingField => "missing_field",
-            Self::InvalidValue => "invalid_value",
-            Self::UnknownKey => "unknown_key",
-            Self::InvalidConfig => "invalid_config",
-            Self::DuplicateId => "duplicate_id",
-            Self::InvalidReference => "invalid_reference",
-            Self::Cycle => "cycle",
-            Self::RelatedBothSides => "related_both_sides",
-            Self::OpenUnderClosed => "open_under_closed",
-            Self::Misplaced => "misplaced",
-            Self::TemporaryFile => "temporary_file",
-        }
-    }
-
     /// The severity `REQ-CHECK` gives the code: `unknown_key`,
     /// `related_both_sides`, `open_under_closed` and `temporary_file` are
     /// warnings.

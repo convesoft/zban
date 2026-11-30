@@ -12,7 +12,7 @@ use common::mcp::Client;
 use common::{stderr, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use zban::{Id, IssueType, NotReady, Prefix, Priority, Status};
+use zban::{IssueType, NotReady, Priority, Status};
 
 /// The expected output of `zban prime`. Run the tests with
 /// `ZBAN_UPDATE_SNAPSHOTS=1` to rewrite it after an intended change.
@@ -324,19 +324,11 @@ fn vocabulary_equals_the_code(guide: &str) {
     let types = words(IssueType::ALL.iter().map(|t| t.to_string()).collect());
     let statuses = words(Status::ALL.iter().map(|s| s.to_string()).collect());
     let priorities = words(Priority::ALL.iter().map(|p| p.to_string()).collect());
-    let id = Id::from_bits(&Prefix::default(), 1);
     let reasons = words(
-        [
-            NotReady::Status,
-            NotReady::Epic,
-            NotReady::BlockedBy(id.clone()),
-            NotReady::AncestorClosed(id.clone()),
-            NotReady::AncestorBlocked(id.clone()),
-            NotReady::AncestorDraft(id.clone()),
-        ]
-        .iter()
-        .map(|reason| reason.to_string().replace(id.as_str(), "<id>"))
-        .collect(),
+        NotReady::FORMS
+            .iter()
+            .map(|form| form.to_string())
+            .collect(),
     );
     assert!(guide.contains(&format!("Types: {types}.")), "{guide}");
     assert!(guide.contains(&format!("Statuses: {statuses}.")), "{guide}");
