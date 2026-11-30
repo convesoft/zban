@@ -1,6 +1,6 @@
 ---
 title: Validate every value of create and update before loading the project
-status: todo
+status: in-progress
 type: bug
 tags:
   - audit
