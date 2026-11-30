@@ -32,6 +32,9 @@ on:
       - nx.json
       - npm/**
       - scripts/package-npm.mjs
+      - README.md
+      - LICENSE-MIT
+      - LICENSE-APACHE
 
 permissions:
   contents: read
@@ -228,6 +231,7 @@ jobs:
       - name: Write the third-party licenses
         shell: bash
         run: |
+          set -euo pipefail
           cargo install --locked cargo-about --version 0.9.3 --features cli
           sysroot=$(rustc --print sysroot)
           for target in $TARGETS; do
@@ -245,9 +249,17 @@ jobs:
               *-linux-musl)
                 # about-musl.txt quotes the COPYRIGHT of one musl version, so a
                 # toolchain that links another fails here until it is updated.
-                # musl's version is the one string in version.lo that is a
-                # version number alone (the compiler's sits inside a longer one).
-                musl_version=$(ar p "$sysroot/lib/rustlib/$target/lib/self-contained/libc.a" version.lo | grep -azxE '[0-9]+\.[0-9]+\.[0-9]+' | tr -d '\0')
+                # The toolchain has no public way to report its musl version, so
+                # this reads the member version.lo of its libc.a, where musl's
+                # version is the one string that is a version number alone (the
+                # compiler's sits inside a longer one). If that layout changes,
+                # the release fails rather than guess (ADR-RUST-BINARY).
+                libc="$sysroot/lib/rustlib/$target/lib/self-contained/libc.a"
+                if ! musl_version=$(ar p "$libc" version.lo | grep -azxE '[0-9]+\.[0-9]+\.[0-9]+' | tr '\0' '\n') \
+                  || ! [[ "$musl_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "::error::Cannot read the musl version of $target from version.lo in $libc: the layout of the toolchain's libc.a has changed. Check the musl version by hand against about-musl.txt and update this guard."
+                  exit 1
+                fi
                 if ! grep -Fxq "musl $musl_version" about-musl.txt; then
                   echo "::error::$target links musl $musl_version, but about-musl.txt quotes another version; update it"
                   exit 1
@@ -271,11 +283,42 @@ jobs:
             tar -czf "dist/zban-$target.tar.gz" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE "${notices[@]}"
 
             pkg_dir=$(node scripts/package-npm.mjs platform "$target" "target/$target/release/zban" "$staging" "$RUNNER_TEMP/npm-stage")
-            tgz=$(npm pack "$pkg_dir" --pack-destination dist | tail -n 1)
+            archive="dist/zban-$target.tar.gz"
+            tgz="dist/$(npm pack "$pkg_dir" --pack-destination dist | tail -n 1)"
+
+            # Both tarballs carry both notice files (ADR-RUST-BINARY).
+            archive_listing=$(tar -tzf "$archive")
+            tgz_listing=$(tar -tzf "$tgz")
             for notice in "${notices[@]}"; do
-              tar -tzf "dist/zban-$target.tar.gz" | grep -Fx "$notice"
-              tar -tzf "dist/$tgz" | grep -Fx "package/$notice"
+              if ! grep -Fxq -- "$notice" <<< "$archive_listing"; then
+                echo "::error::$notice is missing from $archive"
+                exit 1
+              fi
+              if ! grep -Fxq -- "package/$notice" <<< "$tgz_listing"; then
+                echo "::error::$notice is missing from $tgz"
+                exit 1
+              fi
             done
+
+            # On the musl targets, the THIRD-PARTY-LICENSES that was packed
+            # holds the bodies of musl's COPYRIGHT and libunwind's LICENSE.TXT.
+            case "$target" in
+              *-linux-musl)
+                for packed in "$archive THIRD-PARTY-LICENSES" "$tgz package/THIRD-PARTY-LICENSES"; do
+                  read -r tarball member <<< "$packed"
+                  text=$(tar -xzOf "$tarball" "$member")
+                  for sentence in \
+                    "musl as a whole is licensed under the following standard MIT license:" \
+                    "The libunwind library is dual licensed under both the University of Illinois"
+                  do
+                    if ! grep -Fq -- "$sentence" <<< "$text"; then
+                      echo "::error::$member in $tarball lacks the line: $sentence"
+                      exit 1
+                    fi
+                  done
+                done
+                ;;
+            esac
           done
       - uses: actions/download-artifact@v8
         with:
