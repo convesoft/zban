@@ -25,12 +25,16 @@ on:
       - Cargo.lock
       - about.toml
       - about.hbs
+      - about-musl.txt
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - nx.json
       - npm/**
       - scripts/package-npm.mjs
+      - README.md
+      - LICENSE-MIT
+      - LICENSE-APACHE
 
 permissions:
   contents: read
@@ -221,11 +225,15 @@ jobs:
       # Writes the licenses of the crates compiled into zban for each target,
       # from about.toml and about.hbs, into the directory its archive is packed
       # from. cargo-about is not cached: a release should not ship notices
-      # written by a binary restored from a cache.
+      # written by a binary restored from a cache. Beside it goes the notices
+      # file of the Rust standard library from the pinned toolchain, and the
+      # musl targets append the notices of musl and libunwind (ADR-RUST-BINARY).
       - name: Write the third-party licenses
         shell: bash
         run: |
+          set -euo pipefail
           cargo install --locked cargo-about --version 0.9.3 --features cli
+          sysroot=$(rustc --print sysroot)
           for target in $TARGETS; do
             mkdir -p "$RUNNER_TEMP/zban-$target"
             cargo about generate --locked --fail --target "$target" \
@@ -236,6 +244,29 @@ jobs:
               echo "::error::cargo-about warned about a license for $target; review about.toml"
               exit 1
             fi
+            cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" "$RUNNER_TEMP/zban-$target/THIRD-PARTY-LICENSES-RUST-STD.html"
+            case "$target" in
+              *-linux-musl)
+                # about-musl.txt quotes the COPYRIGHT of one musl version, so a
+                # toolchain that links another fails here until it is updated.
+                # The toolchain has no public way to report its musl version, so
+                # this reads the member version.lo of its libc.a, where musl's
+                # version is the one string that is a version number alone (the
+                # compiler's sits inside a longer one). If that layout changes,
+                # the release fails rather than guess (ADR-RUST-BINARY).
+                libc="$sysroot/lib/rustlib/$target/lib/self-contained/libc.a"
+                if ! musl_version=$(ar p "$libc" version.lo | grep -azxE '[0-9]+\.[0-9]+\.[0-9]+' | tr '\0' '\n') \
+                  || ! [[ "$musl_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "::error::Cannot read the musl version of $target from version.lo in $libc: the layout of the toolchain's libc.a has changed. Check the musl version by hand against about-musl.txt and update this guard."
+                  exit 1
+                fi
+                if ! grep -Fxq "musl $musl_version" about-musl.txt; then
+                  echo "::error::$target links musl $musl_version, but about-musl.txt quotes another version; update it"
+                  exit 1
+                fi
+                cat about-musl.txt >> "$RUNNER_TEMP/zban-$target/THIRD-PARTY-LICENSES"
+                ;;
+            esac
           done
       - name: Package release archives and platform npm packages
         shell: bash
@@ -248,11 +279,46 @@ jobs:
           for target in $TARGETS; do
             staging="$RUNNER_TEMP/zban-$target"
             cp "target/$target/release/zban" README.md LICENSE-MIT LICENSE-APACHE "$staging"
-            tar -czf "dist/zban-$target.tar.gz" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES
-            tar -tzf "dist/zban-$target.tar.gz" | grep -Fx THIRD-PARTY-LICENSES
+            notices=(THIRD-PARTY-LICENSES THIRD-PARTY-LICENSES-RUST-STD.html)
+            tar -czf "dist/zban-$target.tar.gz" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE "${notices[@]}"
 
-            pkg_dir=$(node scripts/package-npm.mjs platform "$target" "target/$target/release/zban" "$staging/THIRD-PARTY-LICENSES" "$RUNNER_TEMP/npm-stage")
-            npm pack "$pkg_dir" --pack-destination dist
+            pkg_dir=$(node scripts/package-npm.mjs platform "$target" "target/$target/release/zban" "$staging" "$RUNNER_TEMP/npm-stage")
+            archive="dist/zban-$target.tar.gz"
+            tgz="dist/$(npm pack "$pkg_dir" --pack-destination dist | tail -n 1)"
+
+            # Both tarballs carry both notice files (ADR-RUST-BINARY).
+            archive_listing=$(tar -tzf "$archive")
+            tgz_listing=$(tar -tzf "$tgz")
+            for notice in "${notices[@]}"; do
+              if ! grep -Fxq -- "$notice" <<< "$archive_listing"; then
+                echo "::error::$notice is missing from $archive"
+                exit 1
+              fi
+              if ! grep -Fxq -- "package/$notice" <<< "$tgz_listing"; then
+                echo "::error::$notice is missing from $tgz"
+                exit 1
+              fi
+            done
+
+            # On the musl targets, the THIRD-PARTY-LICENSES that was packed
+            # holds the bodies of musl's COPYRIGHT and libunwind's LICENSE.TXT.
+            case "$target" in
+              *-linux-musl)
+                for packed in "$archive THIRD-PARTY-LICENSES" "$tgz package/THIRD-PARTY-LICENSES"; do
+                  read -r tarball member <<< "$packed"
+                  text=$(tar -xzOf "$tarball" "$member")
+                  for sentence in \
+                    "musl as a whole is licensed under the following standard MIT license:" \
+                    "The libunwind library is dual licensed under both the University of Illinois"
+                  do
+                    if ! grep -Fq -- "$sentence" <<< "$text"; then
+                      echo "::error::$member in $tarball lacks the line: $sentence"
+                      exit 1
+                    fi
+                  done
+                done
+                ;;
+            esac
           done
       - uses: actions/download-artifact@v8
         with:

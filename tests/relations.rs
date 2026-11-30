@@ -413,7 +413,10 @@ fn related_links_are_stored_once() {
 
     // Removing it from A's side edits C, which stores it.
     let mut changed = a.issue.clone();
-    let (other, other_issue) = graph.remove_related(a.id, &mut changed, &id(C)).unwrap();
+    let (other, other_issue) = graph
+        .remove_related(a.id, &mut changed, &id(C))
+        .unwrap()
+        .unwrap();
     assert_eq!(&changed, a.issue);
     assert_eq!(other.id, &id(C));
     project
@@ -428,7 +431,7 @@ fn related_links_are_stored_once() {
     let graph = Graph::new(&files);
     let c = graph.resolve(&id(C)).unwrap();
     let mut changed = c.issue.clone();
-    assert_eq!(graph.remove_related(c.id, &mut changed, &id(A)), None);
+    assert_eq!(graph.remove_related(c.id, &mut changed, &id(A)), Ok(None));
     assert!(changed.related.is_empty());
 
     // A link stored on both issues is removed from both.
@@ -437,7 +440,10 @@ fn related_links_are_stored_once() {
     let graph = Graph::new(&files);
     let a = graph.resolve(&id(A)).unwrap();
     let mut changed = a.issue.clone();
-    let (other, other_issue) = graph.remove_related(a.id, &mut changed, &id(C)).unwrap();
+    let (other, other_issue) = graph
+        .remove_related(a.id, &mut changed, &id(C))
+        .unwrap()
+        .unwrap();
     assert!(changed.related.is_empty());
     assert_eq!(other.id, &id(C));
     assert!(other_issue.related.is_empty());
