@@ -238,15 +238,8 @@ fn options(invocation: &str) -> Vec<(String, Option<String>)> {
 fn prime_prints_the_guide_inside_a_project() {
     let (_dir, root) = project();
     let printed = succeeded(&zban(&root, &["prime"]));
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(SNAPSHOT);
-    if std::env::var_os("ZBAN_UPDATE_SNAPSHOTS").is_some() {
-        fs::write(&path, &printed).unwrap();
-    }
-    let expected = fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        printed, expected,
-        "the guide differs from {SNAPSHOT}; rerun with ZBAN_UPDATE_SNAPSHOTS=1 if intended"
-    );
+    assert_snapshot(SNAPSHOT, &printed);
+    let expected = printed;
 
     write_files(&root, &[("src/deep/file.txt", "")]);
     let below = succeeded(&zban(&root.join("src/deep"), &["prime"]));
@@ -651,6 +644,7 @@ fn this_repository_loads_the_guide() {
         "AGENTS.md lacks the recommended line:\n{line}"
     );
 
-    let expected = fs::read_to_string(root.join(SNAPSHOT)).unwrap();
-    assert_eq!(succeeded(&zban(root, &["prime"])), expected);
+    // Compared with a new project's guide, not the snapshot, which only
+    // `prime_prints_the_guide_inside_a_project` reads and writes.
+    assert_eq!(succeeded(&zban(root, &["prime"])), guide());
 }

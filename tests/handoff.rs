@@ -384,18 +384,24 @@ fn closing_leaves_the_handoff_untouched() {
 fn prime_and_the_mcp_instructions_carry_no_handoff_notes() {
     let marker = "Unique handoff marker 7f3a";
     let (_dir, root) = project("Intro.\n");
+    // Compared with the output before the note, not with the snapshots in
+    // `tests/snapshots/`, which only `tests/prime.rs` reads and writes.
+    let outputs = |root: &Path| {
+        let prime = zban(root, &["prime"]);
+        assert!(prime.status.success());
+        let client = Client::start(root, &[]);
+        let instructions = client.instructions().to_owned();
+        assert!(client.finish().success());
+        (stdout(&prime), instructions)
+    };
+    let before = outputs(&root);
+    assert!(before.0.starts_with("# zban workflow\n"), "{}", before.0);
+    assert!(before.1.starts_with("# zban workflow\n"), "{}", before.1);
+
     ok(&root, &["update", A, "--handoff", marker]);
     assert!(read(&root).contains(marker));
 
-    let snapshot =
-        |path: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
-    let prime = zban(&root, &["prime"]);
-    assert!(prime.status.success());
-    assert_eq!(stdout(&prime), snapshot("tests/snapshots/prime.md"));
-
-    let client = Client::start(&root, &[]);
-    let instructions = client.instructions().to_owned();
-    assert!(client.finish().success());
-    assert_eq!(instructions, snapshot("tests/snapshots/mcp.md"));
-    assert!(!instructions.contains(marker));
+    let after = outputs(&root);
+    assert_eq!(after, before);
+    assert!(!after.0.contains(marker) && !after.1.contains(marker));
 }
