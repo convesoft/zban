@@ -1,6 +1,6 @@
 ---
 title: Decide whether release archives ship notices for the Rust standard library and musl
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 discovered_from: zb-ve67q7
