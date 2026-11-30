@@ -1,6 +1,6 @@
 ---
 title: Correct DES-AGENT-GUIDE on which commands the CLI guide lists
-status: todo
+status: in-progress
 type: task
 parent: zb-ybvth5
 discovered_from: zb-banzx5
