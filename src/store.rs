@@ -191,7 +191,7 @@ impl Project {
     /// (`REQ-DAMAGED-DATA`). Files are ordered by path.
     ///
     /// The directories are listed and the files read as
-    /// [`Project::load_all`] describes.
+    /// `Project::load_all` describes.
     pub fn load(&self) -> Result<Vec<IssueFile>> {
         Ok(self.load_all()?.0)
     }
