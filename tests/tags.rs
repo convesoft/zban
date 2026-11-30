@@ -187,6 +187,13 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
             }
         }
     }
+    // Added tags are checked before removed tags (`DES-CLI`).
+    let refused = call(&request(
+        &["update", &id, "--remove-tag", "café", "--add-tag", "wip-"],
+        "update_issue",
+        json!({"id": id, "remove_tag": ["café"], "add_tag": ["wip-"]}),
+    ));
+    assert_refused(&refused, "wip-", "an added and a removed tag");
     assert!(before == snapshot(dir, &[]), "a refused tag wrote a file");
 
     // The removal the refused requests carried works once it is valid.
