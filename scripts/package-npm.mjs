@@ -91,7 +91,7 @@ if (command === "main" && args.length === 1) {
     files: ["bin/zban.cjs", "docs/", "README.md", "LICENSE-MIT", "LICENSE-APACHE"],
   });
 } else if (command === "platform" && args.length === 4) {
-  const [target, binaryPath, noticesPath, output] = args;
+  const [target, binaryPath, noticesDir, output] = args;
   const config = targets.get(target);
   if (!config) {
     throw new Error(`unsupported Rust target: ${target}`);
@@ -100,16 +100,23 @@ if (command === "main" && args.length === 1) {
   const binPath = path.join(directory, "bin/zban");
   await copyFile(path.resolve(binaryPath), binPath);
   await chmod(binPath, 0o755);
-  await copyFile(path.resolve(noticesPath), path.join(directory, "THIRD-PARTY-LICENSES"));
+  // The notices that the release workflow writes beside the binary's archive
+  // (ADR-RUST-BINARY).
+  const notices = ["THIRD-PARTY-LICENSES", "THIRD-PARTY-LICENSES-RUST-STD.html"];
+  await Promise.all(
+    notices.map((file) =>
+      copyFile(path.join(path.resolve(noticesDir), file), path.join(directory, file)),
+    ),
+  );
   await writeManifest(directory, {
     ...manifest(config.name, `zban native binary for ${target}`),
     os: config.os,
     cpu: config.cpu,
-    files: ["bin/zban", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-LICENSES"],
+    files: ["bin/zban", "README.md", "LICENSE-MIT", "LICENSE-APACHE", ...notices],
   });
 } else {
   console.error(
-    "usage: package-npm.mjs main <output-dir> | platform <target> <binary> <third-party-licenses> <output-dir>",
+    "usage: package-npm.mjs main <output-dir> | platform <target> <binary> <notices-dir> <output-dir>",
   );
   process.exitCode = 2;
 }

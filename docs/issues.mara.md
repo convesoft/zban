@@ -401,7 +401,7 @@ A file starts with a line `---`, then a YAML mapping, then a closing `---` line.
 | `status` | yes | A status from [REQ-FIXED-VOCABULARY](#01M764FJ3ZJGRCCPD3K9XH12B0) |
 | `type` | yes | A type from [REQ-FIXED-VOCABULARY](#01M764FJ3ZJGRCCPD3K9XH12B0) |
 | `priority` | no | A priority; omitted means `normal`, and zban omits `normal` when writing |
-| `tags` | no | List of distinct lowercase words: letters, digits and single hyphens, starting with a letter |
+| `tags` | no | List of distinct tags. A tag is one or more words of ASCII lowercase letters (`a`–`z`) and ASCII digits (`0`–`9`), joined by single hyphens and starting with a letter, such as `storage` or `release-2`. No other character is allowed, and a tag neither ends with a hyphen nor holds two in a row. |
 | `parent` | no | One issue ID |
 | `blocked_by` | no | List of distinct issue IDs |
 | `related` | no | List of distinct issue IDs. The link is symmetric and stored on one of the two issues. |
@@ -411,7 +411,7 @@ A file starts with a line `---`, then a YAML mapping, then a closing `---` line.
 
 Timestamps are RFC 3339 in UTC, written to whole seconds with a `Z` suffix, such as `2026-11-11T20:00:00Z`. Files use LF line endings.
 
-Adding a `related` link that already exists in either direction changes nothing. Removing a link edits whichever issue stores it, which may be the other issue.
+Adding a `related` link that already exists in either direction changes nothing. Removing a link edits whichever issue stores it, which may be the other issue. When the issue being updated stores the link, it is removed there even if the other issue is unreadable or its ID names two files, so that a link to a broken issue can be cleaned up. Otherwise the other issue may store it, so the removal fails with `unreadable` or `ambiguous_id` for such an issue ([REQ-DAMAGED-DATA](#01M779N58NATQJ611QCSYK1PWB)), and changes nothing for an unknown issue.
 
 The header must be plain YAML: no anchors, aliases, custom tags, merge keys or duplicate keys. Hand-written headers may use plain, single-quoted or double-quoted scalars, block or flow lists, and comments. When zban writes a header, it uses the key order above, writes a string as a plain scalar when a YAML 1.2 parser reads it back as the same string and double-quoted otherwise, writes lists in block style with one item per line indented by two spaces, and places unknown keys, preserved verbatim, after the known ones. Comments are not kept when zban rewrites a header. Empty lists and absent optional values are omitted. There is no `updated_at`; Git history records changes ([ADR-MERGE-FRIENDLY-FORMAT](decisions.mara.md#01M764FJ3Z8SW2MT7EAP58RF8R)).
 

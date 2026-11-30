@@ -349,7 +349,13 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     let status = parsed::<Status>(request.status.as_deref())?;
     let issue_type = parsed::<IssueType>(request.issue_type.as_deref())?;
     let priority = parsed::<Priority>(request.priority.as_deref())?;
-    request.add_tags.iter().try_for_each(|tag| check_tag(tag))?;
+    // A tag to remove is checked like a tag to add: no readable issue can
+    // carry an invalid one, so removing it would silently hide a typo.
+    request
+        .add_tags
+        .iter()
+        .chain(&request.remove_tags)
+        .try_for_each(|tag| check_tag(tag))?;
     let parent = parent
         .map(|parent| optional_reference(prefix, "parent", parent))
         .transpose()?;
@@ -394,10 +400,12 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
             issue.blocked_by.push(blocker);
         }
     }
-    let mut others = Vec::new();
-    for other in &remove_related {
-        others.extend(graph.remove_related(&id, &mut issue, other));
-    }
+    // A removal that fails on a damaged issue is reported with the other
+    // relations, after the body edits (`DES-CLI`).
+    let removed: Vec<_> = remove_related
+        .iter()
+        .map(|other| graph.remove_related(&id, &mut issue, other))
+        .collect();
     for other in &add_related {
         graph.add_related(&id, &mut issue, other);
     }
@@ -406,6 +414,10 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     }
     edit_body(&mut issue.body, request, &replacements, handoff)?;
     graph.check(Some(&id), Some(found.issue), &issue)?;
+    let mut others = Vec::new();
+    for removed in removed {
+        others.extend(removed?);
+    }
 
     // The issue first: `save` refuses an unfinished close before it writes.
     let file = if issue == *found.issue {
