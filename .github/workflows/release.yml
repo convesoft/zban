@@ -222,6 +222,45 @@ jobs:
               "$zban" check
             )
           done
+      # A release build holds none of the pause point of a debug build
+      # (ADR-DEBUG-PAUSE-POINT): no binary holds the bytes `ZBAN_TEST_`, the
+      # start of every test hook's variable, and on the runner's own target a
+      # write with ZBAN_TEST_PAUSE set ends without creating `paused`.
+      - name: Check that the binaries hold no test hooks
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.targets[0] }}
+        run: |
+          set -euo pipefail
+          for target in $TARGETS; do
+            if LC_ALL=C grep -aq ZBAN_TEST_ "target/$target/release/zban"; then
+              echo "::error::The $target binary holds ZBAN_TEST_"
+              exit 1
+            fi
+          done
+          zban="$GITHUB_WORKSPACE/target/$NATIVE_TARGET/release/zban"
+          pauses="$RUNNER_TEMP/pauses"
+          mkdir "$pauses" "$RUNNER_TEMP/pause-check"
+          cd "$RUNNER_TEMP/pause-check"
+          # Runs zban with ZBAN_TEST_PAUSE set and fails unless it ends
+          # within 30 s, having created no `paused`.
+          ends() {
+            ZBAN_TEST_PAUSE="$pauses" "$zban" "$@" &
+            pid=$!
+            for _ in $(seq 1 300); do
+              kill -0 "$pid" 2> /dev/null || break
+              sleep 0.1
+            done
+            if kill -0 "$pid" 2> /dev/null || [ -e "$pauses/paused" ]; then
+              kill "$pid" 2> /dev/null || true
+              echo "::error::zban $1 paused with ZBAN_TEST_PAUSE set"
+              exit 1
+            fi
+            wait "$pid"
+          }
+          ends init
+          ends create "Pause check"
+          "$zban" list | grep -F "Pause check"
       # Writes the licenses of the crates compiled into zban for each target,
       # from about.toml and about.hbs, into the directory its archive is packed
       # from. cargo-about is not cached: a release should not ship notices
