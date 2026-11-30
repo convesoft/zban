@@ -229,3 +229,83 @@ fn a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored()
     let c = &from_cli.iter().find(|(file, _)| *file == path).unwrap().1;
     assert!(!String::from_utf8_lossy(c).contains("related"), "{c:?}");
 }
+
+/// A request that would otherwise change the issue it updates, by an append
+/// and the removal of a link that issue stores, still fails when it also
+/// removes a link that a damaged issue may store, and writes nothing: in one
+/// fixture the damaged issue is unreadable, in another its ID names two
+/// files of which only one stores the link.
+// @mara implements VER-CLI
+#[test]
+fn a_failed_removal_writes_none_of_the_other_changes() {
+    /// Stores a link to `A`, which the request removes.
+    const E: &str = "zb-eeeeee";
+    /// The damaged issue, which may store a link to `E`.
+    const T: &str = "zb-tttttt";
+    let base: [(&str, &str); 3] = [
+        (".zban/config.toml", CONFIG),
+        (
+            ".zban/zb-aaaaaa.md",
+            "---\ntitle: Linked\nstatus: todo\ntype: task\n\
+             created_at: 2026-01-01T00:00:01Z\n---\n",
+        ),
+        (
+            ".zban/zb-eeeeee.md",
+            "---\ntitle: Updated\nstatus: todo\ntype: task\n\
+             related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:02Z\n---\n\nNotes\n",
+        ),
+    ];
+    let unreadable: &[(&str, &str)] = &[(
+        ".zban/zb-tttttt.md",
+        "---\ntitle: Conflicted\nstatus: todo\ntype: task\n\
+         <<<<<<< HEAD\nrelated:\n  - zb-eeeeee\n=======\n>>>>>>> other\n\
+         created_at: 2026-01-01T00:00:03Z\n---\n",
+    )];
+    let duplicated: &[(&str, &str)] = &[
+        (
+            ".zban/zb-tttttt.md",
+            "---\ntitle: Open copy\nstatus: todo\ntype: task\n\
+             related:\n  - zb-eeeeee\ncreated_at: 2026-01-01T00:00:03Z\n---\n",
+        ),
+        (
+            ".zban/archive/zb-tttttt.md",
+            "---\ntitle: Closed copy\nstatus: done\ntype: task\n\
+             created_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
+        ),
+    ];
+    for (damage, code) in [(unreadable, "unreadable"), (duplicated, "ambiguous_id")] {
+        let dir = temp_dir();
+        write_files(dir.path(), &base);
+        write_files(dir.path(), damage);
+        let before = snapshot(dir.path(), &[]);
+        let mut client = Client::start(dir.path(), &[]);
+        let args = [
+            "update",
+            E,
+            "--append",
+            "More",
+            "--remove-related",
+            A,
+            "--remove-related",
+            T,
+        ];
+        let (status, from_cli) = run(&dir, &args);
+        assert_eq!(status, Some(1), "{code}: {from_cli}");
+        assert_eq!(from_cli["error"]["code"], code, "{from_cli}");
+        assert_eq!(snapshot(dir.path(), &[]), before, "{code}: the CLI wrote");
+        let called = client.call(
+            "update_issue",
+            json!({"id": E, "append": "More", "remove_related": [A, T]}),
+        );
+        assert!(called.is_error, "{code}: {called:?}");
+        assert_eq!(called.document, from_cli, "{code}");
+        assert!(client.finish().success());
+        assert_eq!(snapshot(dir.path(), &[]), before, "{code}: MCP wrote");
+
+        // Without the damaged target, the same request writes both changes.
+        let (status, document) = run(&dir, &args[..6]);
+        assert_eq!(status, Some(0), "{code}: {document}");
+        assert_eq!(document["related"], json!([]), "{code}");
+        assert_ne!(snapshot(dir.path(), &[]), before, "{code}");
+    }
+}
