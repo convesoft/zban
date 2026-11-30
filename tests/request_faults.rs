@@ -14,6 +14,8 @@ const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// An open task with an unchecked task item, which `done` refuses.
 const A: &str = "zb-aaaaaa";
+/// An epic with the open child `C`, which closing it refuses.
+const E: &str = "zb-eeeeee";
 /// A well-formed ID that names no issue.
 const UNKNOWN: &str = "zb-000000";
 
@@ -33,6 +35,16 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
                 ".zban/zb-aaaaaa.md",
                 "---\ntitle: Unfinished\nstatus: todo\ntype: task\n\
                  created_at: 2026-01-01T00:00:01Z\n---\n\n- [ ] Step\n",
+            ),
+            (
+                ".zban/zb-eeeeee.md",
+                "---\ntitle: Epic\nstatus: todo\ntype: epic\n\
+                 created_at: 2026-01-01T00:00:02Z\n---\n",
+            ),
+            (
+                ".zban/zb-cccccc.md",
+                "---\ntitle: Open child\nstatus: todo\ntype: task\nparent: zb-eeeeee\n\
+                 created_at: 2026-01-01T00:00:03Z\n---\n",
             ),
         ],
     );
@@ -99,7 +111,49 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
             json!({"id": UNKNOWN, "status": "done"}),
             "not_found",
         ),
-        // Values and relations come before the closing rules.
+        (
+            // Values in the key order: the title before the parent.
+            &["update", A, "--title", "", "--parent", "nonsense"],
+            "update_issue",
+            json!({"id": A, "title": "", "parent": "nonsense"}),
+            "invalid_value",
+        ),
+        // The named issue comes before the body edits and the relations.
+        (
+            &[
+                "update",
+                UNKNOWN,
+                "--replace-old",
+                "absent",
+                "--replace-new",
+                "x",
+                "--add-blocked-by",
+                "zb-111111",
+            ],
+            "update_issue",
+            json!({
+                "id": UNKNOWN,
+                "replace_old": ["absent"],
+                "replace_new": ["x"],
+                "add_blocked_by": ["zb-111111"],
+            }),
+            "not_found",
+        ),
+        // Values, body edits and relations come before the closing rules.
+        (
+            // Was `unchecked_items`.
+            &["update", A, "--type", "nope", "--status", "done"],
+            "update_issue",
+            json!({"id": A, "type": "nope", "status": "done"}),
+            "invalid_value",
+        ),
+        (
+            // Was `unchecked_items`.
+            &["update", A, "--priority", "nope", "--status", "done"],
+            "update_issue",
+            json!({"id": A, "priority": "nope", "status": "done"}),
+            "invalid_value",
+        ),
         (
             // Was `unchecked_items`.
             &["update", A, "--add-tag", "Bad Tag", "--status", "done"],
@@ -121,10 +175,38 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
             "invalid_reference",
         ),
         (
+            &[
+                "update",
+                A,
+                "--replace-old",
+                "absent",
+                "--replace-new",
+                "x",
+                "--status",
+                "done",
+            ],
+            "update_issue",
+            json!({"id": A, "replace_old": ["absent"], "replace_new": ["x"], "status": "done"}),
+            "text_not_found",
+        ),
+        (
             &["update", A, "--status", "done"],
             "update_issue",
             json!({"id": A, "status": "done"}),
             "unchecked_items",
+        ),
+        (
+            // Was `open_children`.
+            &["update", E, "--priority", "nope", "--status", "cancelled"],
+            "update_issue",
+            json!({"id": E, "priority": "nope", "status": "cancelled"}),
+            "invalid_value",
+        ),
+        (
+            &["update", E, "--status", "cancelled"],
+            "update_issue",
+            json!({"id": E, "status": "cancelled"}),
+            "open_children",
         ),
         (
             // Was `unchecked_items`.
@@ -179,13 +261,14 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
 /// The values are checked before the project is loaded: in a project whose
 /// archive cannot be listed, a request with an invalid value fails with
 /// `invalid_value`, and the same request with valid values fails with `io`
-/// from loading.
+/// from loading. Nothing is written.
 // @mara implements VER-CLI
 #[test]
 fn values_are_checked_before_the_project_is_loaded() {
     let dir = temp_dir();
     write_files(dir.path(), &[(".zban/config.toml", CONFIG)]);
     fs::write(dir.path().join(".zban/archive"), "not a directory\n").unwrap();
+    let before = snapshot(dir.path(), &[]);
     let mut client = Client::start(dir.path(), &[]);
     for (args, tool, arguments, code) in [
         (
@@ -220,10 +303,13 @@ fn values_are_checked_before_the_project_is_loaded() {
         ),
     ] {
         let output = zban(dir.path(), &[&["--json"], args].concat());
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
         let from_cli: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(from_cli["error"]["code"], code, "{args:?}: {from_cli}");
         let called = client.call(tool, arguments);
+        assert!(called.is_error, "{tool}: {called:?}");
         assert_eq!(called.document["error"]["code"], code, "{tool}: {called:?}");
     }
     assert!(client.finish().success());
+    assert_eq!(snapshot(dir.path(), &[]), before, "a refused request wrote");
 }
