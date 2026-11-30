@@ -71,8 +71,10 @@ npx @convesoft/zban --version
 ### Prebuilt binary
 
 Each release attaches a `SHA256SUMS` file and one archive per platform. An
-archive holds the `zban` binary, this README, zban's license files and
-`THIRD-PARTY-LICENSES`, the licenses of the Rust crates built into the binary:
+archive holds the `zban` binary, this README, zban's license files and the
+notices of the third-party code built into the binary: `THIRD-PARTY-LICENSES`
+for the Rust crates and, on Linux, musl and libunwind, and
+`THIRD-PARTY-LICENSES-RUST-STD.html` for the Rust standard library:
 
 | Platform | Archive |
 | --- | --- |
