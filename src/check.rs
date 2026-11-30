@@ -58,8 +58,7 @@ impl Project {
                 return Ok(vec![Finding::new(&store::config_path(&root), problem)]);
             }
         };
-        let mut files = project.load()?;
-        let mut temporary = project.temporary_files()?;
+        let (mut files, mut temporary) = project.load_all()?;
         if fix {
             for file in &mut files {
                 if is_misplaced(file) {
