@@ -421,19 +421,64 @@ impl Project {
     /// now belongs in the other one; [`Project::place`] moves it, and
     /// [`Project::save`] applies the whole of `DES-LIFECYCLE`.
     pub fn replace(&self, file: &IssueFile, issue: &Issue) -> Result<IssueFile> {
-        let bytes = self.encode(issue)?;
-        let dir = file.path.parent().unwrap_or(Path::new("."));
-        let mut staged = Staged::write(dir, &bytes)?;
-        if let Ok(metadata) = fs::metadata(&file.path) {
-            // Keep the file's permissions; a failure here is not worth failing for.
-            let _ = fs::set_permissions(&staged.path, metadata.permissions());
+        let mut written = self.replace_all(&[(file, issue)])?;
+        Ok(written.remove(0))
+    }
+
+    /// Replaces each file read earlier with its issue, in place and in order,
+    /// as [`Project::replace`] replaces one. Every temporary file is written
+    /// first; then one exclusive lock covers the comparison of every file and,
+    /// only once all of them hold the bytes that were read, the renames. So
+    /// a file that changed fails the whole step with `conflict` and nothing
+    /// is replaced, and no other zban process can change a file between the
+    /// comparisons and the renames (`DES-SHARED-CORE`).
+    // @mara implements DES-SHARED-CORE
+    pub fn replace_all(&self, changes: &[(&IssueFile, &Issue)]) -> Result<Vec<IssueFile>> {
+        if changes.is_empty() {
+            return Ok(Vec::new());
         }
+        let parent = |file: &IssueFile| file.path.parent().unwrap_or(Path::new(".")).to_owned();
+        let mut staged = Vec::with_capacity(changes.len());
+        for (file, issue) in changes {
+            let bytes = self.encode(issue)?;
+            let temporary = Staged::write(&parent(file), &bytes)?;
+            if let Ok(metadata) = fs::metadata(&file.path) {
+                // Keep the file's permissions; a failure here is not worth failing for.
+                let _ = fs::set_permissions(&temporary.path, metadata.permissions());
+            }
+            staged.push((bytes, temporary));
+        }
+        let names = |count: usize| {
+            let names: Vec<_> = changes[..count]
+                .iter()
+                .map(|(file, _)| file.path.display().to_string())
+                .collect();
+            format!("replaced {}", names.join(", "))
+        };
         self.locked(|| {
-            unchanged(file)?;
-            staged.rename(&file.path)
+            changes.iter().try_for_each(|(file, _)| unchanged(file))?;
+            for (done, ((file, _), (_, temporary))) in changes.iter().zip(&mut staged).enumerate() {
+                temporary.rename(&file.path).map_err(|error| match done {
+                    0 => error,
+                    _ => already_applied(error, &names(done)),
+                })?;
+            }
+            Ok(())
         })?;
-        sync_dirs(&[dir], || format!("replaced {}", file.path.display()))?;
-        Ok(self.file(file.path.clone(), file.archived, bytes))
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for (file, _) in changes {
+            let dir = parent(file);
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+        sync_dirs(&dirs, || names(changes.len()))?;
+        Ok(changes
+            .iter()
+            .zip(staged)
+            .map(|((file, _), (bytes, _))| self.file(file.path.clone(), file.archived, bytes))
+            .collect())
     }
 
     /// Renames a file into the directory its status requires: `.zban/archive/`
@@ -653,6 +698,20 @@ fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The `io` error for a rename that failed with `error`, the error naming
+/// its target, after the replacements that `done` names were applied: it
+/// says so, and not to repeat the command, which would apply them twice.
+fn already_applied(error: Error, done: &str) -> Error {
+    Error::new(
+        ErrorCode::Io,
+        format!(
+            "{done}, but cannot replace {}; those changes are already applied, so do not \
+             repeat the command",
+            error.message
+        ),
+    )
 }
 
 /// Whether syncing a directory failed with `error` because the file system
