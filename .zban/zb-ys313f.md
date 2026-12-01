@@ -1,6 +1,6 @@
 ---
 title: Remove repeated whole-project work from show, list and Graph::new
-status: todo
+status: in-progress
 type: task
 priority: low
 parent: zb-ybvth5
