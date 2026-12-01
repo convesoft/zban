@@ -17,3 +17,5 @@ Reproduce: a project with `.zban/zb-aaaaaa.md` holding `related: [zb-aaaaaa]`, t
 Found while working on zb-q9hg97. Exotic: it needs a hand edit that the tools refuse.
 
 - [ ] Make the removal of a link to the issue itself write once and succeed (`DES-ISSUE-FILE`, `REQ-DAMAGED-DATA`), with a test through the real binary and the MCP server
+
+Note from the orchestrator of milestone zb-ybvth5, 2026-12-01: zb-28k32g (pull request #82) changed `Graph::remove_related` so that the removal of a link to the issue itself goes into that issue's own change, and the request now writes once and succeeds. `tests/two_file_update.rs` covers it through the real binary, with and without another edit. What is left of this issue is the test through the MCP server.
