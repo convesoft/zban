@@ -17,7 +17,9 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::guide::Surface;
 use crate::handoff::{self, Handoff};
 use crate::id::{Id, Prefix};
-use crate::issue::{Issue, IssueType, Priority, Severity, Status, check_tag, check_title};
+use crate::issue::{
+    Issue, IssueType, Priority, ProblemCode, Severity, Status, check_tag, check_title,
+};
 use crate::lifecycle::{self, Checklist};
 use crate::markdown::{joined, stored};
 use crate::relations::{ChildCounts, Entry, Graph, IssueRef, NotReady};
@@ -99,7 +101,7 @@ pub struct Issues<T> {
 // @mara implements REQ-DAMAGED-DATA
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
-    pub code: &'static str,
+    pub code: ProblemCode,
     /// The absolute path of the skipped file.
     pub path: String,
     pub message: String,
@@ -543,7 +545,7 @@ fn warnings(files: &[IssueFile], graph: &Graph) -> Vec<Warning> {
         if file.issue.is_none() {
             let problem = file.problems.iter().find(|problem| problem.code.is_error());
             warnings.push(Warning {
-                code: problem.map_or("unparseable", |problem| problem.code.as_str()),
+                code: problem.map_or(ProblemCode::Unparseable, |problem| problem.code),
                 path: path.clone(),
                 message: problem.map_or_else(
                     || "the file cannot be read".to_owned(),
@@ -555,7 +557,7 @@ fn warnings(files: &[IssueFile], graph: &Graph) -> Vec<Warning> {
             && matches!(graph.get(id), Some(Entry::Ambiguous))
         {
             warnings.push(Warning {
-                code: "duplicate_id",
+                code: ProblemCode::DuplicateId,
                 path,
                 message: format!("{id} names a file in both .zban/ and .zban/archive/"),
             });

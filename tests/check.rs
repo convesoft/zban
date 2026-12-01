@@ -10,26 +10,9 @@ use std::path::{Path, PathBuf};
 use common::{copy_repository_backlog, snapshot, stderr, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use zban::{Project, Severity};
+use zban::{ProblemCode, Project, Severity};
 
 const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
-
-/// The codes of the `DES-CHECK` table.
-const DES_CHECK_CODES: [&str; 13] = [
-    "invalid_config",
-    "invalid_filename",
-    "unparseable",
-    "missing_field",
-    "invalid_value",
-    "unknown_key",
-    "duplicate_id",
-    "invalid_reference",
-    "cycle",
-    "related_both_sides",
-    "open_under_closed",
-    "misplaced",
-    "temporary_file",
-];
 
 /// A hand-written issue with `status`, extra `header` lines and no body. A
 /// closed status gets `closed_at`.
@@ -432,7 +415,13 @@ fn each_broken_project_reports_its_code_severity_and_path() {
         assert_eq!(status, i32::from(errors), "{}", case.name);
         covered.extend(case.findings.iter().map(|&(_, _, code)| code));
     }
-    assert_eq!(covered, BTreeSet::from(DES_CHECK_CODES));
+    let codes: BTreeSet<_> = ProblemCode::ALL.iter().map(|code| code.as_str()).collect();
+    assert_eq!(covered, codes);
+    assert_eq!(
+        codes.len(),
+        ProblemCode::ALL.len(),
+        "two codes share a name"
+    );
 }
 
 // @mara implements VER-CHECK
