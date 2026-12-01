@@ -1,6 +1,6 @@
 ---
 title: Split tests/cli.rs and tests/mcp.rs by concern
-status: todo
+status: in-progress
 type: task
 priority: low
 parent: zb-ybvth5
