@@ -4,7 +4,9 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::id::Id;
 use crate::issue::{Issue, Status};
 use crate::markdown;
-use crate::store::{IssueFile, Project};
+use std::path::{Path, PathBuf};
+
+use crate::store::{self, IssueFile, Project};
 use crate::timestamp::Timestamp;
 
 /// Checklist progress: the task items in a body and how many are checked.
@@ -106,18 +108,42 @@ impl Project {
             .map(|(file, issue, _)| (*file, issue))
             .collect();
         let written = self.replace_all(&replacements)?;
+        let paths: Vec<_> = written.iter().map(|file| file.path.clone()).collect();
         written
             .into_iter()
             .zip(&checked)
             .map(|(written, (_, _, crosses))| {
-                if *crosses {
-                    self.place(&written)
-                } else {
-                    Ok(written)
+                if !*crosses {
+                    return Ok(written);
                 }
+                self.place(&written).map_err(|error| match paths.len() {
+                    1 => error,
+                    _ => moved_after_batch(error, &paths),
+                })
             })
             .collect()
     }
+}
+
+/// The error of a move that failed after the files at `written`, more than
+/// one, were replaced: it keeps the code of `error`, names the written files,
+/// drops any advice to retry and says how to repair a misplaced file
+/// (`DES-LIFECYCLE`).
+fn moved_after_batch(error: Error, written: &[PathBuf]) -> Error {
+    let reason = error
+        .message
+        .strip_suffix(store::RETRY)
+        .unwrap_or(&error.message);
+    let written: Vec<&Path> = written.iter().map(PathBuf::as_path).collect();
+    Error::new(
+        error.code,
+        format!(
+            "wrote {}, but then {reason}; those contents are already written, so do not repeat \
+             the command; `zban check` reports a file left in the wrong directory, and \
+             `zban check --fix` moves it",
+            store::paths(&written)
+        ),
+    )
 }
 
 /// Refuses creating `issue` as `done` with unchecked task items, which

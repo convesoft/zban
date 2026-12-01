@@ -17,34 +17,37 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{stdout, temp_dir, zban};
+use common::{stdout, temp_dir};
 use serde_json::Value;
 
-/// How long a write may take to reach the pause point or to end.
+/// How long a command may take to reach the pause point or to end.
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// A `zban` process started with `ZBAN_TEST_PAUSE`, killed when dropped
-/// before it has ended, so that a failing test leaves no process behind.
-struct Paused {
+/// A running `zban` process, killed when dropped before it has ended, so
+/// that a failing test leaves no process behind.
+struct Running {
     child: Option<Child>,
-    pauses: PathBuf,
+    pauses: Option<PathBuf>,
 }
 
-impl Paused {
-    /// Starts the real `zban` binary in `dir` with `ZBAN_TEST_PAUSE` set to
-    /// `pauses`.
-    fn start(dir: &Path, pauses: &Path, args: &[&str]) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_zban"))
+impl Running {
+    /// Starts the real `zban` binary in `dir`, with `ZBAN_TEST_PAUSE` set to
+    /// `pauses` when given and unset otherwise.
+    fn start(dir: &Path, pauses: Option<&Path>, args: &[&str]) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_zban"));
+        command
             .current_dir(dir)
             .args(args)
-            .env("ZBAN_TEST_PAUSE", pauses)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("zban runs");
+            .stderr(Stdio::piped());
+        match pauses {
+            Some(pauses) => command.env("ZBAN_TEST_PAUSE", pauses),
+            None => command.env_remove("ZBAN_TEST_PAUSE"),
+        };
         Self {
-            child: Some(child),
-            pauses: pauses.to_owned(),
+            child: Some(command.spawn().expect("zban runs")),
+            pauses: pauses.map(Path::to_owned),
         }
     }
 
@@ -52,9 +55,10 @@ impl Paused {
     /// holds: the temporary file of the write.
     fn paused(&mut self) -> PathBuf {
         let deadline = Instant::now() + LIMIT;
+        let paused = self.pauses.as_ref().unwrap().join("paused");
         let child = self.child.as_mut().unwrap();
         loop {
-            if let Ok(contents) = fs::read_to_string(self.pauses.join("paused")) {
+            if let Ok(contents) = fs::read_to_string(&paused) {
                 return PathBuf::from(contents);
             }
             assert!(
@@ -68,35 +72,45 @@ impl Paused {
 
     /// Removes `paused`, so that the write goes on.
     fn resume(&self) {
-        fs::remove_file(self.pauses.join("paused")).unwrap();
+        fs::remove_file(self.pauses.as_ref().unwrap().join("paused")).unwrap();
     }
 
     /// Waits until the process ends, failing the test when it has not ended
-    /// within [`LIMIT`], and returns its output and what it printed.
+    /// within [`LIMIT`], and returns its output and the JSON it printed. The
+    /// process stays in this guard, which kills it on failure, until it has
+    /// ended.
     fn finish(mut self) -> (Output, Value) {
         let deadline = Instant::now() + LIMIT;
-        let mut child = self.child.take().unwrap();
-        while child.try_wait().unwrap().is_none() {
-            if Instant::now() >= deadline {
-                child.kill().unwrap();
-                let _ = child.wait();
-                panic!("zban did not end");
-            }
+        while self.child.as_mut().unwrap().try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "zban did not end");
             thread::sleep(Duration::from_millis(5));
         }
-        let output = child.wait_with_output().unwrap();
-        let printed = serde_json::from_str(&stdout(&output)).unwrap();
+        let output = self.child.take().unwrap().wait_with_output().unwrap();
+        let printed = serde_json::from_str(&stdout(&output)).unwrap_or(Value::Null);
         (output, printed)
     }
 }
 
-impl Drop for Paused {
+impl Drop for Running {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
+}
+
+/// Runs the real `zban` binary in `dir` without pausing, within [`LIMIT`].
+fn run(dir: &Path, args: &[&str]) -> (Output, Value) {
+    Running::start(dir, None, args).finish()
+}
+
+/// Runs `zban` in `dir` and returns the JSON it printed, failing the test
+/// unless it succeeds.
+fn succeed(dir: &Path, args: &[&str]) -> Value {
+    let (output, printed) = run(dir, args);
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    printed
 }
 
 /// The names of the files directly inside `dir`.
@@ -109,39 +123,31 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Creates an issue titled `title` in `root` and returns its ID and path.
+fn create(root: &Path, title: &str) -> (String, PathBuf) {
+    let created = succeed(root, &["create", title, "--json"]);
+    let id = created["id"].as_str().unwrap().to_owned();
+    (id, PathBuf::from(created["path"].as_str().unwrap()))
+}
+
 /// A project with issues A and B, where B stores a `related` link to A and
 /// is closed, and so archived, when `close_b`. Returns the directory, A's
 /// and B's IDs and paths.
 fn linked_pair(close_b: bool) -> (tempfile::TempDir, [String; 2], [PathBuf; 2]) {
     let dir = temp_dir();
     let root = dir.path();
-    assert!(zban(root, &["init"]).status.success());
-    let mut ids = Vec::new();
-    let mut paths = Vec::new();
-    for title in ["A", "B"] {
-        let output = zban(root, &["create", title, "--json"]);
-        assert!(output.status.success(), "{output:?}");
-        let created: Value = serde_json::from_str(&stdout(&output)).unwrap();
-        ids.push(created["id"].as_str().unwrap().to_owned());
-        paths.push(PathBuf::from(created["path"].as_str().unwrap()));
-    }
-    let output = zban(root, &["update", &ids[1], "--add-related", &ids[0]]);
-    assert!(output.status.success(), "{output:?}");
-    let b = fs::read_to_string(&paths[1]).unwrap();
-    assert!(b.contains(&format!("related:\n  - {}\n", ids[0])), "{b}");
+    succeed(root, &["init", "--json"]);
+    let (a, path_a) = create(root, "A");
+    let (b, mut path_b) = create(root, "B");
+    succeed(root, &["update", &b, "--add-related", &a, "--json"]);
+    let stored = fs::read_to_string(&path_b).unwrap();
+    assert!(stored.contains(&format!("related:\n  - {a}\n")), "{stored}");
     if close_b {
-        let output = zban(root, &["update", &ids[1], "--status", "done", "--json"]);
-        assert!(output.status.success(), "{output:?}");
-        let closed: Value = serde_json::from_str(&stdout(&output)).unwrap();
-        paths[1] = PathBuf::from(closed["path"].as_str().unwrap());
-        assert_eq!(
-            paths[1].parent(),
-            Some(root.join(".zban/archive").as_path())
-        );
+        let closed = succeed(root, &["update", &b, "--status", "done", "--json"]);
+        path_b = PathBuf::from(closed["path"].as_str().unwrap());
+        assert_eq!(path_b.parent(), Some(root.join(".zban/archive").as_path()));
     }
-    let ids = ids.try_into().unwrap();
-    let paths = paths.try_into().unwrap();
-    (dir, ids, paths)
+    (dir, [a, b], [path_a, path_b])
 }
 
 /// Runs `update A <change> --remove-related B` with the pause point, on the
@@ -161,7 +167,7 @@ fn update_pair(
     let mut args = vec!["update", a.as_str()];
     args.extend(change);
     args.extend(["--remove-related", b.as_str(), "--json"]);
-    let mut child = Paused::start(root, pauses.path(), &args);
+    let mut child = Running::start(root, Some(pauses.path()), &args);
 
     // The named issue is staged first, then B.
     let first = child.paused();
@@ -246,24 +252,93 @@ fn a_second_file_changed_before_the_save_leaves_the_first_unwritten() {
     // An append to A, and a close of A, which would also move its file.
     for change in [&["--append", "Unlinked."][..], &["--status", "done"]] {
         let updated = update_pair(false, change, |_, path_b| {
-            fs::write(path_b, edited).unwrap()
+            fs::write(path_b, edited).unwrap();
         });
         updated.assert_conflict_on_b(edited);
     }
 }
 
+/// A hand-edited issue that stores a `related` link to itself, which the
+/// tools refuse to write. Returns the directory, its ID and path.
+fn self_linked() -> (tempfile::TempDir, String, PathBuf) {
+    let dir = temp_dir();
+    let root = dir.path();
+    succeed(root, &["init", "--json"]);
+    let (id, path) = create(root, "A");
+    let text = fs::read_to_string(&path).unwrap();
+    let linked = text.replacen(
+        "created_at:",
+        &format!("related:\n  - {id}\ncreated_at:"),
+        1,
+    );
+    assert_ne!(linked, text);
+    fs::write(&path, linked).unwrap();
+    (dir, id, path)
+}
+
+/// Removing a link from an issue to itself writes the issue once, with the
+/// request's other edits, instead of a second copy of it that drops them.
+// @mara implements VER-ISSUE-FILES
+#[test]
+fn removing_a_self_link_writes_the_issue_once_with_the_other_edits() {
+    let (dir, id, path) = self_linked();
+    let updated = succeed(
+        dir.path(),
+        &[
+            "update",
+            &id,
+            "--remove-related",
+            &id,
+            "--append",
+            "Repair note.",
+            "--json",
+        ],
+    );
+    assert_eq!(updated["related"], Value::Array(Vec::new()), "{updated}");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("related:"), "{text}");
+    assert!(text.ends_with("Repair note.\n"), "{text}");
+
+    // The removal alone succeeds too.
+    let (dir, id, path) = self_linked();
+    let updated = succeed(
+        dir.path(),
+        &["update", &id, "--remove-related", &id, "--json"],
+    );
+    assert_eq!(updated["related"], Value::Array(Vec::new()), "{updated}");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("related:"), "{text}");
+}
+
 /// Makes a directory read-only while it lasts, and writable again when
 /// dropped, also when a test fails, so that the test directory can be
-/// deleted.
+/// deleted. It tells whether the process can still replace an entry there,
+/// as root can, which would let a write succeed that the test expects to
+/// fail.
 #[cfg(unix)]
-struct ReadOnly(PathBuf);
+struct ReadOnly {
+    dir: PathBuf,
+    replaceable: bool,
+}
 
 #[cfg(unix)]
 impl ReadOnly {
+    /// The two files of the probe, which renames the second over the first:
+    /// replacing an entry is what zban's writes do, and what the test needs
+    /// to know about, rather than creating one.
+    const PROBE: [&str; 2] = ["probe", "probe-new"];
+
     fn new(dir: &Path) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
+        let [probe, new] = Self::PROBE.map(|name| dir.join(name));
+        fs::write(&probe, "").unwrap();
+        fs::write(&new, "").unwrap();
         fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
-        Self(dir.to_owned())
+        let replaceable = fs::rename(&new, &probe).is_ok();
+        Self {
+            dir: dir.to_owned(),
+            replaceable,
+        }
     }
 }
 
@@ -271,7 +346,10 @@ impl ReadOnly {
 impl Drop for ReadOnly {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt as _;
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o755));
+        for name in Self::PROBE {
+            let _ = fs::remove_file(self.dir.join(name));
+        }
     }
 }
 
@@ -285,21 +363,21 @@ impl Drop for ReadOnly {
 #[test]
 fn a_rename_that_fails_after_the_first_names_what_was_replaced() {
     let mut read_only = None;
-    let mut writable = false;
     let updated = update_pair(true, &["--append", "Unlinked."], |_, path_b| {
-        let archive = path_b.parent().unwrap();
-        read_only = Some(ReadOnly::new(archive));
-        // A process that may write anyway, such as one run by root, cannot
-        // make the rename fail this way.
-        let probe = archive.join("probe");
-        writable = fs::write(&probe, "").is_ok();
-        let _ = fs::remove_file(probe);
+        read_only = Some(ReadOnly::new(path_b.parent().unwrap()));
     });
+    let replaceable = read_only.as_ref().unwrap().replaceable;
+    // B's temporary file may be left in the archive, because the read-only
+    // directory can keep zban from removing it; nothing here checks for it.
     drop(read_only);
-    if writable {
+    let [path_a, path_b] = &updated.paths;
+    let a = fs::read_to_string(path_a).unwrap();
+    assert!(a.ends_with("Unlinked.\n"), "{a}");
+    if replaceable {
+        assert!(updated.output.status.success(), "{:?}", updated.output);
+        eprintln!("skipped the failed rename: this process can write to a read-only directory");
         return;
     }
-    let [path_a, path_b] = &updated.paths;
     assert!(!updated.output.status.success(), "{:?}", updated.output);
     assert_eq!(
         updated.printed["error"]["code"], "io",
@@ -314,8 +392,61 @@ fn a_rename_that_fails_after_the_first_names_what_was_replaced() {
     );
     assert!(message.starts_with(&expected), "{message}");
     assert!(message.ends_with("do not repeat the command"), "{message}");
-    let a = fs::read_to_string(path_a).unwrap();
-    assert!(a.ends_with("Unlinked.\n"), "{a}");
     let b = fs::read_to_string(path_b).unwrap();
     assert!(b.contains("related:"), "{b}");
+}
+
+/// A close whose move fails after both files were written says that the
+/// contents are written and how to repair the misplaced file, instead of
+/// advising a retry (`DES-LIFECYCLE`). Here the archive is read-only.
+// @mara implements VER-ISSUE-FILES
+#[cfg(unix)]
+#[test]
+fn a_move_that_fails_after_both_files_were_written_says_so() {
+    let (dir, [a, b], [path_a, path_b]) = linked_pair(false);
+    let root = dir.path();
+    let archive = root.join(".zban/archive");
+    fs::create_dir(&archive).unwrap();
+    let read_only = ReadOnly::new(&archive);
+    let (output, printed) = run(
+        root,
+        &[
+            "update",
+            &a,
+            "--status",
+            "done",
+            "--remove-related",
+            &b,
+            "--json",
+        ],
+    );
+    let replaceable = read_only.replaceable;
+    drop(read_only);
+    let b_text = fs::read_to_string(&path_b).unwrap();
+    assert!(!b_text.contains("related:"), "{b_text}");
+    if replaceable {
+        assert!(output.status.success(), "{output:?}");
+        eprintln!("skipped the failed move: this process can write to a read-only directory");
+        return;
+    }
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(printed["error"]["code"], "io", "{printed}");
+    let message = printed["error"]["message"].as_str().unwrap();
+    let expected = format!(
+        "wrote {}, {}, but then ",
+        path_a.display(),
+        path_b.display()
+    );
+    assert!(message.starts_with(&expected), "{message}");
+    assert!(message.contains("do not repeat the command"), "{message}");
+    assert!(!message.contains("retry"), "{message}");
+    // A is closed and still in `.zban/`, which `check` reports and
+    // `check --fix` repairs.
+    let a_text = fs::read_to_string(&path_a).unwrap();
+    assert!(a_text.contains("status: done\n"), "{a_text}");
+    let (output, checked) = run(root, &["check", "--json"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(checked["findings"][0]["code"], "misplaced", "{checked}");
+    succeed(root, &["check", "--fix", "--json"]);
+    assert!(archive.join(path_a.file_name().unwrap()).exists());
 }

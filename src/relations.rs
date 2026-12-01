@@ -504,7 +504,9 @@ impl<'a> Graph<'a> {
     /// is unreadable or whose ID names two files fails with `unreadable` or
     /// `ambiguous_id` (`REQ-DAMAGED-DATA`). When `issue` stores it, the link
     /// is removed from `issue` all the same, so that a link to a broken issue
-    /// can be cleaned up.
+    /// can be cleaned up. A link from `id` to itself, which only a hand edit
+    /// can write, is stored on `issue` alone: it is removed there, and no
+    /// other issue is returned, so the caller writes the issue once.
     // @mara implements DES-ISSUE-FILE
     // @mara implements REQ-DAMAGED-DATA
     pub fn remove_related(
@@ -515,6 +517,9 @@ impl<'a> Graph<'a> {
     ) -> Result<Option<(IssueRef<'a>, Issue)>> {
         let stored_here = issue.related.contains(other);
         issue.related.retain(|related| related != other);
+        if other == id {
+            return Ok(None);
+        }
         let found = match self.get(other) {
             None => return Ok(None),
             Some(Entry::Readable(found)) => found,

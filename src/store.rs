@@ -427,13 +427,31 @@ impl Project {
 
     /// Replaces each file read earlier with its issue, in place and in order,
     /// as [`Project::replace`] replaces one. Every temporary file is written
-    /// first; then one exclusive lock covers the comparison of every file and,
-    /// only once all of them hold the bytes that were read, the renames. So
-    /// a file that changed fails the whole step with `conflict` and nothing
-    /// is replaced, and no other zban process can change a file between the
-    /// comparisons and the renames (`DES-SHARED-CORE`).
+    /// first; then one exclusive lock covers the comparison of every file
+    /// and, only once all of them hold the bytes that were read, the renames.
+    /// So a file that changed fails the whole step with `conflict` before any
+    /// file is replaced (`DES-SHARED-CORE`). A rename that fails after an
+    /// earlier one fails with `io` naming the files already replaced. Either
+    /// way, once the lock is released, the directories in which a
+    /// replacement succeeded are synced (`ADR-DIRECTORY-SYNC`). A batch that
+    /// names one path twice is refused before anything is written, since its
+    /// second rename would silently drop the first.
     // @mara implements DES-SHARED-CORE
     pub fn replace_all(&self, changes: &[(&IssueFile, &Issue)]) -> Result<Vec<IssueFile>> {
+        for (index, (file, _)) in changes.iter().enumerate() {
+            if changes[..index]
+                .iter()
+                .any(|(earlier, _)| earlier.path == file.path)
+            {
+                return Err(Error::new(
+                    ErrorCode::Io,
+                    format!(
+                        "internal error: one write names {} twice; nothing was written",
+                        file.path.display()
+                    ),
+                ));
+            }
+        }
         if changes.is_empty() {
             return Ok(Vec::new());
         }
@@ -448,32 +466,39 @@ impl Project {
             }
             staged.push((bytes, temporary));
         }
-        let names = |count: usize| {
-            let names: Vec<_> = changes[..count]
-                .iter()
-                .map(|(file, _)| file.path.display().to_string())
-                .collect();
-            format!("replaced {}", names.join(", "))
-        };
-        self.locked(|| {
+        let mut renamed = 0;
+        let outcome = self.locked(|| {
             changes.iter().try_for_each(|(file, _)| unchanged(file))?;
-            for (done, ((file, _), (_, temporary))) in changes.iter().zip(&mut staged).enumerate() {
-                temporary.rename(&file.path).map_err(|error| match done {
-                    0 => error,
-                    _ => already_applied(error, &names(done)),
-                })?;
+            for ((file, _), (_, temporary)) in changes.iter().zip(&mut staged) {
+                temporary.rename(&file.path)?;
+                renamed += 1;
             }
             Ok(())
-        })?;
+        });
+        let replaced: Vec<&Path> = changes[..renamed]
+            .iter()
+            .map(|(file, _)| file.path.as_path())
+            .collect();
         let mut dirs: Vec<PathBuf> = Vec::new();
-        for (file, _) in changes {
-            let dir = parent(file);
+        for path in &replaced {
+            let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
             if !dirs.contains(&dir) {
                 dirs.push(dir);
             }
         }
         let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        sync_dirs(&dirs, || names(changes.len()))?;
+        let synced = sync_dirs(&dirs, || format!("replaced {}", paths(&replaced)));
+        match outcome {
+            Err(error) if renamed > 0 => {
+                let mut error = already_applied(error, &replaced);
+                if let Err(sync) = synced {
+                    error.message = format!("{}; syncing them failed too: {sync}", error.message);
+                }
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+            Ok(()) => synced?,
+        }
         Ok(changes
             .iter()
             .zip(staged)
@@ -657,10 +682,7 @@ fn unchanged(file: &IssueFile) -> Result<()> {
 fn conflict(file: &IssueFile, what: &str) -> Error {
     Error::new(
         ErrorCode::Conflict,
-        format!(
-            "{} {what} since it was read; show the issue again and retry",
-            file.path.display()
-        ),
+        format!("{} {what} since it was read{RETRY}", file.path.display()),
     )
 }
 
@@ -701,18 +723,32 @@ fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
 }
 
 /// The `io` error for a rename that failed with `error`, the error naming
-/// its target, after the replacements that `done` names were applied: it
-/// says so, and not to repeat the command, which would apply them twice.
-fn already_applied(error: Error, done: &str) -> Error {
+/// its target, after the files at `replaced` were replaced: it names them,
+/// and says not to repeat the command, which would apply them twice.
+fn already_applied(error: Error, replaced: &[&Path]) -> Error {
     Error::new(
         ErrorCode::Io,
         format!(
-            "{done}, but cannot replace {}; those changes are already applied, so do not \
+            "replaced {}, but cannot replace {}; those changes are already applied, so do not \
              repeat the command",
+            paths(replaced),
             error.message
         ),
     )
 }
+
+/// `paths`, displayed and separated by commas, for a message.
+pub(crate) fn paths(paths: &[&Path]) -> String {
+    let names: Vec<_> = paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    names.join(", ")
+}
+
+/// The advice that ends a `conflict` message, which does not fit once part
+/// of a write is applied.
+pub(crate) const RETRY: &str = "; show the issue again and retry";
 
 /// Whether syncing a directory failed with `error` because the file system
 /// cannot sync one: unsupported, or `EINVAL` (22 on Linux and macOS), which
@@ -933,6 +969,40 @@ mod tests {
             names.iter().all(|name| !name.ends_with(".tmp")),
             "{names:?}"
         );
+    }
+
+    // @mara implements VER-ISSUE-FILES
+    #[test]
+    fn a_batch_that_names_one_file_twice_writes_nothing() {
+        let (_dir, project) = temp_project();
+        let created = project
+            .create(&Issue::new("Original", Timestamp::now()))
+            .unwrap();
+        let mut first = created.issue.clone().unwrap();
+        first.body = "First.\n".to_owned();
+        let mut second = first.clone();
+        second.body = "Second.\n".to_owned();
+        let error = project
+            .replace_all(&[(&created, &first), (&created, &second)])
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Io);
+        assert!(error.message.starts_with("internal error"), "{error}");
+        assert_eq!(fs::read(&created.path).unwrap(), created.bytes);
+        let names = entries(&project.dir());
+        assert!(
+            names.iter().all(|name| !name.ends_with(".tmp")),
+            "{names:?}"
+        );
+        // The same two changes to two files are written.
+        let other = project
+            .create(&Issue::new("Other", Timestamp::now()))
+            .unwrap();
+        let written = project
+            .replace_all(&[(&created, &first), (&other, &second)])
+            .unwrap();
+        assert_eq!(written.len(), 2);
+        assert_eq!(fs::read(&created.path).unwrap(), written[0].bytes);
+        assert_eq!(fs::read(&other.path).unwrap(), written[1].bytes);
     }
 
     // @mara implements VER-ISSUE-FILES
