@@ -112,23 +112,40 @@ pub fn zban_with_input(dir: &Path, args: &[&str], input: &str) -> Output {
 /// Waits for `child`, a `zban` run with `args` whose standard output and
 /// error are piped, and returns its output. Kills it and fails the test
 /// when it has not ended within [`DEADLINE`].
-fn output_by_deadline(mut child: Child, args: &[&str]) -> Output {
+fn output_by_deadline(child: Child, args: &[&str]) -> Output {
     let deadline = Instant::now() + DEADLINE;
+    let mut running = Running(vec![child]);
+    output_by(&mut running.0[0], deadline).unwrap_or_else(|| {
+        panic!("zban {args:?} did not end within {DEADLINE:?}, so it was killed");
+    })
+}
+
+/// `zban` processes that a test waits for. Dropping it kills and reaps every
+/// one still running, also when the test fails while waiting, so that none
+/// outlives the test.
+struct Running(Vec<Child>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        for child in &mut self.0 {
+            kill(child);
+        }
+    }
+}
+
+/// The output of `child`, whose standard output and error are piped, once
+/// it ends, if it ends by `deadline`.
+fn output_by(child: &mut Child, deadline: Instant) -> Option<Output> {
     let stdout = read_to_end(child.stdout.take().unwrap());
     let stderr = read_to_end(child.stderr.take().unwrap());
     // `zban` starts no other process, so its pipes close when it ends.
-    let output = receive_by(&stdout, deadline).and_then(|stdout| {
-        let stderr = receive_by(&stderr, deadline)?;
-        let status = exit_status_by(&mut child, deadline)?;
-        Some(Output {
-            status,
-            stdout,
-            stderr,
-        })
-    });
-    output.unwrap_or_else(|| {
-        kill(&mut child);
-        panic!("zban {args:?} did not end within {DEADLINE:?}, so it was killed");
+    let stdout = receive_by(&stdout, deadline)?;
+    let stderr = receive_by(&stderr, deadline)?;
+    let status = exit_status_by(child, deadline)?;
+    Some(Output {
+        status,
+        stdout,
+        stderr,
     })
 }
 
@@ -202,24 +219,30 @@ pub fn snapshot(dir: &Path, skip: &[&str]) -> Vec<(PathBuf, Vec<u8>)> {
 pub fn racing_updates(dir: &Path, id: &str) -> Vec<(String, Output)> {
     const RUNS: usize = 8;
     const ROUNDS: usize = 50;
+    let args = ["--json", "update", id, "--append", "-"];
     for round in 0..ROUNDS {
-        let mut children: Vec<_> = (0..RUNS)
-            .map(|_| {
-                Command::new(env!("CARGO_BIN_EXE_zban"))
-                    .current_dir(dir)
-                    .env_remove("ZBAN_TEST_PAUSE")
-                    .args(["--json", "update", id, "--append", "-"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .expect("zban runs")
-            })
-            .collect();
+        // One deadline for the round's runs, from their start.
+        let deadline = Instant::now() + DEADLINE;
+        // Each run joins `running` as it starts, so that a failure to start
+        // a later one still ends the earlier ones.
+        let mut running = Running(Vec::new());
+        for _ in 0..RUNS {
+            let child = Command::new(env!("CARGO_BIN_EXE_zban"))
+                .current_dir(dir)
+                .env_remove("ZBAN_TEST_PAUSE")
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("zban runs");
+            running.0.push(child);
+        }
         let lines: Vec<_> = (0..RUNS)
             .map(|run| format!("Round {round}, run {run}."))
             .collect();
-        let mut inputs: Vec<_> = children
+        let mut inputs: Vec<_> = running
+            .0
             .iter_mut()
             .map(|child| child.stdin.take().unwrap())
             .collect();
@@ -227,11 +250,15 @@ pub fn racing_updates(dir: &Path, id: &str) -> Vec<(String, Output)> {
             input.write_all(line.as_bytes()).unwrap();
         }
         drop(inputs);
+        // On a timeout or any panic, `running` kills and reaps every run of
+        // this round.
         let runs: Vec<_> = lines
             .into_iter()
-            .zip(children)
+            .zip(&mut running.0)
             .map(|(line, child)| {
-                let output = output_by_deadline(child, &["--json", "update", id, "--append", "-"]);
+                let output = output_by(child, deadline).unwrap_or_else(|| {
+                    panic!("zban {args:?} did not end within {DEADLINE:?}, so the runs were killed")
+                });
                 (line, output)
             })
             .collect();

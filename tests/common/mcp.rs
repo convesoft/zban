@@ -5,8 +5,8 @@
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Instant;
 
@@ -17,7 +17,10 @@ use super::{CONFIG, DEADLINE, exit_status_by, kill, stderr, temp_dir, write_file
 
 pub struct Client {
     child: Child,
-    stdin: Option<ChildStdin>,
+    /// The messages to write to the server, written on another thread so
+    /// that a server that stops reading cannot block a request beyond
+    /// [`DEADLINE`]. Dropping it closes the server's input.
+    messages: Option<Sender<String>>,
     /// The lines the server writes, read on another thread so that a wait
     /// for them can end at [`DEADLINE`]. It disconnects when the server
     /// closes its output.
@@ -50,7 +53,18 @@ impl Client {
             .stderr(Stdio::inherit())
             .spawn()
             .expect("zban mcp starts");
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take().unwrap();
+        let (messages, to_write) = mpsc::channel::<String>();
+        thread::spawn(move || {
+            for message in to_write {
+                if writeln!(stdin, "{message}")
+                    .and_then(|()| stdin.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let (sender, lines) = mpsc::channel();
         thread::spawn(move || {
@@ -68,7 +82,7 @@ impl Client {
         });
         let mut client = Self {
             child,
-            stdin,
+            messages: Some(messages),
             lines,
             next_id: 0,
             initialized: Value::Null,
@@ -92,10 +106,11 @@ impl Client {
             .expect("the server sends instructions")
     }
 
+    /// Hands `message` to the writing thread. A server that cannot take it
+    /// fails the wait for its response instead.
     fn send(&mut self, message: &Value) {
-        let stdin = self.stdin.as_mut().unwrap();
-        writeln!(stdin, "{message}").unwrap();
-        stdin.flush().unwrap();
+        let messages = self.messages.as_ref().expect("the session is open");
+        let _ = messages.send(message.to_string());
     }
 
     /// Sends a request and returns its response: `Ok` with the result, or
@@ -103,8 +118,8 @@ impl Client {
     pub fn try_request(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         let deadline = Instant::now() + DEADLINE;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         loop {
             let line = match self
                 .lines
@@ -178,7 +193,7 @@ impl Client {
     /// Closes the session and waits for the server to exit. Kills it and
     /// returns `None` when it has not exited within [`DEADLINE`].
     fn end(&mut self) -> Option<ExitStatus> {
-        self.stdin = None;
+        self.messages = None;
         let deadline = Instant::now() + DEADLINE;
         // The server closes its output when it exits.
         while let Ok(_unread) = self
@@ -195,8 +210,13 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        // No panic here: a drop may run while a failed test unwinds.
-        self.end();
+        // A drop while a failed test unwinds only ends the server: a second
+        // panic would abort the test run.
+        if self.end().is_none() && !thread::panicking() {
+            panic!(
+                "the server did not exit within {DEADLINE:?} of the session's end, so it was killed"
+            );
+        }
     }
 }
 
