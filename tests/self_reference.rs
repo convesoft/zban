@@ -9,11 +9,9 @@
 mod common;
 
 use common::mcp::Client;
-use common::{stderr, temp_dir, write_files, zban};
+use common::{ok, project};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// An open task that names itself as parent.
 const SELF_PARENTED: &str = "zb-ssssss";
@@ -33,60 +31,55 @@ const BLOCKER: &str = "zb-mmmmmm";
 const RELATED: &str = "zb-rrrrrr";
 
 fn fixture() -> TempDir {
-    let dir = temp_dir();
-    write_files(
-        dir.path(),
-        &[
-            (".zban/config.toml", CONFIG),
-            (
-                ".zban/zb-ssssss.md",
-                "---\ntitle: Own parent\nstatus: todo\ntype: task\nparent: zb-ssssss\n\
-                 created_at: 2026-01-01T00:00:01Z\n---\n",
-            ),
-            (
-                ".zban/archive/zb-cccccc.md",
-                "---\ntitle: Closed child\nstatus: done\ntype: task\nparent: zb-ssssss\n\
-                 created_at: 2026-01-01T00:00:02Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
-            ),
-            (
-                ".zban/archive/zb-bbbbbb.md",
-                "---\ntitle: Own blocker\nstatus: done\ntype: task\nblocked_by:\n  - zb-bbbbbb\n\
-                 created_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
-            ),
-            (
-                ".zban/zb-kkkkkk.md",
-                "---\ntitle: Ordinary task\nstatus: todo\ntype: task\ntags:\n  - old\n\
-                 parent: zb-pppppp\ncreated_at: 2026-01-01T00:00:04Z\n---\n\n- [x] Step\n",
-            ),
-            (
-                ".zban/archive/zb-jjjjjj.md",
-                "---\ntitle: Closed child of the task\nstatus: done\ntype: task\n\
-                 parent: zb-kkkkkk\ncreated_at: 2026-01-01T00:00:05Z\n\
-                 closed_at: 2026-01-02T00:00:00Z\n---\n",
-            ),
-            (
-                ".zban/zb-pppppp.md",
-                "---\ntitle: Parent\nstatus: todo\ntype: epic\n\
-                 created_at: 2026-01-01T00:00:06Z\n---\n",
-            ),
-            (
-                ".zban/zb-qqqqqq.md",
-                "---\ntitle: Other parent\nstatus: todo\ntype: epic\n\
-                 created_at: 2026-01-01T00:00:07Z\n---\n",
-            ),
-            (
-                ".zban/zb-mmmmmm.md",
-                "---\ntitle: Blocker\nstatus: todo\ntype: task\n\
-                 created_at: 2026-01-01T00:00:08Z\n---\n",
-            ),
-            (
-                ".zban/zb-rrrrrr.md",
-                "---\ntitle: Related\nstatus: todo\ntype: task\nrelated:\n  - zb-kkkkkk\n\
-                 created_at: 2026-01-01T00:00:09Z\n---\n",
-            ),
-        ],
-    );
-    dir
+    project(&[
+        (
+            ".zban/zb-ssssss.md",
+            "---\ntitle: Own parent\nstatus: todo\ntype: task\nparent: zb-ssssss\n\
+             created_at: 2026-01-01T00:00:01Z\n---\n",
+        ),
+        (
+            ".zban/archive/zb-cccccc.md",
+            "---\ntitle: Closed child\nstatus: done\ntype: task\nparent: zb-ssssss\n\
+             created_at: 2026-01-01T00:00:02Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
+        ),
+        (
+            ".zban/archive/zb-bbbbbb.md",
+            "---\ntitle: Own blocker\nstatus: done\ntype: task\nblocked_by:\n  - zb-bbbbbb\n\
+             created_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n",
+        ),
+        (
+            ".zban/zb-kkkkkk.md",
+            "---\ntitle: Ordinary task\nstatus: todo\ntype: task\ntags:\n  - old\n\
+             parent: zb-pppppp\ncreated_at: 2026-01-01T00:00:04Z\n---\n\n- [x] Step\n",
+        ),
+        (
+            ".zban/archive/zb-jjjjjj.md",
+            "---\ntitle: Closed child of the task\nstatus: done\ntype: task\n\
+             parent: zb-kkkkkk\ncreated_at: 2026-01-01T00:00:05Z\n\
+             closed_at: 2026-01-02T00:00:00Z\n---\n",
+        ),
+        (
+            ".zban/zb-pppppp.md",
+            "---\ntitle: Parent\nstatus: todo\ntype: epic\n\
+             created_at: 2026-01-01T00:00:06Z\n---\n",
+        ),
+        (
+            ".zban/zb-qqqqqq.md",
+            "---\ntitle: Other parent\nstatus: todo\ntype: epic\n\
+             created_at: 2026-01-01T00:00:07Z\n---\n",
+        ),
+        (
+            ".zban/zb-mmmmmm.md",
+            "---\ntitle: Blocker\nstatus: todo\ntype: task\n\
+             created_at: 2026-01-01T00:00:08Z\n---\n",
+        ),
+        (
+            ".zban/zb-rrrrrr.md",
+            "---\ntitle: Related\nstatus: todo\ntype: task\nrelated:\n  - zb-kkkkkk\n\
+             created_at: 2026-01-01T00:00:09Z\n---\n",
+        ),
+    ])
+    .0
 }
 
 /// The two ways to send a request: the real binary and the MCP server.
@@ -114,11 +107,7 @@ impl Surface {
     /// the equivalent MCP tool call, and returns its document.
     fn run(&mut self, args: &[&str], tool: &str, arguments: Value) -> Value {
         match self {
-            Self::Cli(dir) => {
-                let output = zban(dir.path(), &[&["--json"], args].concat());
-                assert!(output.status.success(), "{args:?}: {}", stderr(&output));
-                serde_json::from_slice(&output.stdout).unwrap()
-            }
+            Self::Cli(dir) => ok(dir.path(), args),
             Self::Mcp { client, .. } => {
                 let called = client.call(tool, arguments);
                 assert!(!called.is_error, "{tool}: {called:?}");

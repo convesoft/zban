@@ -6,12 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use common::{temp_dir, write_files};
+use common::{CONFIG, id, library_project, load_one, open, temp_dir, write_files};
 use tempfile::TempDir;
 use zban::operations::{self, ListRequest};
 use zban::{ErrorCode, Graph, Id, Issue, IssueFile, IssueRef, Project, Status, Timestamp};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 // Fixture IDs: one letter repeated, named after the issue's role.
 const A: &str = "zb-aaaaaa"; // blocks B
@@ -41,16 +39,12 @@ const P: &str = "zb-pppppp"; // blocked by an unknown issue
 const UNKNOWN: &str = "zb-000000";
 
 /// Header text of a hand-written issue created `second` seconds into 2026.
+/// The fixture holds no closed issue made with it, so none gets `closed_at`.
 fn issue(title: &str, status: &str, kind: &str, relations: &str, second: u32) -> String {
-    format!(
-        "---\ntitle: {title}\nstatus: {status}\ntype: {kind}\n{relations}created_at: 2026-01-01T00:00:{second:02}Z\n---\n"
-    )
+    common::issue(title, status, kind, relations, second, "")
 }
 
 fn fixture() -> (TempDir, Project) {
-    let dir = temp_dir();
-    let root = dir.path();
-    let open = |id: &str| format!(".zban/{id}.md");
     let files = [
         (open(A), issue("A", "todo", "task", "", 1)),
         (
@@ -146,18 +140,11 @@ fn fixture() -> (TempDir, Project) {
             "---\n<<<<<<< HEAD\ntitle: Ours\n=======\ntitle: Theirs\n>>>>>>> branch\nstatus: todo\ntype: task\ncreated_at: 2026-01-01T00:00:20Z\n---\n".to_owned(),
         ),
     ];
-    write_files(root, &[(".zban/config.toml", CONFIG)]);
     let files: Vec<_> = files
         .iter()
         .map(|(path, text)| (path.as_str(), text.as_str()))
         .collect();
-    write_files(root, &files);
-    let project = Project::open(root).unwrap();
-    (dir, project)
-}
-
-fn id(value: &str) -> Id {
-    Id::parse(&Default::default(), value).unwrap()
+    library_project(&files)
 }
 
 fn ids(issues: &[IssueRef]) -> Vec<String> {
@@ -194,15 +181,6 @@ fn reasons(project: &Project) -> BTreeMap<String, Vec<String>> {
         })
         .filter(|(_, reasons)| !reasons.is_empty())
         .collect()
-}
-
-fn load(project: &Project, value: &str) -> IssueFile {
-    project
-        .load()
-        .unwrap()
-        .into_iter()
-        .find(|file| file.id.as_ref().map(Id::as_str) == Some(value))
-        .unwrap_or_else(|| panic!("{value} is loaded"))
 }
 
 /// Saves issue `value` changed by `change` as an update does, following
@@ -422,8 +400,8 @@ fn related_links_are_stored_once() {
     project
         .save(&files, other.file, other_issue, false)
         .unwrap();
-    assert!(load(&project, C).issue.unwrap().related.is_empty());
-    assert_eq!(load(&project, A).bytes, a.file.bytes);
+    assert!(load_one(&project, C).issue.unwrap().related.is_empty());
+    assert_eq!(load_one(&project, A).bytes, a.file.bytes);
 
     // Removing it from the side that stores it edits that issue only.
     update(&project, C, |issue| issue.related.push(id(A)));

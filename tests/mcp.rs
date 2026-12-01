@@ -4,14 +4,12 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::mcp::{Called, Client};
-use common::{snapshot, stderr, stdout, temp_dir, write_files, zban};
+use common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
+use common::{ids, snapshot, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// The tools of `DES-MCP-TOOLS`.
 const TOOLS: &[&str] = &[
@@ -22,159 +20,6 @@ const TOOLS: &[&str] = &[
     "delete_issue",
     "check_issues",
 ];
-
-const A: &str = "zb-aaaaaa"; // low task, blocks B
-const B: &str = "zb-bbbbbb"; // task with an unchecked item, blocked by A
-const E: &str = "zb-eeeeee"; // epic
-
-fn fixture(root: &Path) {
-    write_files(
-        root,
-        &[
-            (".zban/config.toml", CONFIG),
-            (
-                ".zban/zb-aaaaaa.md",
-                "---\ntitle: Existing task\nstatus: todo\ntype: task\npriority: low\n\
-                 created_at: 2026-01-01T00:00:01Z\n---\n",
-            ),
-            (
-                ".zban/zb-bbbbbb.md",
-                "---\ntitle: Blocked task\nstatus: in-progress\ntype: task\nblocked_by:\n  - zb-aaaaaa\n\
-                 created_at: 2026-01-01T00:00:02Z\n---\n\n- [ ] Step\n",
-            ),
-            (
-                ".zban/zb-eeeeee.md",
-                "---\ntitle: Epic\nstatus: todo\ntype: epic\ncreated_at: 2026-01-01T00:00:03Z\n---\n",
-            ),
-        ],
-    );
-}
-
-/// The same fixture twice: one project for the command line and one for an
-/// MCP server started in it.
-struct Surfaces {
-    cli: PathBuf,
-    mcp: PathBuf,
-    client: Client,
-    /// The IDs of the issues created in both projects, as (CLI, MCP).
-    created: Vec<(String, String)>,
-    /// The directories of both projects. Fields drop in order, so these are
-    /// deleted after `client` has waited for the server to exit.
-    _dirs: [TempDir; 2],
-}
-
-impl Surfaces {
-    fn new() -> Self {
-        let dirs = [temp_dir(), temp_dir()];
-        let [cli, mcp] = dirs.each_ref().map(|dir| dir.path().to_owned());
-        fixture(&cli);
-        fixture(&mcp);
-        let client = Client::start(&mcp, &[]);
-        Self {
-            cli,
-            mcp,
-            client,
-            created: Vec::new(),
-            _dirs: dirs,
-        }
-    }
-
-    /// Runs `args` with `--json` and the tool call with `arguments`, which
-    /// name created issues by their CLI IDs, and checks that both give the
-    /// same document. Returns the CLI's exit status and document.
-    fn both(&mut self, args: &[&str], tool: &str, arguments: Value) -> (i32, Value) {
-        let output = zban(&self.cli, &[&["--json"], args].concat());
-        let status = output.status.code().unwrap();
-        let document: Value = serde_json::from_slice(&output.stdout)
-            .unwrap_or_else(|error| panic!("{args:?}: {error}: {}", stderr(&output)));
-
-        let mut arguments = arguments.to_string();
-        for (cli, mcp) in &self.created {
-            arguments = arguments
-                .replace(cli.as_str(), mcp)
-                .replace(&cli.to_uppercase(), &mcp.to_uppercase());
-        }
-        let called = self
-            .client
-            .call(tool, serde_json::from_str(&arguments).unwrap());
-        // Only failures are tool errors, not a check that finds errors.
-        let failed = document.get("error").is_some();
-        assert_eq!(called.is_error, failed, "{args:?}: {called:?}");
-
-        if tool == "create_issue" && status == 0 {
-            let id = |document: &Value| document["id"].as_str().unwrap().to_owned();
-            self.created.push((id(&document), id(&called.document)));
-        }
-        let mut text = called
-            .text
-            .replace(self.mcp.to_str().unwrap(), self.cli.to_str().unwrap());
-        for (cli, mcp) in &self.created {
-            text = text.replace(mcp.as_str(), cli);
-        }
-        let mut from_mcp: Value = serde_json::from_str(&text).unwrap();
-        let mut from_cli = document.clone();
-        // Issues created or closed during the test carry their own times.
-        unify_times(&mut from_mcp);
-        unify_times(&mut from_cli);
-        if from_cli["error"]["code"] == "usage" {
-            // The command line and MCP parse arguments differently, so only
-            // the code is the same.
-            assert_eq!(from_mcp["error"]["code"], "usage", "{args:?}: {text}");
-        } else {
-            assert_eq!(from_mcp, from_cli, "{args:?} and {tool}");
-        }
-        (status, document)
-    }
-
-    /// The CLI ID of the `n`th issue created.
-    fn created(&self, n: usize) -> String {
-        self.created[n].0.clone()
-    }
-}
-
-fn unify_times(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            for (key, value) in object.iter_mut() {
-                let time = ["created_at", "closed_at", "written_at", "handoff_at"];
-                if time.contains(&key.as_str()) && value.is_string() {
-                    *value = json!("<time>");
-                } else if let (Value::String(body), "body") = (&mut *value, key.as_str()) {
-                    *body = without_handoff_time(body);
-                } else {
-                    unify_times(value);
-                }
-            }
-        }
-        Value::Array(values) => values.iter_mut().for_each(unify_times),
-        _ => {}
-    }
-}
-
-/// `body` with the time in its handoff heading replaced.
-fn without_handoff_time(body: &str) -> String {
-    match body.split_once("## Handoff (") {
-        Some((before, rest)) => {
-            let after = &rest[rest.find(')').unwrap()..];
-            format!("{before}## Handoff (<time>{after}")
-        }
-        None => body.to_owned(),
-    }
-}
-
-fn ids(document: &Value) -> Vec<&str> {
-    document["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|issue| issue["id"].as_str().unwrap())
-        .collect()
-}
-
-fn error_code(called: &Called) -> &str {
-    assert!(called.is_error, "{called:?}");
-    called.document["error"]["code"].as_str().unwrap()
-}
 
 // @mara implements VER-SURFACE-PARITY
 #[test]
@@ -1006,10 +851,10 @@ fn directory_chooses_the_project_on_every_call() {
 
     // Without `directory`, the server's own project, which is unchanged.
     let listed = client.call("list_issues", json!({"all": true}));
-    assert!(!ids(&listed.document).contains(&id.as_str()));
+    assert!(!ids(&listed.document).contains(&id));
     assert_eq!(snapshot(main, &[]), main_before);
     let listed = client.call("list_issues", json!({"directory": path(worktree)}));
-    assert!(ids(&listed.document).contains(&id.as_str()));
+    assert!(ids(&listed.document).contains(&id));
 
     // Another project, with its own prefix.
     let created = client.call(
@@ -1026,7 +871,7 @@ fn directory_chooses_the_project_on_every_call() {
     let outside = temp_dir();
     let mut client = Client::start(outside.path(), &["-C", &path(worktree)]);
     let listed = client.call("list_issues", json!({}));
-    assert!(ids(&listed.document).contains(&id.as_str()));
+    assert!(ids(&listed.document).contains(&id));
 }
 
 // @mara implements VER-SURFACE-PARITY

@@ -7,36 +7,12 @@ use std::path::Path;
 use std::process::Command;
 
 use common::{
-    copy_repository_backlog, json_error_code, racing_updates, stderr, temp_dir, write_files, zban,
+    CONFIG, copy_repository_backlog, id, json_error_code, library_project, load_one,
+    racing_updates, stderr, temp_dir, zban,
 };
-use tempfile::TempDir;
 use zban::{
-    ErrorCode, Id, Issue, IssueFile, IssueType, Prefix, Priority, ProblemCode, Project, Status,
-    Timestamp,
+    ErrorCode, Id, Issue, IssueType, Prefix, Priority, ProblemCode, Project, Status, Timestamp,
 };
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
-
-fn project(files: &[(&str, &str)]) -> (TempDir, Project) {
-    let dir = temp_dir();
-    write_files(dir.path(), &[(".zban/config.toml", CONFIG)]);
-    write_files(dir.path(), files);
-    let project = Project::open(dir.path()).unwrap();
-    (dir, project)
-}
-
-fn load_one(project: &Project, id: &str) -> IssueFile {
-    project
-        .load()
-        .unwrap()
-        .into_iter()
-        .find(|file| file.id.as_ref().map(Id::as_str) == Some(id))
-        .unwrap_or_else(|| panic!("{id} is loaded"))
-}
-
-fn id(value: &str) -> Id {
-    Id::parse(&Default::default(), value).unwrap()
-}
 
 fn timestamp(value: &str) -> Timestamp {
     Timestamp::parse(value).unwrap()
@@ -128,7 +104,7 @@ Duplicate.";
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn canonical_files_are_written_back_byte_identical() {
-    let (_dir, project) = project(&[
+    let (_dir, project) = library_project(&[
         (".zban/zb-n938cw.md", CANONICAL_FULL),
         (
             ".zban/zb-aaaaaa.md",
@@ -185,7 +161,7 @@ fn metadata_updates_keep_body_bytes_and_unknown_keys() {
         "\nLoad every issue.\n\n- [x] Read frontmatter\n- [ ] Preserve unknown keys\n",
         &format!("\n{body}"),
     );
-    let (_dir, project) = project(&[(".zban/zb-n938cw.md", &original)]);
+    let (_dir, project) = library_project(&[(".zban/zb-n938cw.md", &original)]);
     let file = load_one(&project, "zb-n938cw");
     let mut issue = file.issue.clone().unwrap();
     issue.title = "Parse and write issue files".into();
@@ -250,7 +226,7 @@ custom: value # kept with the key
 ---
 Body right after the header.
 ";
-    let (_dir, project) = project(&[(".zban/zb-n938cw.md", hand_written)]);
+    let (_dir, project) = library_project(&[(".zban/zb-n938cw.md", hand_written)]);
     let file = load_one(&project, "zb-n938cw");
     let issue = file.issue.clone().unwrap();
     assert_eq!(issue.title, "Hand-written: header");
@@ -354,7 +330,7 @@ fn unknown_block_scalars_survive_an_update_in_indented_headers() {
             files.push((format!(".zban/{id}.md"), text, id, *unknown));
         }
     }
-    let (_dir, project) = project(
+    let (_dir, project) = library_project(
         &files
             .iter()
             .map(|(path, text, ..)| (path.as_str(), text.as_str()))
@@ -384,7 +360,7 @@ fn unknown_block_scalars_survive_an_update_in_indented_headers() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn titles_that_look_like_other_yaml_survive_a_write_and_a_read() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let titles = [
         "123",
         "-1",
@@ -456,7 +432,7 @@ fn titles_that_look_like_other_yaml_survive_a_write_and_a_read() {
 #[test]
 fn blank_line_after_the_header_is_not_part_of_the_body() {
     let header = "---\ntitle: T\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n";
-    let (_dir, project) = project(&[
+    let (_dir, project) = library_project(&[
         (".zban/zb-aaaaaa.md", &format!("{header}\nBody\n")),
         (".zban/zb-bbbbbb.md", &format!("{header}\n\nBody\n")),
         (".zban/zb-cccccc.md", &format!("{header}Body\n")),
@@ -508,7 +484,7 @@ fn values_outside_the_vocabulary_are_rejected() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn create_and_update_reject_invalid_values_without_writing() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let valid = Issue::new("Valid", timestamp("2026-11-11T20:00:00Z"));
     let created = project.create(&valid).unwrap();
     let before = fs::read(&created.path).unwrap();
@@ -714,7 +690,7 @@ fn loading_reports_each_broken_file_and_keeps_the_others() {
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect();
-    let (_dir, project) = project(&borrowed);
+    let (_dir, project) = library_project(&borrowed);
     fs::write(
         project.dir().join("zb-nnnnnn.md"),
         b"---\ntitle: \xff\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n",
@@ -756,7 +732,7 @@ fn loading_reports_each_broken_file_and_keeps_the_others() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn concurrent_change_fails_with_conflict_and_survives() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let created = project
         .create(&Issue::new("Original", Timestamp::now()))
         .unwrap();
@@ -791,7 +767,7 @@ fn concurrent_change_fails_with_conflict_and_survives() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn update_fails_with_conflict_when_another_run_replaced_the_file() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let created = project
         .create(&Issue::new("Raced", Timestamp::now()))
         .unwrap();
@@ -824,7 +800,7 @@ fn update_fails_with_conflict_when_another_run_replaced_the_file() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn update_renames_a_new_file_over_the_issue() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let created = project
         .create(&Issue::new("Original", Timestamp::now()))
         .unwrap();
@@ -859,7 +835,7 @@ fn update_renames_a_new_file_over_the_issue() {
 // @mara implements VER-ISSUE-FILES
 #[test]
 fn create_never_replaces_an_existing_file() {
-    let (_dir, project) = project(&[]);
+    let (_dir, project) = library_project(&[]);
     let existing = project
         .create(&Issue::new("Existing", Timestamp::now()))
         .unwrap();

@@ -9,10 +9,8 @@ mod common;
 use std::path::Path;
 
 use common::mcp::Client;
-use common::{snapshot, stderr, temp_dir, write_files, zban};
+use common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// Tags the rule accepts: words of ASCII lowercase letters and ASCII digits
 /// joined by single hyphens, starting with a letter.

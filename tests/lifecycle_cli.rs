@@ -8,12 +8,12 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{snapshot, stdout, temp_dir, write_files, zban};
+use common::{
+    archived, ids, issue, listed, ok, open, project, read, run_json, shown, snapshot, stdout, zban,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use zban::Timestamp;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 // The fixture of `fixture`: one letter repeated, named after the issue.
 const E: &str = "zb-eeeeee"; // epic, the parent of A
@@ -27,81 +27,46 @@ const D: &str = "zb-dddddd"; // child of A
 const A_BODY: &str =
     "Read the Quasar format.\n\n- [x] Read\n- [ ] Write\n\n```markdown\n- [ ] an example\n```\n";
 
-/// A hand-written open issue file created `second` seconds into 2026.
-fn issue(title: &str, kind: &str, header: &str, second: u32, body: &str) -> String {
-    let body = if body.is_empty() {
-        String::new()
-    } else {
-        format!("\n{body}")
-    };
-    format!(
-        "---\ntitle: {title}\nstatus: todo\ntype: {kind}\n{header}created_at: 2026-01-01T00:00:{second:02}Z\n---\n{body}"
-    )
-}
-
-fn open(id: &str) -> String {
-    format!(".zban/{id}.md")
-}
-
-fn archived(id: &str) -> String {
-    format!(".zban/archive/{id}.md")
-}
-
 /// The project of the fixture IDs above, in a directory that lasts as long
 /// as the returned [`TempDir`], and its root.
 fn fixture() -> (TempDir, PathBuf) {
-    let dir = temp_dir();
-    let root = dir.path().to_owned();
-    write_files(
-        &root,
-        &[
-            (".zban/config.toml", CONFIG),
-            (&open(E), &issue("Release epic", "epic", "", 1, "")),
-            (
-                &open(A),
-                &issue(
-                    "Parse files",
-                    "task",
-                    &format!("priority: high\nparent: {E}\nrelated:\n  - {C}\n"),
-                    2,
-                    A_BODY,
-                ),
+    project(&[
+        (open(E), issue("Release epic", "todo", "epic", "", 1, "")),
+        (
+            open(A),
+            issue(
+                "Parse files",
+                "todo",
+                "task",
+                &format!("priority: high\nparent: {E}\nrelated:\n  - {C}\n"),
+                2,
+                A_BODY,
             ),
-            (
-                &open(B),
-                &issue(
-                    "Write files",
-                    "task",
-                    &format!("blocked_by:\n  - {A}\n"),
-                    3,
-                    "",
-                ),
+        ),
+        (
+            open(B),
+            issue(
+                "Write files",
+                "todo",
+                "task",
+                &format!("blocked_by:\n  - {A}\n"),
+                3,
+                "",
             ),
-            (&open(C), &issue("Document files", "task", "", 4, "")),
-            (
-                &open(D),
-                &issue("Parse headers", "task", &format!("parent: {A}\n"), 5, ""),
+        ),
+        (open(C), issue("Document files", "todo", "task", "", 4, "")),
+        (
+            open(D),
+            issue(
+                "Parse headers",
+                "todo",
+                "task",
+                &format!("parent: {A}\n"),
+                5,
+                "",
             ),
-        ],
-    );
-    (dir, root)
-}
-
-/// Runs zban with `--json` and returns the exit status and the one JSON
-/// document it printed.
-fn run_json(dir: &Path, args: &[&str]) -> (i32, Value) {
-    let args = [&["--json"], args].concat();
-    let output = zban(dir, &args);
-    let value = serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("{args:?}: {error}: {:?}", stdout(&output)));
-    (output.status.code().unwrap(), value)
-}
-
-/// Runs a command that must succeed and returns its JSON document.
-fn ok(dir: &Path, args: &[&str]) -> Value {
-    let (status, value) = run_json(dir, args);
-    assert_eq!(status, 0, "{args:?}: {value}");
-    value
+        ),
+    ])
 }
 
 /// Runs a command that must fail with exit status 1 and returns its error
@@ -110,27 +75,6 @@ fn fails(dir: &Path, args: &[&str]) -> Value {
     let (status, value) = run_json(dir, args);
     assert_eq!(status, 1, "{args:?}: {value}");
     value["error"].clone()
-}
-
-/// The IDs of the issues in a `list` or `show` document.
-fn ids(value: &Value) -> Vec<String> {
-    value["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|issue| issue["id"].as_str().unwrap().to_owned())
-        .collect()
-}
-
-fn listed(dir: &Path, args: &[&str]) -> Vec<String> {
-    ids(&ok(dir, &[&["list"], args].concat()))
-}
-
-/// The one issue `show` prints for `id`.
-fn shown(dir: &Path, id: &str) -> Value {
-    let value = ok(dir, &["show", id]);
-    assert_eq!(ids(&value), [id]);
-    value["issues"][0].clone()
 }
 
 /// The issue `id` in a `list` document.
@@ -160,10 +104,6 @@ fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         .into_iter()
         .filter(|(path, _)| dir.join(path).is_file())
         .collect()
-}
-
-fn read(root: &Path, path: &str) -> String {
-    fs::read_to_string(root.join(path)).unwrap()
 }
 
 // @mara implements VER-LIFECYCLE

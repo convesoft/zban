@@ -9,11 +9,9 @@ mod common;
 use std::path::PathBuf;
 
 use common::mcp::Client;
-use common::{snapshot, stderr, temp_dir, write_files, zban};
+use common::{CONFIG, project, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// A readable task with an unchecked task item, which `done` refuses. It
 /// stores no `related` link.
@@ -29,42 +27,37 @@ const D: &str = "zb-dddddd";
 const UNKNOWN: &str = "zb-000000";
 
 fn fixture() -> TempDir {
-    let dir = temp_dir();
-    write_files(
-        dir.path(),
-        &[
-            (".zban/config.toml", CONFIG),
-            (
-                ".zban/zb-aaaaaa.md",
-                "---\ntitle: Unfinished\nstatus: todo\ntype: task\n\
-                 created_at: 2026-01-01T00:00:01Z\n---\n\n- [ ] Step\n",
-            ),
-            (
-                ".zban/zb-bbbbbb.md",
-                "---\ntitle: Conflicted\nstatus: todo\ntype: task\n\
-                 <<<<<<< HEAD\nrelated:\n  - zb-aaaaaa\n=======\n>>>>>>> other\n\
-                 created_at: 2026-01-01T00:00:02Z\n---\n",
-            ),
-            (
-                ".zban/zb-cccccc.md",
-                "---\ntitle: Links to broken issues\nstatus: todo\ntype: task\n\
-                 related:\n  - zb-bbbbbb\n  - zb-dddddd\n  - zb-000000\n\
-                 created_at: 2026-01-01T00:00:03Z\n---\n",
-            ),
-            (
-                ".zban/zb-dddddd.md",
-                "---\ntitle: Open copy\nstatus: todo\ntype: task\n\
-                 related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:04Z\n---\n",
-            ),
-            (
-                ".zban/archive/zb-dddddd.md",
-                "---\ntitle: Closed copy\nstatus: done\ntype: task\n\
-                 related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:04Z\n\
-                 closed_at: 2026-01-02T00:00:00Z\n---\n",
-            ),
-        ],
-    );
-    dir
+    project(&[
+        (
+            ".zban/zb-aaaaaa.md",
+            "---\ntitle: Unfinished\nstatus: todo\ntype: task\n\
+             created_at: 2026-01-01T00:00:01Z\n---\n\n- [ ] Step\n",
+        ),
+        (
+            ".zban/zb-bbbbbb.md",
+            "---\ntitle: Conflicted\nstatus: todo\ntype: task\n\
+             <<<<<<< HEAD\nrelated:\n  - zb-aaaaaa\n=======\n>>>>>>> other\n\
+             created_at: 2026-01-01T00:00:02Z\n---\n",
+        ),
+        (
+            ".zban/zb-cccccc.md",
+            "---\ntitle: Links to broken issues\nstatus: todo\ntype: task\n\
+             related:\n  - zb-bbbbbb\n  - zb-dddddd\n  - zb-000000\n\
+             created_at: 2026-01-01T00:00:03Z\n---\n",
+        ),
+        (
+            ".zban/zb-dddddd.md",
+            "---\ntitle: Open copy\nstatus: todo\ntype: task\n\
+             related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:04Z\n---\n",
+        ),
+        (
+            ".zban/archive/zb-dddddd.md",
+            "---\ntitle: Closed copy\nstatus: done\ntype: task\n\
+             related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:04Z\n\
+             closed_at: 2026-01-02T00:00:00Z\n---\n",
+        ),
+    ])
+    .0
 }
 
 /// Runs `args` with `--json` through the real binary and returns its exit

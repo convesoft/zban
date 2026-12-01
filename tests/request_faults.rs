@@ -7,10 +7,8 @@ mod common;
 use std::fs;
 
 use common::mcp::Client;
-use common::{snapshot, stderr, temp_dir, write_files, zban};
+use common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// An open task with an unchecked task item, which `done` refuses.
 const A: &str = "zb-aaaaaa";
