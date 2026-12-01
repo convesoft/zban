@@ -275,27 +275,31 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
         } else {
             statuses.contains(&issue.status)
         };
-        let parent = parent.is_none() || issue.parent == parent;
-        let search = search.as_ref().is_none_or(|text| {
-            issue.title.to_lowercase().contains(text) || issue.body.to_lowercase().contains(text)
-        });
+        // The search lowercases the title and the body, so it runs last.
         status
-            && parent
-            && search
+            && (parent.is_none() || issue.parent == parent)
             && (types.is_empty() || types.contains(&issue.issue_type))
             && (priorities.is_empty() || priorities.contains(&issue.priority))
             && (request.tags.is_empty() || issue.tags.iter().any(|t| request.tags.contains(t)))
             && !issue.tags.iter().any(|t| request.not_tags.contains(t))
+            && search.as_ref().is_none_or(|text| {
+                issue.title.to_lowercase().contains(text)
+                    || issue.body.to_lowercase().contains(text)
+            })
     };
+    // Readiness is decided before the view, with its scans of the body, is
+    // built.
     let issues = graph
         .issues()
         .into_iter()
         .filter(|found| matches(found.issue))
-        .map(|found| ListedIssue {
-            issue: IssueView::of(&graph, found),
-            handoff_at: Handoff::of(&found.issue.body).and_then(|note| note.written_at),
+        .filter_map(|found| {
+            let not_ready = graph.not_ready(found.id, found.issue);
+            (!request.ready || not_ready.is_empty()).then(|| ListedIssue {
+                issue: IssueView::with_reasons(&graph, found, not_ready),
+                handoff_at: Handoff::of(&found.issue.body).and_then(|note| note.written_at),
+            })
         })
-        .filter(|listed| !request.ready || listed.issue.ready)
         .collect();
     Ok(Issues {
         issues,
@@ -484,7 +488,16 @@ pub fn guide(directory: &Path, surface: Surface) -> Result<Guide> {
 
 impl IssueView {
     fn new(graph: &Graph, id: &Id, issue: &Issue, path: &Path) -> Self {
-        let not_ready = graph.not_ready(id, issue);
+        Self::build(graph, id, issue, path, graph.not_ready(id, issue))
+    }
+
+    /// The view with `not_ready`, which must be what [`Graph::not_ready`]
+    /// returns for the issue.
+    fn with_reasons(graph: &Graph, found: IssueRef, not_ready: Vec<NotReady>) -> Self {
+        Self::build(graph, found.id, found.issue, &found.file.path, not_ready)
+    }
+
+    fn build(graph: &Graph, id: &Id, issue: &Issue, path: &Path, not_ready: Vec<NotReady>) -> Self {
         Self {
             id: id.clone(),
             title: issue.title.clone(),

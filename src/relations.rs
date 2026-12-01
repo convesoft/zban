@@ -31,6 +31,16 @@ pub enum Entry<'a> {
     Ambiguous,
 }
 
+impl<'a> Entry<'a> {
+    /// The issue, when the entry is readable.
+    fn readable(&self) -> Option<IssueRef<'a>> {
+        match self {
+            Entry::Readable(found) => Some(*found),
+            _ => None,
+        }
+    }
+}
+
 /// Declares [`NotReady`] with the word of each reason, its `Display`, and
 /// [`NotReady::FORMS`], which therefore cannot miss a reason. A reason about
 /// another issue is written `word:<id>`, its field's name as the placeholder.
@@ -132,21 +142,21 @@ impl<'a> Graph<'a> {
                 .and_modify(|known| *known = Entry::Ambiguous)
                 .or_insert(entry);
         }
-        let mut graph = Self {
-            files,
-            entries,
-            child_counts: HashMap::new(),
-        };
-        for found in graph.readable().collect::<Vec<_>>() {
+        let mut child_counts = HashMap::new();
+        for found in entries.values().filter_map(Entry::readable) {
             // An issue that names itself as parent is not its own child, as
             // the close guard of `DES-LIFECYCLE` has it; `check` reports it.
             if let Some(parent) = found.issue.parent.as_ref().filter(|&p| p != found.id) {
-                let counts = graph.child_counts.entry(parent).or_default();
+                let counts: &mut ChildCounts = child_counts.entry(parent).or_default();
                 counts.total += 1;
                 counts.closed += usize::from(found.issue.status.is_closed());
             }
         }
-        graph
+        Self {
+            files,
+            entries,
+            child_counts,
+        }
     }
 
     /// The progress of the direct children of issue `id`.
@@ -192,10 +202,7 @@ impl<'a> Graph<'a> {
     }
 
     fn readable(&self) -> impl Iterator<Item = IssueRef<'a>> {
-        self.entries.values().filter_map(|entry| match entry {
-            Entry::Readable(found) => Some(*found),
-            _ => None,
-        })
+        self.entries.values().filter_map(Entry::readable)
     }
 
     /// Every reason why issue `id`, in the state `issue`, is not ready. The
@@ -269,7 +276,7 @@ impl<'a> Graph<'a> {
     // @mara implements REQ-RELATIONS
     pub fn reverse(&self, id: &Id) -> Reverse<'a> {
         let mut reverse = Reverse::default();
-        for found in self.issues() {
+        for found in self.readable() {
             let issue = found.issue;
             if issue.parent.as_ref() == Some(id) {
                 reverse.children.push(found);
@@ -283,6 +290,14 @@ impl<'a> Graph<'a> {
             if issue.discovered_from.as_ref() == Some(id) {
                 reverse.discovered.push(found);
             }
+        }
+        for list in [
+            &mut reverse.children,
+            &mut reverse.blocks,
+            &mut reverse.related_from,
+            &mut reverse.discovered,
+        ] {
+            list.sort_by(listing_order);
         }
         reverse
     }

@@ -1,6 +1,5 @@
 //! The integrity check and its repair (`REQ-CHECK`, `DES-CHECK`).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,9 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::error::{Error, ErrorCode, Result};
-use crate::id::Id;
 use crate::issue::{Problem, ProblemCode, Severity};
-use crate::relations::Graph;
+use crate::relations::{Entry, Graph};
 use crate::store::{self, ARCHIVE, DIR, IssueFile, Project};
 
 /// One problem that `zban check` reports. In JSON it is
@@ -86,34 +84,34 @@ impl Project {
             let problem = Problem::new(ProblemCode::TemporaryFile, message);
             findings.push(Finding::new(path, problem));
         }
-        let mut by_id: BTreeMap<&Id, Vec<&IssueFile>> = BTreeMap::new();
+        let graph = Graph::new(files);
         for file in files {
             let problems = file.problems.iter().cloned();
             findings.extend(problems.map(|problem| Finding::new(&file.path, problem)));
-            if let Some(id) = &file.id {
-                by_id.entry(id).or_default().push(file);
-            }
             if let Some(problem) = self.misplaced(file) {
                 findings.push(Finding::new(&file.path, problem));
             }
         }
         // A filename is unique in its directory, so a duplicated ID has one
-        // file in `.zban/` and one in `.zban/archive/`.
-        for (id, same) in by_id.into_iter().filter(|(_, same)| same.len() > 1) {
-            for file in same {
-                let other = if file.archived {
-                    format!("{DIR}/")
-                } else {
-                    format!("{DIR}/{ARCHIVE}/")
-                };
-                let message = format!("{id} also has a file in {other}; keep one of the two");
-                let problem = Problem::new(ProblemCode::DuplicateId, message);
-                findings.push(Finding::new(&file.path, problem));
+        // file in `.zban/` and one in `.zban/archive/`, and the graph marks
+        // it as ambiguous.
+        for file in files {
+            let Some(id) = &file.id else { continue };
+            if !matches!(graph.get(id), Some(Entry::Ambiguous)) {
+                continue;
             }
+            let other = if file.archived {
+                format!("{DIR}/")
+            } else {
+                format!("{DIR}/{ARCHIVE}/")
+            };
+            let message = format!("{id} also has a file in {other}; keep one of the two");
+            let problem = Problem::new(ProblemCode::DuplicateId, message);
+            findings.push(Finding::new(&file.path, problem));
         }
-        let relations = Graph::new(files).problems();
         findings.extend(
-            relations
+            graph
+                .problems()
                 .into_iter()
                 .map(|(file, problem)| Finding::new(&file.path, problem)),
         );
