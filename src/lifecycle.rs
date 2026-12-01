@@ -4,7 +4,9 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::id::Id;
 use crate::issue::{Issue, Status};
 use crate::markdown;
-use crate::store::{IssueFile, Project};
+use std::path::{Path, PathBuf};
+
+use crate::store::{self, IssueFile, Project};
 use crate::timestamp::Timestamp;
 
 /// Checklist progress: the task items in a body and how many are checked.
@@ -61,33 +63,92 @@ impl Project {
         &self,
         files: &[IssueFile],
         file: &IssueFile,
-        mut issue: Issue,
+        issue: Issue,
         force: bool,
     ) -> Result<IssueFile> {
-        let (Some(id), Some(before)) = (&file.id, &file.issue) else {
-            return Err(file.unreadable());
-        };
-        if !force && issue.status != before.status {
-            refuse_unfinished(files, id, &issue)?;
-        }
-        let was_closed = before.status.is_closed();
-        let crosses = was_closed != issue.status.is_closed();
-        issue.closed_at = match (was_closed, issue.status.is_closed()) {
-            (_, false) => None,
-            (false, true) => Some(Timestamp::now()),
-            (true, true) => before.closed_at.clone(),
-        };
-        if crosses {
-            // Refuse a taken target name before writing anything.
-            self.destination(file, issue.status.is_closed())?;
-        }
-        let written = self.replace(file, &issue)?;
-        if crosses {
-            self.place(&written)
-        } else {
-            Ok(written)
-        }
+        let mut written = self.save_all(files, vec![(file, issue, force)])?;
+        Ok(written.remove(0))
     }
+
+    /// Writes each of `changes`, a file, its new issue and whether to force
+    /// the closing rules, as [`Project::save`] writes one, and returns the
+    /// written files in the same order. Every change is checked before
+    /// anything is written. Then every file is replaced in one step, all or
+    /// nothing ([`Project::replace_all`]), and only then is each file whose
+    /// issue moved between open and closed renamed into its directory.
+    // @mara implements DES-LIFECYCLE
+    pub fn save_all(
+        &self,
+        files: &[IssueFile],
+        changes: Vec<(&IssueFile, Issue, bool)>,
+    ) -> Result<Vec<IssueFile>> {
+        let mut checked = Vec::with_capacity(changes.len());
+        for (file, mut issue, force) in changes {
+            let (Some(id), Some(before)) = (&file.id, &file.issue) else {
+                return Err(file.unreadable());
+            };
+            if !force && issue.status != before.status {
+                refuse_unfinished(files, id, &issue)?;
+            }
+            let was_closed = before.status.is_closed();
+            let crosses = was_closed != issue.status.is_closed();
+            issue.closed_at = match (was_closed, issue.status.is_closed()) {
+                (_, false) => None,
+                (false, true) => Some(Timestamp::now()),
+                (true, true) => before.closed_at.clone(),
+            };
+            if crosses {
+                // Refuse a taken target name before writing anything.
+                self.destination(file, issue.status.is_closed())?;
+            }
+            checked.push((file, issue, crosses));
+        }
+        let replacements: Vec<_> = checked
+            .iter()
+            .map(|(file, issue, _)| (*file, issue))
+            .collect();
+        let written = self.replace_all(&replacements)?;
+        let paths: Vec<_> = written.iter().map(|file| file.path.clone()).collect();
+        written
+            .into_iter()
+            .zip(&checked)
+            .map(|(written, (_, _, crosses))| {
+                if !*crosses {
+                    return Ok(written);
+                }
+                self.place(&written).map_err(|error| match paths.len() {
+                    1 => error,
+                    _ => moved_after_batch(error, &paths),
+                })
+            })
+            .collect()
+    }
+}
+
+/// The error of a move that failed after the files at `written`, more than
+/// one, were replaced: it names the written files, drops any advice to retry
+/// and says how to repair a misplaced file (`DES-LIFECYCLE`). It keeps the
+/// code of `error`, except that `conflict`, which tells agents to show the
+/// issue again and retry, becomes `io`.
+fn moved_after_batch(error: Error, written: &[PathBuf]) -> Error {
+    let code = match error.code {
+        ErrorCode::Conflict => ErrorCode::Io,
+        code => code,
+    };
+    let reason = error
+        .message
+        .strip_suffix(store::RETRY)
+        .unwrap_or(&error.message);
+    let written: Vec<&Path> = written.iter().map(PathBuf::as_path).collect();
+    Error::new(
+        code,
+        format!(
+            "wrote {}, but then {reason}; those contents are already written, so do not repeat \
+             the command; `zban check` reports a file left in the wrong directory, and \
+             `zban check --fix` moves it",
+            store::paths(&written)
+        ),
+    )
 }
 
 /// Refuses creating `issue` as `done` with unchecked task items, which
@@ -162,6 +223,32 @@ fn open_children(files: &[IssueFile], id: &Id) -> Vec<Id> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_that_fails_after_a_batch_never_reports_conflict() {
+        let written = [PathBuf::from("a.md"), PathBuf::from("b.md")];
+        let vanished = Error::new(
+            ErrorCode::Conflict,
+            format!(
+                "a.md was moved or deleted since it was read{}",
+                store::RETRY
+            ),
+        );
+        let error = moved_after_batch(vanished, &written);
+        assert_eq!(error.code, ErrorCode::Io);
+        assert!(
+            error.message.starts_with(
+                "wrote a.md, b.md, but then a.md was moved or deleted since it was read;"
+            ),
+            "{error}"
+        );
+        assert!(!error.message.contains("retry"), "{error}");
+        let taken = Error::new(ErrorCode::AmbiguousId, "a.md cannot move to archive/a.md");
+        assert_eq!(
+            moved_after_batch(taken, &written).code,
+            ErrorCode::AmbiguousId
+        );
+    }
 
     #[test]
     fn checklist_counts_task_items_outside_fences() {
