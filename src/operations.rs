@@ -426,16 +426,20 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         others.extend(removed?);
     }
 
-    // The issue first: `save` refuses an unfinished close before it writes.
-    let mut written = Vec::new();
+    // The issue first: `save_all` checks every change before it writes,
+    // then replaces every file all or nothing (`DES-SHARED-CORE`).
+    let mut changes = Vec::new();
     if issue != *found.issue {
-        let file = project.save(&files, found.file, issue, request.force)?;
-        written.push((found.file.path.clone(), file));
+        changes.push((found.file, issue, request.force));
     }
     for (other, changed) in others {
-        let file = project.save(&files, other.file, changed, false)?;
-        written.push((other.file.path.clone(), file));
+        changes.push((other.file, changed, false));
     }
+    let paths: Vec<_> = changes
+        .iter()
+        .map(|(file, _, _)| file.path.clone())
+        .collect();
+    let written = paths.into_iter().zip(project.save_all(&files, changes)?);
     // The result describes the project as written, without loading it again:
     // a hand-edited issue can name itself as blocker, and its readiness then
     // depends on its own new status (`DES-CLI`).
