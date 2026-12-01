@@ -6,19 +6,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{snapshot, stderr, stdout, temp_dir, write_files, zban};
-
-/// Runs a command that must succeed, with `--json`, and returns its document.
-fn ok(dir: &Path, args: &[&str]) -> serde_json::Value {
-    let output = zban(dir, &[&["--json"], args].concat());
-    assert!(
-        output.status.success(),
-        "{args:?}: {} {}",
-        stdout(&output),
-        stderr(&output)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
+use common::{ok, snapshot, stdout, temp_dir, write_files, zban};
 
 fn id(value: &serde_json::Value) -> String {
     value["id"].as_str().unwrap().to_owned()

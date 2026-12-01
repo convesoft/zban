@@ -4,16 +4,16 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
+use common::cli::{A, B, C, D, E, F, G, fixture};
 use common::{
-    racing_updates, snapshot, stderr, stdout, temp_dir, write_files, zban, zban_with_input,
+    archived, document, empty_project, error_code, error_of, ids, issue, keys, listed, ok, open,
+    project, racing_updates, read, run_json, run_json_with, snapshot, stderr, stdout, temp_dir,
+    write_files, zban, zban_with_input,
 };
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use zban::ErrorCode;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// The keys of an issue in mutation results.
 const ISSUE_KEYS: &[&str] = &[
@@ -49,198 +49,10 @@ const DETAIL_KEYS: &[&str] = &[
     "discovered",
 ];
 
-// The fixture of `fixture`: one letter repeated, named after the issue.
-const E: &str = "zb-eeeeee"; // epic, the parent of A, B and F
-const A: &str = "zb-aaaaaa"; // high task, ready, tagged storage
-const B: &str = "zb-bbbbbb"; // critical bug in progress, tagged storage and cli
-const C: &str = "zb-cccccc"; // low draft feature
-const D: &str = "zb-dddddd"; // child of A, blocked by B
-const F: &str = "zb-ffffff"; // done child of E, tagged cli
-const G: &str = "zb-gggggg"; // cancelled high task
-
-/// A hand-written issue file created `second` seconds into 2026.
-fn issue(title: &str, status: &str, kind: &str, header: &str, second: u32, body: &str) -> String {
-    let closed = if matches!(status, "done" | "cancelled") {
-        "closed_at: 2026-02-01T00:00:00Z\n"
-    } else {
-        ""
-    };
-    let body = if body.is_empty() {
-        String::new()
-    } else {
-        format!("\n{body}")
-    };
-    format!(
-        "---\ntitle: {title}\nstatus: {status}\ntype: {kind}\n{header}created_at: 2026-01-01T00:00:{second:02}Z\n{closed}---\n{body}"
-    )
-}
-
-/// A project holding `files`, given by path relative to the project root, in
-/// a directory that lasts as long as the returned [`TempDir`], and its root.
-fn project(files: &[(String, String)]) -> (TempDir, PathBuf) {
-    let dir = temp_dir();
-    let root = dir.path().to_owned();
-    write_files(&root, &[(".zban/config.toml", CONFIG)]);
-    for (path, content) in files {
-        write_files(&root, &[(path.as_str(), content.as_str())]);
-    }
-    (dir, root)
-}
-
-fn open(id: &str) -> String {
-    format!(".zban/{id}.md")
-}
-
-fn archived(id: &str) -> String {
-    format!(".zban/archive/{id}.md")
-}
-
-fn fixture() -> (TempDir, PathBuf) {
-    project(&[
-        (open(E), issue("Storage epic", "todo", "epic", "", 1, "")),
-        (
-            open(A),
-            issue(
-                "Parse files",
-                "todo",
-                "task",
-                &format!("priority: high\ntags:\n  - storage\nparent: {E}\n"),
-                2,
-                "Read the FRONTMATTER.\n\n- [x] one\n- [ ] two\n",
-            ),
-        ),
-        (
-            open(B),
-            issue(
-                "Crash on empty title",
-                "in-progress",
-                "bug",
-                &format!("priority: critical\ntags:\n  - storage\n  - cli\nparent: {E}\n"),
-                3,
-                "",
-            ),
-        ),
-        (
-            open(C),
-            issue("Search Me", "draft", "feature", "priority: low\n", 4, ""),
-        ),
-        (
-            open(D),
-            issue(
-                "Write files",
-                "todo",
-                "task",
-                &format!("parent: {A}\nblocked_by:\n  - {B}\n"),
-                5,
-                "",
-            ),
-        ),
-        (
-            archived(F),
-            issue(
-                "Old task",
-                "done",
-                "task",
-                &format!("tags:\n  - cli\nparent: {E}\n"),
-                6,
-                "",
-            ),
-        ),
-        (
-            archived(G),
-            issue(
-                "Dropped idea",
-                "cancelled",
-                "task",
-                "priority: high\n",
-                7,
-                "",
-            ),
-        ),
-    ])
-}
-
-/// Runs zban with `--json` and returns the exit status and the one JSON
-/// document it printed.
-fn run_json(dir: &Path, args: &[&str]) -> (i32, Value) {
-    run_json_with(dir, args, None)
-}
-
-fn run_json_with(dir: &Path, args: &[&str], input: Option<&str>) -> (i32, Value) {
-    let args = [&["--json"], args].concat();
-    let output = match input {
-        Some(input) => zban_with_input(dir, &args, input),
-        None => zban(dir, &args),
-    };
-    document(&args, &output)
-}
-
-fn document(args: &[&str], output: &Output) -> (i32, Value) {
-    let value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
-        panic!("{args:?}: {error}: {:?} {}", stdout(output), stderr(output))
-    });
-    (output.status.code().unwrap(), value)
-}
-
-/// Runs a command that must succeed and returns its JSON document.
-fn ok(dir: &Path, args: &[&str]) -> Value {
-    let (status, value) = run_json(dir, args);
-    assert_eq!(status, 0, "{args:?}: {value}");
-    value
-}
-
-/// Runs a command that must fail and returns its error code, after checking
-/// the error object and the exit status.
-fn error_code(dir: &Path, args: &[&str]) -> String {
-    let (status, value) = run_json(dir, args);
-    error_of(args, status, &value)
-}
-
-fn error_of(args: &[&str], status: i32, value: &Value) -> String {
-    assert_eq!(keys(value), ["error"], "{args:?}: {value}");
-    let error = &value["error"];
-    assert_eq!(keys(error), ["code", "message"], "{args:?}: {value}");
-    assert!(!error["message"].as_str().unwrap().is_empty());
-    let code = error["code"].as_str().unwrap().to_owned();
-    let expected = if code == "usage" { 2 } else { 1 };
-    assert_eq!(status, expected, "{args:?}: {value}");
-    code
-}
-
-/// The keys of a JSON object, sorted.
-fn keys(value: &Value) -> Vec<&str> {
-    let mut keys: Vec<_> = value
-        .as_object()
-        .unwrap_or_else(|| panic!("an object: {value}"))
-        .keys()
-        .map(String::as_str)
-        .collect();
-    keys.sort_unstable();
-    keys
-}
-
 fn sorted(keys: &[&[&str]]) -> Vec<String> {
     let mut keys: Vec<_> = keys.concat().into_iter().map(String::from).collect();
     keys.sort();
     keys
-}
-
-/// The IDs of the issues in a `list` or `show` document.
-fn ids(value: &Value) -> Vec<String> {
-    value["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|issue| issue["id"].as_str().unwrap().to_owned())
-        .collect()
-}
-
-fn listed(dir: &Path, args: &[&str]) -> Vec<String> {
-    ids(&ok(dir, &[&["list"], args].concat()))
-}
-
-fn read(root: &Path, path: &str) -> String {
-    fs::read_to_string(root.join(path)).unwrap()
 }
 
 /// The body of an issue file: everything after the header and the blank line.
@@ -502,7 +314,7 @@ fn each_error_code_is_produced() {
             ),
         ],
     );
-    let (_dir, bad_config) = project(&[]);
+    let (_dir, bad_config) = empty_project();
     write_files(
         &bad_config,
         &[(".zban/config.toml", "format_version = 2\n")],

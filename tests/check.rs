@@ -7,24 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{copy_repository_backlog, snapshot, stderr, stdout, temp_dir, write_files, zban};
+use common::{
+    check_json, copy_repository_backlog, file_text, files, project, stderr, stdout, temp_dir, zban,
+};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use zban::{ProblemCode, Project, Severity};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 /// A hand-written issue with `status`, extra `header` lines and no body. A
 /// closed status gets `closed_at`.
 fn issue(status: &str, header: &str) -> String {
-    let closed = if matches!(status, "done" | "cancelled") {
-        "closed_at: 2026-11-12T08:00:00Z\n"
-    } else {
-        ""
-    };
-    format!(
-        "---\ntitle: Issue\nstatus: {status}\ntype: task\n{header}created_at: 2026-11-11T20:00:00Z\n{closed}---\n"
-    )
+    file_text(status, header, "")
 }
 
 /// The temporary file of an interrupted write, as zban names them.
@@ -50,19 +42,6 @@ fn lookalikes() -> Vec<(&'static str, String)> {
 
 /// A header that Git left with conflict markers after a merge.
 const CONFLICTED: &str = "---\n<<<<<<< HEAD\ntitle: Ours\n=======\ntitle: Theirs\n>>>>>>> topic\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n";
-
-/// A project with the default configuration, then `files` written over it,
-/// in a directory that lasts as long as the returned [`TempDir`], and its
-/// root.
-fn project(files: &[(&str, String)]) -> (TempDir, PathBuf) {
-    let dir = temp_dir();
-    let root = dir.path().to_owned();
-    write_files(&root, &[(".zban/config.toml", CONFIG)]);
-    for (path, content) in files {
-        write_files(&root, &[(path, content)]);
-    }
-    (dir, root)
-}
 
 /// A finding as `zban check` prints it, without the message:
 /// `(path, severity, code)`.
@@ -100,20 +79,6 @@ fn reported(expected: &[(&str, &str, &str)]) -> Vec<Reported> {
         .iter()
         .map(|&(path, severity, code)| (path.to_owned(), severity.to_owned(), code.to_owned()))
         .collect()
-}
-
-/// Runs `zban check --json` with `args` in `root` and returns its exit
-/// status and the one JSON document it prints.
-fn check_json(root: &Path, args: &[&str]) -> (i32, Value) {
-    let output = zban(root, &[&["check", "--json"], args].concat());
-    assert_eq!(stderr(&output), "", "check --json {args:?}");
-    let document = serde_json::from_slice(&output.stdout).expect("one JSON document");
-    (output.status.code().expect("an exit status"), document)
-}
-
-/// Every file and directory under `root` with its bytes, by relative path.
-fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    snapshot(root, &[]).into_iter().collect()
 }
 
 /// Moves the entry `from` to `to` in a [`files`] snapshot.

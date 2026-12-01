@@ -5,38 +5,8 @@ mod common;
 use std::fs;
 use std::path::PathBuf;
 
-use common::{temp_dir, write_files};
-use tempfile::TempDir;
+use common::{file_text, library_project, write_files};
 use zban::{Checklist, ErrorCode, Id, Issue, IssueFile, Project, Status, Timestamp};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
-
-/// A project holding `files`, in a directory that lasts as long as the
-/// returned [`TempDir`].
-fn fixture(files: &[(&str, &str)]) -> (TempDir, Project) {
-    let dir = temp_dir();
-    write_files(dir.path(), &[(".zban/config.toml", CONFIG)]);
-    write_files(dir.path(), files);
-    let project = Project::open(dir.path()).unwrap();
-    (dir, project)
-}
-
-/// An issue file with `status`, extra header lines and `body`.
-fn file_text(status: &str, header: &str, body: &str) -> String {
-    let closed = if matches!(status, "done" | "cancelled") {
-        "closed_at: 2026-11-12T08:00:00Z\n"
-    } else {
-        ""
-    };
-    let body = if body.is_empty() {
-        String::new()
-    } else {
-        format!("\n{body}")
-    };
-    format!(
-        "---\ntitle: Issue\nstatus: {status}\ntype: task\n{header}created_at: 2026-11-11T20:00:00Z\n{closed}---\n{body}"
-    )
-}
 
 fn load(project: &Project) -> Vec<IssueFile> {
     project.load().unwrap()
@@ -100,7 +70,8 @@ fn snapshot(project: &Project) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn done_with_an_unchecked_task_item_fails_and_changes_nothing_unless_forced() {
     let body = "- [x] Read frontmatter\n- [ ] Preserve unknown keys\n";
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("in-progress", "", body))]);
+    let (_dir, project) =
+        library_project(&[(".zban/zb-aaaaaa.md", &file_text("in-progress", "", body))]);
     let before = snapshot(&project);
 
     let error = set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap_err();
@@ -135,7 +106,7 @@ fn task_items_inside_fenced_code_blocks_do_not_count() {
 ```
 + [ ] an unclosed fence runs to the end of the body
 ";
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
     let files = load(&project);
     assert_eq!(
         find(&files, "zb-aaaaaa")
@@ -170,7 +141,7 @@ Indented four columns outside a list item, a fence line opens no block:
       ```
 - [ ] Release
 ";
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
     let files = load(&project);
     assert_eq!(
         find(&files, "zb-aaaaaa")
@@ -200,19 +171,20 @@ fn every_task_item_form_counts() {
         "\t- [ ] tab",
     ] {
         let body = format!("- [x] Checked\n{item}\n");
-        let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", &body))]);
+        let (_dir, project) =
+            library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", &body))]);
         let error = set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap_err();
         assert_eq!(error.code, ErrorCode::UncheckedItems, "{item:?}");
     }
     let body = "- [x] lower\n* [X] upper\n1. [ ] ordered lists are not task items\n";
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", body))]);
     set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap();
 }
 
 // @mara implements VER-LIFECYCLE
 #[test]
 fn closing_with_an_open_child_fails_names_it_and_changes_nothing() {
-    let (_dir, project) = fixture(&[
+    let (_dir, project) = library_project(&[
         (".zban/zb-aaaaaa.md", &file_text("todo", "", "")),
         (
             ".zban/zb-bbbbbb.md",
@@ -253,7 +225,7 @@ fn closing_with_an_open_child_fails_names_it_and_changes_nothing() {
 #[test]
 fn forced_close_leaves_the_open_child_unchanged() {
     let child = file_text("in-progress", "parent: zb-aaaaaa\n", "- [ ] Child work\n");
-    let (_dir, project) = fixture(&[
+    let (_dir, project) = library_project(&[
         (
             ".zban/zb-aaaaaa.md",
             &file_text("todo", "", "- [ ] Parent work\n"),
@@ -268,7 +240,7 @@ fn forced_close_leaves_the_open_child_unchanged() {
     );
 
     // Cancelling with unchecked task items needs no force; only done does.
-    let (_dir, project) = fixture(&[(
+    let (_dir, project) = library_project(&[(
         ".zban/zb-aaaaaa.md",
         &file_text("todo", "", "- [ ] Never\n"),
     )]);
@@ -279,7 +251,7 @@ fn forced_close_leaves_the_open_child_unchanged() {
 #[test]
 fn closing_archives_and_reopening_moves_back() {
     let original = "---\ntitle: Issue\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\ncustom: kept\n---\n\n- [x] Done\n\nBody bytes   \r\nstay as they are";
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", original)]);
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", original)]);
     let start = Timestamp::now();
 
     let closed = set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap();
@@ -317,7 +289,7 @@ fn closing_archives_and_reopening_moves_back() {
 // @mara implements VER-LIFECYCLE
 #[test]
 fn one_update_can_check_the_last_item_append_a_summary_and_close() {
-    let (_dir, project) = fixture(&[(
+    let (_dir, project) = library_project(&[(
         ".zban/zb-aaaaaa.md",
         &file_text("in-progress", "", "- [x] One\n- [ ] Two\n"),
     )]);
@@ -345,7 +317,8 @@ fn one_update_can_check_the_last_item_append_a_summary_and_close() {
 
     // The rules look at the issue as the request leaves it, so unchecking an
     // item in the same request that sets done is refused.
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", "- [x] One\n"))]);
+    let (_dir, project) =
+        library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", "- [x] One\n"))]);
     let error = save(&project, "zb-aaaaaa", false, |issue| {
         issue.body = "- [ ] One\n".into();
         issue.status = Status::Done;
@@ -357,7 +330,7 @@ fn one_update_can_check_the_last_item_append_a_summary_and_close() {
 // @mara implements VER-LIFECYCLE
 #[test]
 fn changes_among_closed_statuses_keep_closed_at_and_the_archive() {
-    let (_dir, project) = fixture(&[(
+    let (_dir, project) = library_project(&[(
         ".zban/archive/zb-aaaaaa.md",
         &file_text("done", "", "- [ ] Left open by a forced close\n"),
     )]);
@@ -384,7 +357,7 @@ fn changes_among_closed_statuses_keep_closed_at_and_the_archive() {
 // @mara implements VER-LIFECYCLE
 #[test]
 fn archived_issues_stay_loaded_and_closed_children_do_not_block() {
-    let (_dir, project) = fixture(&[
+    let (_dir, project) = library_project(&[
         (".zban/zb-aaaaaa.md", &file_text("todo", "", "")),
         (
             ".zban/zb-bbbbbb.md",
@@ -429,7 +402,7 @@ fn archived_issues_stay_loaded_and_closed_children_do_not_block() {
 // @mara implements VER-LIFECYCLE
 #[test]
 fn a_taken_target_name_fails_with_ambiguous_id_and_changes_nothing() {
-    let (_dir, project) = fixture(&[
+    let (_dir, project) = library_project(&[
         (".zban/zb-aaaaaa.md", &file_text("todo", "", "")),
         (".zban/archive/zb-aaaaaa.md", &file_text("done", "", "")),
     ]);
@@ -448,7 +421,7 @@ fn a_taken_target_name_fails_with_ambiguous_id_and_changes_nothing() {
 fn a_misplaced_file_ends_where_its_new_status_belongs() {
     // A close whose move was interrupted leaves a done issue in `.zban/`.
     // Reopening it needs no move, and closing it again archives it.
-    let (_dir, project) = fixture(&[(".zban/zb-aaaaaa.md", &file_text("done", "", ""))]);
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", &file_text("done", "", ""))]);
     let reopened = set_status(&project, "zb-aaaaaa", Status::Todo, false).unwrap();
     assert_eq!(reopened.path, open_path(&project, "zb-aaaaaa"));
     let closed = set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap();
@@ -468,7 +441,7 @@ fn a_misplaced_file_ends_where_its_new_status_belongs() {
 // @mara implements VER-LIFECYCLE
 #[test]
 fn an_unreadable_file_fails_with_unreadable() {
-    let (_dir, project) = fixture(&[(
+    let (_dir, project) = library_project(&[(
         ".zban/zb-aaaaaa.md",
         "---\ntitle: T\nstatus: open\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n",
     )]);

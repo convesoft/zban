@@ -5,15 +5,14 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
 use common::mcp::Client;
-use common::{snapshot, stderr, stdout, temp_dir, write_files, zban, zban_with_input};
+use common::{
+    ok, run_json_with, shown, snapshot, stderr, stdout, write_files, zban, zban_with_input,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use zban::Timestamp;
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
 
 const A: &str = "zb-aaaaaa";
 const B: &str = "zb-bbbbbb";
@@ -26,16 +25,7 @@ const HEADER: &str = "---\ntitle: Parse files\nstatus: in-progress\ntype: task\n
 /// A project whose issue A has `body`, in a directory that lasts as long as
 /// the returned [`TempDir`], and its root.
 fn project(body: &str) -> (TempDir, PathBuf) {
-    let dir = temp_dir();
-    let root = dir.path().to_owned();
-    write_files(
-        &root,
-        &[
-            (".zban/config.toml", CONFIG),
-            (".zban/zb-aaaaaa.md", &format!("{HEADER}\n{body}")),
-        ],
-    );
-    (dir, root)
+    common::project(&[(".zban/zb-aaaaaa.md", format!("{HEADER}\n{body}"))])
 }
 
 fn read(root: &Path) -> String {
@@ -44,17 +34,6 @@ fn read(root: &Path) -> String {
 
 fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     snapshot(&root.join(".zban"), &[])
-}
-
-fn document(args: &[&str], output: &Output) -> Value {
-    assert!(output.status.success(), "{args:?}: {}", stdout(output));
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
-/// Runs `zban --json <args>`, which must succeed, and returns its document.
-fn ok(root: &Path, args: &[&str]) -> Value {
-    let args = [&["--json"], args].concat();
-    document(&args, &zban(root, &args))
 }
 
 /// Runs `zban --json <args>`, which must fail without changing any file,
@@ -69,10 +48,6 @@ fn refused(root: &Path, args: &[&str]) -> String {
     assert_eq!(output.status.code(), Some(status), "{args:?}: {value}");
     assert_eq!(files(root), before, "{args:?} wrote nothing");
     code
-}
-
-fn shown(root: &Path, id: &str) -> Value {
-    ok(root, &["show", id])["issues"][0].clone()
 }
 
 /// The `handoff_at` of each listed issue, by ID.
@@ -132,8 +107,8 @@ fn writes_replaces_and_removes_the_note() {
     let start = old.find("## Handoff (").unwrap();
     let end = old.find("## Notes").unwrap();
     let note = "- Next: tests\n\n### Detail\n\n```markdown\n## Not a heading\n```\n";
-    let output = zban_with_input(&root, &["--json", "update", A, "--handoff", "-"], note);
-    document(&["update", "--handoff", "-"], &output);
+    let (status, value) = run_json_with(&root, &["update", A, "--handoff", "-"], Some(note));
+    assert_eq!(status, 0, "{value}");
     let new = read(&root);
     let second = written_at(&new, &before);
     assert!(new.starts_with(&old[..start]), "{new}");

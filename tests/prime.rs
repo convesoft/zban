@@ -5,13 +5,12 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Output;
 
 use common::mcp::Client;
-use common::{stderr, stdout, temp_dir, write_files, zban};
+use common::{empty_project, stderr, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use zban::{IssueType, NotReady, Priority, Status};
 
 /// The expected output of `zban prime`. Run the tests with
@@ -43,18 +42,6 @@ const SECTIONS: &[&str] = &[
     "## Reference",
 ];
 
-/// A new project, in a directory that lasts as long as the returned
-/// [`TempDir`], and its root.
-fn project() -> (TempDir, PathBuf) {
-    let dir = temp_dir();
-    let root = dir.path().to_owned();
-    write_files(
-        &root,
-        &[(".zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")],
-    );
-    (dir, root)
-}
-
 fn succeeded(output: &Output) -> String {
     assert!(output.status.success(), "{}", stderr(output));
     assert_eq!(stderr(output), "");
@@ -63,7 +50,7 @@ fn succeeded(output: &Output) -> String {
 
 /// The guide as `zban prime` prints it inside a new project.
 fn guide() -> String {
-    let (_dir, root) = project();
+    let (_dir, root) = empty_project();
     succeeded(&zban(&root, &["prime"]))
 }
 
@@ -77,7 +64,7 @@ fn instructions(dir: &Path, args: &[&str]) -> String {
 
 /// The guide as the MCP server sends it inside a new project.
 fn mcp_guide() -> String {
-    let (_dir, root) = project();
+    let (_dir, root) = empty_project();
     instructions(&root, &[])
 }
 
@@ -88,7 +75,7 @@ fn guides() -> [String; 2] {
 
 /// The input schema of each tool, by name.
 fn tool_schemas() -> BTreeMap<String, Value> {
-    let (_dir, root) = project();
+    let (_dir, root) = empty_project();
     let mut client = Client::start(&root, &[]);
     client
         .tools()
@@ -236,7 +223,7 @@ fn options(invocation: &str) -> Vec<(String, Option<String>)> {
 // @mara implements VER-AGENT-GUIDE
 #[test]
 fn prime_prints_the_guide_inside_a_project() {
-    let (_dir, root) = project();
+    let (_dir, root) = empty_project();
     let printed = succeeded(&zban(&root, &["prime"]));
     assert_snapshot(SNAPSHOT, &printed);
     let expected = printed;
@@ -253,7 +240,7 @@ fn prime_prints_the_guide_inside_a_project() {
 #[test]
 fn prime_prints_nothing_outside_a_project() {
     let outside = temp_dir();
-    let (_dir, project) = project();
+    let (_dir, project) = empty_project();
 
     let output = zban(outside.path(), &["prime"]);
     assert_eq!(output.status.code(), Some(0));
@@ -452,7 +439,7 @@ fn mcp_guide_fits_the_instructions_budget() {
 // @mara implements VER-AGENT-GUIDE
 #[test]
 fn mcp_server_sends_the_guide_inside_a_project() {
-    let (_dir, root) = project();
+    let (_dir, root) = empty_project();
     let sent = instructions(&root, &[]);
     assert_snapshot(MCP_SNAPSHOT, &sent);
     assert_ne!(sent, guide(), "rendered for MCP");

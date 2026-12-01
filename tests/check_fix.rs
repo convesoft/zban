@@ -5,27 +5,10 @@
 
 mod common;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use common::{snapshot, stderr, temp_dir, write_files, zban};
+use common::{CONFIG, check_json, files, temp_dir, write_files};
 use serde_json::{Value, json};
-
-const CONFIG: &str = "format_version = 1\nprefix = \"zb\"\n";
-
-/// Every file and directory under `root` with its bytes, by relative path.
-fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    snapshot(root, &[]).into_iter().collect()
-}
-
-/// Runs `zban check --json` with `args` in `root` and returns its exit
-/// status and the one JSON document it prints.
-fn check_json(root: &Path, args: &[&str]) -> (i32, Value) {
-    let output = zban(root, &[&["check", "--json"], args].concat());
-    assert_eq!(stderr(&output), "", "check --json {args:?}");
-    let document = serde_json::from_slice(&output.stdout).expect("one JSON document");
-    (output.status.code().expect("an exit status"), document)
-}
 
 /// The findings of a check document as `(path, severity, code)`, in order.
 fn summary(document: &Value) -> Vec<(String, String, String)> {
