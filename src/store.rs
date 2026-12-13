@@ -332,32 +332,40 @@ impl Project {
         issue: &Issue,
         next_id: impl FnMut() -> Result<Id>,
     ) -> Result<IssueFile> {
-        self.create_among(&Graph::new(&self.load()?), issue, next_id)
+        self.create_linking(&Graph::new(&self.load()?), issue, next_id, hard_link)
     }
 
-    /// [`Project::create_with`], checking relations against `graph`, a load
-    /// of this project.
-    pub(crate) fn create_among(
-        &self,
-        graph: &Graph,
-        issue: &Issue,
-        next_id: impl FnMut() -> Result<Id>,
-    ) -> Result<IssueFile> {
-        self.create_linking(graph, issue, next_id, hard_link)
+    /// The create operation already checked relations before the closing rules.
+    pub(crate) fn create_checked(&self, issue: &Issue) -> Result<IssueFile> {
+        self.write_new(
+            self.encode(issue)?,
+            issue.status.is_closed(),
+            || Id::generate(self.prefix()),
+            hard_link,
+        )
     }
 
-    /// [`Project::create_among`], giving the file its name with `link`.
-    // @mara implements REQ-MERGE-SAFE-IDS
+    /// [`Project::create_with`], giving the file its name with `link`.
     fn create_linking(
         &self,
         graph: &Graph,
         issue: &Issue,
-        mut next_id: impl FnMut() -> Result<Id>,
+        next_id: impl FnMut() -> Result<Id>,
         link: Link,
     ) -> Result<IssueFile> {
         let bytes = self.encode(issue)?;
         graph.check(None, None, issue)?;
-        let archived = issue.status.is_closed();
+        self.write_new(bytes, issue.status.is_closed(), next_id, link)
+    }
+
+    // @mara implements REQ-MERGE-SAFE-IDS
+    fn write_new(
+        &self,
+        bytes: Vec<u8>,
+        archived: bool,
+        mut next_id: impl FnMut() -> Result<Id>,
+        link: Link,
+    ) -> Result<IssueFile> {
         let (dir, other) = if archived {
             (self.archive_dir(), self.dir())
         } else {

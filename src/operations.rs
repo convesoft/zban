@@ -233,7 +233,7 @@ pub fn create(project: &Project, request: &CreateRequest) -> Result<IssueView> {
     let graph = Graph::new(&files);
     graph.check(None, None, &issue)?;
     lifecycle::refuse_unfinished_creation(&issue)?;
-    let file = project.create_among(&graph, &issue, || Id::generate(prefix))?;
+    let file = project.create_checked(&issue)?;
     view_of(&graph, &file)
 }
 
