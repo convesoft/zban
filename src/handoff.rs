@@ -44,7 +44,9 @@ pub(crate) fn write(body: &str, text: &str, now: &Timestamp) -> Result<String> {
             "the handoff text must not be empty; remove the note instead",
         ));
     }
-    if let Some((_, line)) = markdown::lines_outside_fences(&text).find(|(_, line)| ends(line)) {
+    if let Some((_, line)) =
+        markdown::lines_outside_fences(&text).find(|(_, line)| section_heading(line).is_some())
+    {
         return Err(invalid(format!(
             "the handoff text contains the heading {line:?}, which would end the note early; \
              use headings of level 3 or lower"
@@ -117,15 +119,17 @@ fn sections(body: &str) -> Vec<Section> {
     let mut sections = Vec::new();
     let mut open: Option<Section> = None;
     for (at, line) in markdown::lines_outside_fences(body) {
-        if !ends(line) {
+        let Some((level, text)) = section_heading(line) else {
             continue;
-        }
+        };
         if let Some(mut section) = open.take() {
             section.range.end = at;
             section.text.end = at;
             sections.push(section);
         }
-        if let Some(written_at) = markdown::heading(line).and_then(|(_, text)| handoff(text)) {
+        if level == 2
+            && let Some(written_at) = handoff(text)
+        {
             let text_start = at + line.len();
             open = Some(Section {
                 range: at..body.len(),
@@ -138,9 +142,9 @@ fn sections(body: &str) -> Vec<Section> {
     sections
 }
 
-/// Whether `line` is a level 1 or 2 heading, which ends a section.
-fn ends(line: &str) -> bool {
-    markdown::heading(line).is_some_and(|(level, _)| level <= 2)
+/// A level 1 or 2 heading, which ends any open handoff section.
+fn section_heading(line: &str) -> Option<(usize, &str)> {
+    markdown::heading(line).filter(|&(level, _)| level <= 2)
 }
 
 /// The time of a heading text that names a handoff: `Some(None)` for
