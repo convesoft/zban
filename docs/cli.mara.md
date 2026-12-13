@@ -90,7 +90,7 @@ with `--json`. A completed `check` returns findings even when it exits 1.
 | `invalid_value`, `invalid_reference`, `cycle` | Invalid field, bad relation target, or cycle including a blocker on an ancestor |
 | `text_not_found`, `text_ambiguous`, `invalid_handoff` | No match, multiple matches, or an invalid note |
 | `unchecked_items`, `open_children`, `referenced` | Unfinished work on close or an incoming link on delete |
-| `conflict` | A file changed before the update wrote anything. Show the issue again before retrying. |
+| `conflict` | A file changed before the update wrote anything or before `check --fix` could move it. Show the issue again before retrying. |
 | `io` | File error. If zban reports [applied changes](issues.mara.md#simultaneous-changes), do not repeat the command. |
 
 After usage checks, `create` and `update` check field values and ID syntax

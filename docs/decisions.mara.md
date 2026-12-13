@@ -279,6 +279,8 @@ filter. An `in-progress` ancestor alone never blocks work.
 
 Share a directory lock across a read and take it exclusively for comparisons and
 replacements, moves, or deletions. Compare the entire batch before its first rename.
+Compare the source bytes under the same lock as the move. Another writer can
+reopen an issue between the replacement and the move.
 Comparing outside the lock loses concurrent writes. A lock file could survive a
 crash. This lock covers neither other checkouts nor editors, and it cannot roll back
 a partial batch. Reserve `conflict` for changes detected before the update
@@ -320,6 +322,7 @@ competing writer that ignores the lock.
 
 Only a debug build with `ZBAN_TEST_PAUSE` set may write a `paused` marker in the
 specified test directory. Pause after staging so tests can interrupt a real write.
+Pause before locking for a move so a second writer can change the source.
 Random timing makes those tests unreliable. Release binaries must contain no test
 hook.
 
