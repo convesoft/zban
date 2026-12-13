@@ -10,7 +10,7 @@ use crate::id::Prefix;
 pub const FORMAT_VERSION: i64 = 1;
 
 /// The parsed project configuration.
-// @mara implements DES-PROJECT-LAYOUT
+// @mara implements REQ-ONE-FILE
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Config {
     pub prefix: Prefix,

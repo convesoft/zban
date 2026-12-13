@@ -1,4 +1,4 @@
-//! `VER-LIFECYCLE`: closing, archiving and reopening through the core library.
+//! Closing, archiving and reopening through the core library.
 
 mod common;
 
@@ -66,7 +66,7 @@ fn snapshot(project: &Project) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn done_with_an_unchecked_task_item_fails_and_changes_nothing_unless_forced() {
     let body = "- [x] Read frontmatter\n- [ ] Preserve unknown keys\n";
@@ -88,7 +88,7 @@ fn done_with_an_unchecked_task_item_fails_and_changes_nothing_unless_forced() {
     assert!(!open_path(&project, "zb-aaaaaa").exists());
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn task_items_inside_fenced_code_blocks_do_not_count() {
     let body = "\
@@ -123,7 +123,7 @@ fn task_items_inside_fenced_code_blocks_do_not_count() {
     assert_eq!(closed.issue.unwrap().status, Status::Done);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn fences_open_blocks_only_where_markdown_opens_them() {
     let body = "\
@@ -160,7 +160,7 @@ Indented four columns outside a list item, a fence line opens no block:
     assert_eq!(snapshot(&project), before);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn every_task_item_form_counts() {
     for item in [
@@ -181,7 +181,7 @@ fn every_task_item_form_counts() {
     set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap();
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn closing_with_an_open_child_fails_names_it_and_changes_nothing() {
     let (_dir, project) = library_project(&[
@@ -221,7 +221,8 @@ fn closing_with_an_open_child_fails_names_it_and_changes_nothing() {
     set_status(&project, "zb-aaaaaa", Status::Done, false).unwrap();
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies ADR-NO-CASCADE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn forced_close_leaves_the_open_child_unchanged() {
     let child = file_text("in-progress", "parent: zb-aaaaaa\n", "- [ ] Child work\n");
@@ -247,7 +248,8 @@ fn forced_close_leaves_the_open_child_unchanged() {
     set_status(&project, "zb-aaaaaa", Status::Cancelled, false).unwrap();
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-AUTO-ARCHIVE
 #[test]
 fn closing_archives_and_reopening_moves_back() {
     let original = "---\ntitle: Issue\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\ncustom: kept\n---\n\n- [x] Done\n\nBody bytes   \r\nstay as they are";
@@ -286,7 +288,7 @@ fn closing_archives_and_reopening_moves_back() {
     );
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn one_update_can_check_the_last_item_append_a_summary_and_close() {
     let (_dir, project) = library_project(&[(
@@ -327,7 +329,7 @@ fn one_update_can_check_the_last_item_append_a_summary_and_close() {
     assert_eq!(error.code, ErrorCode::UncheckedItems);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn changes_among_closed_statuses_keep_closed_at_and_the_archive() {
     let (_dir, project) = library_project(&[(
@@ -354,7 +356,7 @@ fn changes_among_closed_statuses_keep_closed_at_and_the_archive() {
     assert_eq!(edited.issue.unwrap().closed_at, closed_at);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn archived_issues_stay_loaded_and_closed_children_do_not_block() {
     let (_dir, project) = library_project(&[
@@ -399,7 +401,7 @@ fn archived_issues_stay_loaded_and_closed_children_do_not_block() {
     assert_eq!(error.code, ErrorCode::OpenChildren);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn a_taken_target_name_fails_with_ambiguous_id_and_changes_nothing() {
     let (_dir, project) = library_project(&[
@@ -416,7 +418,7 @@ fn a_taken_target_name_fails_with_ambiguous_id_and_changes_nothing() {
     assert_eq!(snapshot(&project), before);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn a_misplaced_file_ends_where_its_new_status_belongs() {
     // A close whose move was interrupted leaves a done issue in `.zban/`.
@@ -438,7 +440,7 @@ fn a_misplaced_file_ends_where_its_new_status_belongs() {
     assert_eq!(load(&project).len(), 2);
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn an_unreadable_file_fails_with_unreadable() {
     let (_dir, project) = library_project(&[(

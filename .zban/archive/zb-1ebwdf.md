@@ -1,6 +1,6 @@
 ---
 title: Use the shared helpers of tests/common in the test files that still have their own
-status: todo
+status: cancelled
 type: task
 priority: deferred
 tags:
@@ -9,6 +9,7 @@ tags:
 blocked_by:
   - zb-qd0jhm
 created_at: 2026-12-01T12:03:37Z
+closed_at: 2026-12-13T17:00:49Z
 ---
 
 Found by the architecture audit after milestone zb-ybvth5, at 54b2b94. Test debt. Wave: behavior, after zb-qd0jhm.
@@ -23,3 +24,7 @@ After zb-apwgpv, some test files still define local wrappers that repeat `tests/
 
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, with the same test names as before
 - [ ] `zban check` reports no errors
+
+## Reasons for Cancelling
+
+Remove redundant wrappers when a test needs work. A separate sweep would touch unrelated tests without changing coverage.

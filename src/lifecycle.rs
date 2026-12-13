@@ -1,4 +1,4 @@
-//! Status changes, checklists and archiving (`DES-LIFECYCLE`).
+//! Status changes, checklists and archiving (`REQ-CLOSE-CHECKLIST`).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::id::Id;
@@ -11,7 +11,7 @@ use crate::timestamp::Timestamp;
 
 /// Checklist progress: the task items in a body and how many are checked.
 /// Items inside fenced code blocks do not count.
-// @mara implements DES-LIFECYCLE
+// @mara implements REQ-CLOSE-CHECKLIST
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Checklist {
     pub checked: usize,
@@ -43,7 +43,7 @@ impl Issue {
 
 impl Project {
     /// Writes `issue` as the new state of `file`, one of the loaded `files`,
-    /// following `DES-LIFECYCLE`. Nothing is written when the change is
+    /// following `REQ-CLOSE-CHECKLIST`. Nothing is written when the change is
     /// refused.
     ///
     /// - Changing the status to `done` fails with `unchecked_items` while
@@ -58,7 +58,7 @@ impl Project {
     ///   closed it is then renamed into the directory its status requires.
     ///
     /// Fails with `unreadable` when `file` holds no readable issue.
-    // @mara implements DES-LIFECYCLE
+    // @mara implements REQ-CLOSE-CHECKLIST
     pub fn save(
         &self,
         files: &[IssueFile],
@@ -73,10 +73,12 @@ impl Project {
     /// Writes each of `changes`, a file, its new issue and whether to force
     /// the closing rules, as [`Project::save`] writes one, and returns the
     /// written files in the same order. Every change is checked before
-    /// anything is written. Then every file is replaced in one step, all or
-    /// nothing ([`Project::replace_all`]), and only then is each file whose
-    /// issue moved between open and closed renamed into its directory.
-    // @mara implements DES-LIFECYCLE
+    /// anything is written. [`Project::replace_all`] compares every file
+    /// before the first rename. Moves between directories happen last.
+    // @mara implements REQ-AUTO-ARCHIVE
+    // @mara implements ADR-AUTO-ARCHIVE
+    // @mara implements REQ-CLOSE-CHECKLIST
+    // @mara implements ADR-NO-CASCADE
     pub fn save_all(
         &self,
         files: &[IssueFile],
@@ -127,7 +129,7 @@ impl Project {
 
 /// The error of a move that failed after the files at `written`, more than
 /// one, were replaced: it names the written files, drops any advice to retry
-/// and says how to repair a misplaced file (`DES-LIFECYCLE`). It keeps the
+/// and says how to repair a misplaced file (`REQ-AUTO-ARCHIVE`). It keeps the
 /// code of `error`, except that `conflict`, which tells agents to show the
 /// issue again and retry, becomes `io`.
 fn moved_after_batch(error: Error, written: &[PathBuf]) -> Error {
@@ -152,8 +154,8 @@ fn moved_after_batch(error: Error, written: &[PathBuf]) -> Error {
 }
 
 /// Refuses creating `issue` as `done` with unchecked task items, which
-/// cannot be forced (`DES-LIFECYCLE`). A new issue has no children.
-// @mara implements DES-LIFECYCLE
+/// cannot be forced (`REQ-CLOSE-CHECKLIST`). A new issue has no children.
+// @mara implements REQ-CLOSE-CHECKLIST
 pub(crate) fn refuse_unfinished_creation(issue: &Issue) -> Result<()> {
     refuse_unchecked(
         issue,

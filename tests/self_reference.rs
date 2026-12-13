@@ -1,5 +1,5 @@
-//! `VER-CLI`: an issue whose hand-written file names itself as parent is not
-//! its own child in `child_counts` (`DES-CLI`), and the result of a `create`
+//! An issue whose hand-written file names itself as parent is not
+//! its own child in `child_counts` (`REQ-JSON-OUTPUT`), and the result of a `create`
 //! or `update` describes the project as written: it matches the fields it
 //! shares with the issue in a `show` that follows, for ordinary issues and
 //! for self-references alike. Every request goes through the real binary and
@@ -168,7 +168,7 @@ fn surfaces() -> [Surface; 2] {
 }
 
 /// `list` and `show` count the closed child but not the issue itself.
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn a_self_parented_issue_is_not_its_own_child() {
     let counts = json!({"closed": 1, "total": 1});
@@ -184,7 +184,7 @@ fn a_self_parented_issue_is_not_its_own_child() {
 
 /// Closing, reopening and detaching a self-parented issue, and creating a
 /// child under it, each return the written state.
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn mutations_of_a_self_parented_issue_return_the_written_state() {
     for mut surface in surfaces() {
@@ -218,7 +218,7 @@ fn mutations_of_a_self_parented_issue_return_the_written_state() {
 
 /// Reopening an issue that names itself as blocker makes it blocked by
 /// itself, and closing it again lifts that, in the result as in `show`.
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn mutations_of_a_self_blocked_issue_return_the_written_state() {
     for mut surface in surfaces() {
@@ -242,7 +242,7 @@ fn mutations_of_a_self_blocked_issue_return_the_written_state() {
 
 /// Each ordinary update, run in turn on both surfaces, returns the written
 /// state: the result's fields equal those of a following `show`.
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn ordinary_updates_return_the_written_state() {
     let cases: Vec<(&[&str], Value)> = vec![

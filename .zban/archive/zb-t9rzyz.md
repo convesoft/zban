@@ -1,12 +1,13 @@
 ---
 title: Remove repeated work from update, guide and the encoding of a written issue
-status: todo
+status: cancelled
 type: task
 priority: deferred
 tags:
   - deferred
   - backlog
 created_at: 2026-12-01T12:03:37Z
+closed_at: 2026-12-13T17:00:49Z
 ---
 
 Found by the architecture audit after milestone zb-ybvth5, at 54b2b94. Structural debt: nothing is wrong, the work is repeated. Wave: behavior.
@@ -28,3 +29,7 @@ Relevant items: `DES-SHARED-CORE`, `GOAL-SMALL-TOOL`.
 - [ ] Output is unchanged (the existing tests pass without edits to their expectations)
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
 - [ ] `zban check` reports no errors
+
+## Reasons for Cancelling
+
+These unrelated optimizations have no measured impact. Revisit the affected operation if repeated work becomes a problem.

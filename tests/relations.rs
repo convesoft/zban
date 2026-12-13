@@ -1,4 +1,4 @@
-//! `VER-RELATIONS-READY`: relations and readiness through the core library.
+//! Relations and readiness through the core library.
 
 mod common;
 
@@ -184,7 +184,7 @@ fn reasons(project: &Project) -> BTreeMap<String, Vec<String>> {
 }
 
 /// Saves issue `value` changed by `change` as an update does, following
-/// `DES-LIFECYCLE`: a closed issue moves to `.zban/archive/`.
+/// A closed issue moves to `.zban/archive/`.
 fn save(project: &Project, value: &str, force: bool, change: impl FnOnce(&mut Issue)) -> IssueFile {
     let files = project.load().unwrap();
     let file = files
@@ -240,7 +240,7 @@ fn snapshot(project: &Project) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-READY
 #[test]
 fn ready_list_is_ordered_by_priority_age_and_id() {
     let (_dir, project) = fixture();
@@ -251,7 +251,7 @@ fn ready_list_is_ordered_by_priority_age_and_id() {
     assert_eq!(ready(&project), [R, C, A, E1, S, X, M, N]);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-READY
 #[test]
 fn each_issue_that_is_not_ready_reports_every_reason() {
     let (_dir, project) = fixture();
@@ -290,7 +290,7 @@ fn each_issue_that_is_not_ready_reports_every_reason() {
     );
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-READY
 #[test]
 fn closing_blockers_makes_dependents_ready() {
     let (_dir, project) = fixture();
@@ -307,7 +307,8 @@ fn closing_blockers_makes_dependents_ready() {
     assert_eq!(reasons(&project)[K], ["epic"]);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-READY
+// @mara verifies ADR-DRAFT-HOLDS-DESCENDANTS
 #[test]
 fn a_draft_ancestor_holds_back_every_descendant() {
     let (_dir, project) = fixture();
@@ -343,7 +344,7 @@ fn a_draft_ancestor_holds_back_every_descendant() {
     assert_eq!(ready(&project), [R, C, B, D, E1, F, T, S, T1, X, M, N]);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
 #[test]
 fn show_lists_reverse_relations() {
     let (_dir, project) = fixture();
@@ -367,7 +368,8 @@ fn show_lists_reverse_relations() {
     assert_eq!(ids(&Graph::new(&files).reverse(&id(F)).children), [T, M]);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
+// @mara verifies ADR-MERGE-FRIENDLY-FORMAT
 #[test]
 fn related_links_are_stored_once() {
     let (_dir, project) = fixture();
@@ -427,7 +429,7 @@ fn related_links_are_stored_once() {
     assert!(other_issue.related.is_empty());
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
 #[test]
 fn unknown_and_self_references_fail_with_invalid_reference() {
     let (_dir, project) = fixture();
@@ -477,7 +479,7 @@ fn unknown_and_self_references_fail_with_invalid_reference() {
     assert_eq!(created.issue, Some(new));
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
 #[test]
 fn cycles_and_blockers_on_ancestors_fail_with_cycle() {
     let (_dir, project) = fixture();
@@ -535,7 +537,7 @@ fn cycles_and_blockers_on_ancestors_fail_with_cycle() {
     check_update(&project, M, |issue| issue.parent = Some(id(G))).unwrap();
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
 #[test]
 fn existing_cycles_do_not_block_unrelated_changes() {
     // A cycle that arrived with a merge, which only `zban check` reports.
@@ -569,7 +571,7 @@ fn existing_cycles_do_not_block_unrelated_changes() {
     assert_eq!(error.code, ErrorCode::Cycle);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-RELATIONS
 #[test]
 fn deleting_a_referenced_issue_is_refused() {
     let (_dir, project) = fixture();
@@ -596,7 +598,7 @@ fn deleting_a_referenced_issue_is_refused() {
     assert_eq!(delete(Y).unwrap_err().code, ErrorCode::Unreadable);
 }
 
-// @mara implements VER-RELATIONS-READY
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn an_id_with_two_files_is_ambiguous() {
     let (_dir, project) = fixture();

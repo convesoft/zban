@@ -1,4 +1,4 @@
-//! `VER-CHECK`: what `zban check --fix` leaves of a finding on a file that it
+//! What `zban check --fix` leaves of a finding on a file that it
 //! moves, and what `zban check` and the `check_issues` tool make of the
 //! temporary files that real interrupted writes leave behind, through the
 //! real binary.
@@ -27,7 +27,7 @@ fn summary(document: &Value) -> Vec<(String, String, String)> {
         .collect()
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn a_finding_on_a_file_that_fix_moves_is_reported_at_its_new_path() {
     let dir = temp_dir();
@@ -249,7 +249,7 @@ mod interrupted {
             .collect()
     }
 
-    // @mara implements VER-CHECK
+    // @mara verifies REQ-CHECK
     #[test]
     fn check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave() {
         let dir = temp_dir();
@@ -272,8 +272,8 @@ mod interrupted {
         assert_eq!(stdout(&output), "No problems found.\n");
     }
 
-    // @mara implements VER-CHECK
-    // @mara implements VER-SURFACE-PARITY
+    // @mara verifies REQ-CHECK
+    // @mara verifies REQ-SURFACE-PARITY
     #[test]
     fn check_issues_reports_and_fixes_what_interrupted_writes_leave_like_the_cli() {
         let dir = temp_dir();

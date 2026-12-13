@@ -1,4 +1,4 @@
-//! The command line adapter (`DES-CLI`): it turns arguments into operation
+//! The command line adapter (`REQ-JSON-OUTPUT`): it turns arguments into operation
 //! requests and operation results into output. What gets printed, and with
 //! which exit status, is decided in [`output`].
 
@@ -16,7 +16,7 @@ use zban::{Error, ErrorCode, Project, Result, Surface};
 use output::Reply;
 
 /// A file-based issue tracker for you and your coding agents.
-// @mara implements DES-CLI
+// @mara implements REQ-SURFACE-PARITY
 #[derive(Parser)]
 #[command(version, arg_required_else_help = true)]
 struct Cli {
@@ -111,7 +111,7 @@ struct ListArgs {
     #[arg(long = "tag", value_name = "T")]
     tags: Vec<String>,
     /// Leave out issues carrying this tag, even when they match `--tag`.
-    // @mara implements DES-CLI
+    // @mara implements REQ-LIST-FILTERS
     #[arg(long = "not-tag", value_name = "T")]
     not_tags: Vec<String>,
     /// Direct children of this issue.
@@ -203,6 +203,7 @@ struct UpdateArgs {
 }
 
 /// Runs the command line and returns the exit status.
+// @mara implements REQ-JSON-OUTPUT
 pub fn run() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -215,6 +216,7 @@ pub fn run() -> ExitCode {
     output::finish(cli.json, execute(cli.command, directory))
 }
 
+// @mara implements ADR-CLI-AND-MCP
 fn execute(command: Command, directory: &Path) -> Result<Reply> {
     let project = || Project::discover(directory);
     match command {

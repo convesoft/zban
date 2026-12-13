@@ -1,6 +1,6 @@
 ---
 title: Write the npm publish-or-verify step and the platform package list once in the Release workflow
-status: todo
+status: draft
 type: task
 priority: deferred
 tags:

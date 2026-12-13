@@ -1,6 +1,6 @@
-//! The MCP adapter (`DES-MCP-TOOLS`): `zban mcp` serves the operations as
+//! The MCP adapter (`REQ-MCP-STDIO`): `zban mcp` serves the operations as
 //! tools over stdio. Like the command line, it only turns tool arguments
-//! into operation requests and results into the JSON documents of `DES-CLI`.
+//! into operation requests and results into the JSON documents of `REQ-JSON-OUTPUT`.
 //! It is the only part of zban that starts the `tokio` runtime.
 
 use std::path::{Path, PathBuf};
@@ -49,11 +49,11 @@ pub fn serve(start: &Path) -> Result<()> {
     })
 }
 
-// @mara implements DES-MCP-TOOLS
+// @mara implements REQ-SURFACE-PARITY
 struct Server {
     start: PathBuf,
     /// The agent guide, or the short note when no project was found at
-    /// startup (`DES-AGENT-GUIDE`).
+    /// startup (`REQ-AGENT-GUIDE`).
     instructions: String,
 }
 
@@ -96,9 +96,10 @@ impl ServerHandler for Server {
     }
 }
 
-/// The tools of `DES-MCP-TOOLS`. Their input schemas come from the argument
+/// The tools of `REQ-MCP-STDIO`. Their input schemas come from the argument
 /// types below, which also parse the arguments.
-// @mara implements DES-MCP-TOOLS
+// @mara implements REQ-MCP-STDIO
+// @mara implements ADR-CLI-AND-MCP
 fn tools() -> Vec<Tool> {
     let read_only = || ToolAnnotations::new().read_only(true);
     vec![
@@ -299,8 +300,7 @@ impl Server {
 // The argument types. Each mirrors the options of its command, with list
 // values for repeatable options and `true` for flags (`REQ-MCP-STDIO`), except
 // that `--tag` is `tags`, like the issue field, and `--not-tag` is `not_tags`
-// to match (`DES-MCP-TOOLS`). Every tool
-// also takes `directory`.
+// to match. Every tool also takes `directory`.
 
 /// Repeated values of one filter match any of them; different filters must
 /// all match.
@@ -325,7 +325,7 @@ struct ListArgs {
     tags: Vec<String>,
     /// Leaves out issues carrying any of these tags, even when they match
     /// `tags`.
-    // @mara implements DES-MCP-TOOLS
+    // @mara implements REQ-LIST-FILTERS
     #[serde(default)]
     not_tags: Vec<String>,
     /// Direct children of this issue.

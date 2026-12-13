@@ -1,10 +1,6 @@
-//! The operations that the command line and the MCP server adapt
-//! (`DES-SHARED-CORE`), and the documents they return, whose JSON form is
-//! specified in `DES-CLI`.
-//!
-//! Requests carry values as given, such as status words and IDs in any case,
-//! so that both surfaces share one validation and one set of error codes
-//! (`REQ-SURFACE-PARITY`).
+//! Shared issue operations and result types (`ADR-CLI-AND-MCP`).
+//! Both adapters pass raw values to the core for consistent validation
+//! and error codes (`REQ-SURFACE-PARITY`).
 
 use std::fmt;
 use std::path::Path;
@@ -27,19 +23,19 @@ use crate::store::{IssueFile, Project};
 use crate::timestamp::Timestamp;
 
 /// The result of `init`.
-// @mara implements DES-CLI
+// @mara implements REQ-JSON-OUTPUT
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     /// The absolute path of the created `.zban/` directory.
     pub path: String,
     pub prefix: String,
     /// The absolute path of the `.zban/` directory of the project that
-    /// encloses the new one, if any (`DES-PROJECT-LAYOUT`).
+    /// encloses the new one, if any (`REQ-ONE-FILE`).
     pub enclosing: Option<String>,
 }
 
 /// An issue as `list` returns it and as mutations return it.
-// @mara implements DES-CLI
+// @mara implements REQ-JSON-OUTPUT
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IssueView {
     pub id: Id,
@@ -59,15 +55,15 @@ pub struct IssueView {
     pub path: String,
     pub checklist: Checklist,
     /// Direct children only, as `list --all --parent` selects them, apart
-    /// from the issue itself (`DES-CLI`).
+    /// from the issue itself (`REQ-JSON-OUTPUT`).
     pub child_counts: ChildCounts,
     pub ready: bool,
-    /// Every reason from `DES-READINESS`; empty exactly when `ready`.
+    /// Every reason from `REQ-READY`; empty exactly when `ready`.
     pub not_ready: Vec<NotReady>,
 }
 
 /// An issue as `list` returns it: an [`IssueView`] with the time of its
-/// handoff note (`DES-HANDOFF`).
+/// handoff note (`REQ-HANDOFF`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedIssue {
     #[serde(flatten)]
@@ -97,7 +93,7 @@ pub struct Issues<T> {
     pub warnings: Vec<Warning>,
 }
 
-/// A file that `list` or `show` skipped, with a code from `DES-CHECK`.
+/// A file that `list` or `show` skipped, with a code from `REQ-CHECK`.
 // @mara implements REQ-DAMAGED-DATA
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
@@ -191,10 +187,10 @@ pub struct UpdateRequest {
     pub replace_old: Vec<String>,
     pub replace_new: Vec<String>,
     pub append: Option<String>,
-    /// Writes the handoff note (`DES-HANDOFF`). Applied after `append`.
+    /// Writes the handoff note (`REQ-HANDOFF`). Applied after `append`.
     pub handoff: Option<String>,
     pub no_handoff: bool,
-    /// Skips the closing rules of `DES-LIFECYCLE`.
+    /// Skips the closing rules of `REQ-CLOSE-CHECKLIST`.
     pub force: bool,
 }
 
@@ -208,11 +204,9 @@ pub fn init(directory: &Path, prefix: Option<&str>) -> Result<Initialized> {
     })
 }
 
-/// Creates an issue with the defaults and the closing rules of
-/// `DES-LIFECYCLE`, which a creation cannot force. Faults are reported in
-/// the order of `DES-CLI`: every value before the project is loaded, then
-/// the relations, then the closing rules.
-// @mara implements DES-CLI
+/// Checks values before loading issues, then relations, then closing rules.
+/// Creation cannot force a close.
+// @mara implements REQ-SURFACE-PARITY
 pub fn create(project: &Project, request: &CreateRequest) -> Result<IssueView> {
     let prefix = project.prefix();
     let now = Timestamp::now();
@@ -243,15 +237,14 @@ pub fn create(project: &Project, request: &CreateRequest) -> Result<IssueView> {
     view_of(&graph, &file)
 }
 
-/// Lists issues in the order of `DES-READINESS`, with a warning for each
+/// Lists issues in the order of `REQ-READY`, with a warning for each
 /// skipped file.
 // @mara implements REQ-LIST-FILTERS
 pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIssue>> {
     let statuses: Vec<Status> = parse_all(&request.statuses)?;
     let types: Vec<IssueType> = parse_all(&request.types)?;
     let priorities: Vec<Priority> = parse_all(&request.priorities)?;
-    // A tag that no issue could carry is refused, like an unknown status
-    // (`DES-CLI`).
+    // Reject invalid tags even when the project has no issues.
     request
         .tags
         .iter()
@@ -265,7 +258,7 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
     let search = request.search.as_deref().map(str::to_lowercase);
     let files = project.load()?;
     let graph = Graph::new(&files);
-    // The parent is resolved as `show` resolves it (`DES-CLI`).
+    // Resolve the parent as `show` does (`REQ-LIST-FILTERS`).
     if let Some(parent) = &parent {
         graph.resolve(parent)?;
     }
@@ -308,6 +301,7 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
 }
 
 /// Shows the named issues in the order requested.
+// @mara implements REQ-JSON-OUTPUT
 pub fn show(project: &Project, ids: &[String]) -> Result<Issues<IssueDetail>> {
     if ids.is_empty() {
         return Err(Error::usage("name at least one issue to show"));
@@ -334,12 +328,12 @@ pub fn show(project: &Project, ids: &[String]) -> Result<Issues<IssueDetail>> {
 
 /// Updates one issue. The whole request is validated before anything is
 /// written, and an issue the request leaves unchanged is not rewritten.
-/// Faults are reported in the order of `DES-CLI`: every value before the
+/// Report faults in order. Check every value before the
 /// project is loaded, then the named issue, the body edits, the relations
 /// and the closing rules. Usage errors name the parameters the way
 /// `surface` does.
 // @mara implements REQ-BODY-EDITS
-// @mara implements DES-CLI
+// @mara implements REQ-SURFACE-PARITY
 pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> Result<IssueView> {
     let replacements = replacements(request, surface)?;
     let parent = removable("parent", request.parent.as_deref(), request.no_parent)?;
@@ -374,7 +368,7 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         .map(|value| optional_reference(prefix, "discovered_from", value))
         .transpose()?;
     // The issue is looked up only once every value is known to be valid, as
-    // `list` resolves its parent (`DES-CLI`).
+    // `list` resolves its parent.
     let id = named(prefix, &request.id)?;
     both("tag", &request.add_tags, &request.remove_tags)?;
     both("blocker", &add_blocked_by, &remove_blocked_by)?;
@@ -408,7 +402,7 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         }
     }
     // A removal that fails on a damaged issue is reported with the other
-    // relations, after the body edits (`DES-CLI`).
+    // relations, after the body edits.
     let removed: Vec<_> = remove_related
         .iter()
         .map(|other| graph.remove_related(&id, &mut issue, other))
@@ -426,8 +420,8 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
         others.extend(removed?);
     }
 
-    // The issue first: `save_all` checks every change before it writes,
-    // then replaces every file all or nothing (`DES-SHARED-CORE`).
+    // Check the named issue first. All comparisons precede the first rename
+    // (`ADR-WRITE-LOCK`).
     let mut changes = Vec::new();
     if issue != *found.issue {
         changes.push((found.file, issue, request.force));
@@ -442,7 +436,7 @@ pub fn update(project: &Project, request: &UpdateRequest, surface: Surface) -> R
     let written = paths.into_iter().zip(project.save_all(&files, changes)?);
     // The result describes the project as written, without loading it again:
     // a hand-edited issue can name itself as blocker, and its readiness then
-    // depends on its own new status (`DES-CLI`).
+    // depends on its own new status (`REQ-JSON-OUTPUT`).
     let mut files = files;
     for (path, file) in written {
         if let Some(slot) = files.iter_mut().find(|slot| slot.path == path) {
@@ -464,8 +458,9 @@ pub fn delete(project: &Project, id: &str) -> Result<IssueView> {
 }
 
 /// Checks the project that `directory` is in and, with `fix`, first moves
-/// misplaced files and deletes leftover temporary files (`DES-CHECK`). Like `init`, it takes a directory, because
-/// an invalid configuration is a finding rather than a failure.
+/// misplaced files and deletes leftover temporary files. Taking a directory
+/// lets the check report invalid configuration as a finding.
+// @mara implements REQ-CHECK
 pub fn check(directory: &Path, fix: bool) -> Result<Checked> {
     Ok(Checked {
         findings: Project::check(directory, fix)?,
@@ -475,7 +470,7 @@ pub fn check(directory: &Path, fix: bool) -> Result<Checked> {
 /// The agent guide for `surface` when a project is found from `directory`,
 /// and `None` otherwise. A project whose configuration is invalid still
 /// counts as found, because the guide does not depend on it.
-// @mara implements DES-AGENT-GUIDE
+// @mara implements REQ-AGENT-GUIDE
 pub fn guide(directory: &Path, surface: Surface) -> Result<Guide> {
     let found = match Project::discover(directory) {
         Ok(_) => true,
@@ -618,8 +613,8 @@ fn removable<'a>(
 }
 
 /// Applies the body edits in order: the new body of `request`, the
-/// `replacements`, the text `request` appends, then the `handoff` change
-/// (`DES-CLI`).
+/// `replacements`, the text `request` appends, then the `handoff` change.
+// @mara implements REQ-BODY-EDITS
 fn edit_body(
     body: &mut String,
     request: &UpdateRequest,

@@ -1,5 +1,4 @@
-//! `DES-PROJECT-LAYOUT`: creating and finding a project, and which files in it
-//! are issues.
+//! Project discovery, initialization, and issue file selection.
 
 mod common;
 
@@ -11,6 +10,7 @@ use zban::{ErrorCode, ProblemCode, Project};
 const VALID: &str =
     "---\ntitle: T\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n";
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn init_creates_the_project_once() {
     let dir = temp_dir();
@@ -31,6 +31,7 @@ fn init_creates_the_project_once() {
     );
 }
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn init_uses_the_directory_option() {
     let dir = temp_dir();
@@ -53,6 +54,7 @@ fn init_uses_the_directory_option() {
     assert!(stderr(&output).contains("[io]"));
 }
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn discovery_walks_up_to_the_nearest_project() {
     let dir = temp_dir();
@@ -72,6 +74,7 @@ fn discovery_walks_up_to_the_nearest_project() {
     assert_eq!(found.root(), fs::canonicalize(root).unwrap());
 }
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn discovery_outside_a_project_fails() {
     let dir = temp_dir();
@@ -79,6 +82,7 @@ fn discovery_outside_a_project_fails() {
     assert_eq!(error.code, ErrorCode::ProjectNotFound);
 }
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn invalid_configuration_is_reported() {
     for config in [
@@ -96,6 +100,7 @@ fn invalid_configuration_is_reported() {
     }
 }
 
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn only_markdown_files_in_the_two_directories_are_issues() {
     let dir = temp_dir();

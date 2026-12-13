@@ -1,8 +1,7 @@
 //! The little Markdown that zban reads and writes in issue bodies, which are
-//! otherwise opaque text (`DES-ISSUE-FILE`).
+//! otherwise opaque text (`REQ-ONE-FILE`).
 
-/// Text as stored in a body: ending with exactly one LF, or empty
-/// (`DES-ISSUE-FILE`).
+/// Stored text is empty or ends with exactly one LF.
 pub(crate) fn stored(text: &str) -> String {
     let text = text.trim_end_matches(['\n', '\r']);
     if text.is_empty() {
@@ -12,8 +11,7 @@ pub(crate) fn stored(text: &str) -> String {
     }
 }
 
-/// `text`, in stored form, appended to `body` after exactly one blank line
-/// (`DES-ISSUE-FILE`).
+/// Append stored text after exactly one blank line (`REQ-BODY-EDITS`).
 pub(crate) fn joined(body: &str, text: &str) -> String {
     let text = stored(text);
     let kept = body.trim_end();
@@ -53,7 +51,7 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-/// Fenced code blocks, followed line by line (`DES-LIFECYCLE`).
+/// Fenced code blocks, followed line by line (`REQ-CLOSE-CHECKLIST`).
 ///
 /// A fence line is indented by at most three columns more than its margin:
 /// the content column of the innermost list item holding it, or column 0.
@@ -61,8 +59,8 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// line or at the end of the text. Lines inside a block neither start nor
 /// end list items, and list items end at the first line that is neither
 /// blank nor indented to their content, lazy continuation lines included.
-// @mara implements DES-LIFECYCLE
-// @mara implements DES-HANDOFF
+// @mara implements REQ-CLOSE-CHECKLIST
+// @mara implements REQ-HANDOFF
 #[derive(Default)]
 struct Fences {
     /// The content columns of the list items holding the current line,
@@ -175,7 +173,7 @@ fn fence(text: &str) -> Option<(u8, usize, &str)> {
 
 /// Whether `line` is a task item and, if so, whether it is checked: a list
 /// line starting with `- [ ]`, `* [ ]` or `+ [ ]`, or the same with `[x]` or
-/// `[X]`, at any indentation (`DES-LIFECYCLE`).
+/// `[X]`, at any indentation (`REQ-CLOSE-CHECKLIST`).
 pub(crate) fn task_item(line: &str) -> Option<bool> {
     let text = line.trim_start_matches([' ', '\t']);
     let rest = text.strip_prefix(['-', '*', '+'])?.strip_prefix(' ')?;

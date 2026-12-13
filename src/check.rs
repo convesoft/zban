@@ -1,4 +1,4 @@
-//! The integrity check and its repair (`REQ-CHECK`, `DES-CHECK`).
+//! The integrity check and its repair (`REQ-CHECK`).
 
 use std::fs;
 use std::io;
@@ -12,7 +12,7 @@ use crate::relations::{Entry, Graph};
 use crate::store::{self, ARCHIVE, DIR, IssueFile, Project};
 
 /// One problem that `zban check` reports. In JSON it is
-/// `{severity, code, path, message}` (`DES-CHECK`).
+/// `{severity, code, path, message}` (`REQ-CHECK`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub severity: Severity,
@@ -47,7 +47,7 @@ impl Project {
     /// Fails with `project_not_found` outside a project, and with `io` or
     /// `conflict` when a directory cannot be read or a move or deletion
     /// fails.
-    // @mara implements DES-CHECK
+    // @mara implements REQ-CHECK
     pub fn check(directory: &Path, fix: bool) -> Result<Vec<Finding>> {
         let root = Self::find_root(directory)?;
         let project = match Self::try_open(&root)? {
@@ -121,7 +121,7 @@ impl Project {
     }
 
     /// The `misplaced` finding for a readable issue outside the directory its
-    /// status requires (`DES-PROJECT-LAYOUT`).
+    /// status requires (`REQ-ONE-FILE`).
     fn misplaced(&self, file: &IssueFile) -> Option<Problem> {
         let issue = file.issue.as_ref().filter(|_| is_misplaced(file))?;
         let closed = issue.status.is_closed();

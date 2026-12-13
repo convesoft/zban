@@ -1,5 +1,5 @@
 //! Relations between issues (`REQ-RELATIONS`) and readiness
-//! (`DES-READINESS`), computed over one load of the project.
+//! (`REQ-READY`), computed over one load of the project.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -44,10 +44,10 @@ impl<'a> Entry<'a> {
 /// Declares [`NotReady`] with the word of each reason, its `Display`, and
 /// [`NotReady::FORMS`], which therefore cannot miss a reason. A reason about
 /// another issue is written `word:<id>`, its field's name as the placeholder.
-// @mara implements DES-READINESS
+// @mara implements REQ-READY
 macro_rules! not_ready {
     ($($(#[$doc:meta])* $reason:ident $(($field:ident: $type:ty))? => $word:literal,)*) => {
-        /// Why an issue is not ready (`DES-READINESS`).
+        /// Why an issue is not ready (`REQ-READY`).
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum NotReady {
             $($(#[$doc])* $reason $(($type))?,)*
@@ -112,7 +112,7 @@ pub struct Reverse<'a> {
 /// Progress of an issue's direct children: the same issues as the
 /// `children` that `show` lists, apart from the issue itself when it names
 /// itself as parent, and how many of them are closed.
-// @mara implements DES-CLI
+// @mara implements REQ-JSON-OUTPUT
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ChildCounts {
     pub closed: usize,
@@ -145,7 +145,7 @@ impl<'a> Graph<'a> {
         let mut child_counts = HashMap::new();
         for found in entries.values().filter_map(Entry::readable) {
             // An issue that names itself as parent is not its own child, as
-            // the close guard of `DES-LIFECYCLE` has it; `check` reports it.
+            // the close guard of `REQ-CLOSE-CHECKLIST` has it; `check` reports it.
             if let Some(parent) = found.issue.parent.as_ref().filter(|&p| p != found.id) {
                 let counts: &mut ChildCounts = child_counts.entry(parent).or_default();
                 counts.total += 1;
@@ -160,7 +160,7 @@ impl<'a> Graph<'a> {
     }
 
     /// The progress of the direct children of issue `id`.
-    // @mara implements DES-CLI
+    // @mara implements REQ-JSON-OUTPUT
     pub fn child_counts(&self, id: &Id) -> ChildCounts {
         self.child_counts.get(id).copied().unwrap_or_default()
     }
@@ -173,7 +173,7 @@ impl<'a> Graph<'a> {
     /// The readable issue `id`. Fails with `not_found`, `ambiguous_id` or
     /// `unreadable` otherwise. The `not_found` message hints that the issue
     /// may exist on another branch or worktree, without looking there.
-    // @mara implements DES-CLI
+    // @mara implements REQ-DAMAGED-DATA
     pub fn resolve(&self, id: &Id) -> Result<IssueRef<'a>> {
         match self.get(id) {
             Some(Entry::Readable(found)) => Ok(found),
@@ -209,7 +209,8 @@ impl<'a> Graph<'a> {
     /// issue is ready when there is none. Reasons come grouped by kind in the
     /// order of [`NotReady`]: blockers in `blocked_by` order, ancestors nearest
     /// first.
-    // @mara implements DES-READINESS
+    // @mara implements REQ-READY
+    // @mara implements ADR-DRAFT-HOLDS-DESCENDANTS
     pub fn not_ready(&self, id: &Id, issue: &Issue) -> Vec<NotReady> {
         let mut reasons = Vec::new();
         if issue.status != Status::Todo {
@@ -487,7 +488,7 @@ impl<'a> Graph<'a> {
     }
 
     /// Adds a `related` link from issue `id`, in the state `issue`, to
-    /// `other`, unless either issue already stores it (`DES-ISSUE-FILE`).
+    /// `other`, unless either issue already stores it (`REQ-RELATIONS`).
     /// [`Graph::check`] then validates the new reference.
     pub fn add_related(&self, id: &Id, issue: &mut Issue, other: &Id) {
         if !issue.related.contains(other) && !self.stores_related(other, id) {
@@ -496,7 +497,7 @@ impl<'a> Graph<'a> {
     }
 
     /// Removes the `related` link between issue `id`, in the state `issue`,
-    /// and `other` from whichever issue stores it (`DES-ISSUE-FILE`). When
+    /// and `other` from whichever issue stores it (`REQ-RELATIONS`). When
     /// `other` stores it, returns that issue and its state without the link,
     /// for the caller to write. An unknown `other` stores nothing.
     ///
@@ -507,7 +508,7 @@ impl<'a> Graph<'a> {
     /// can be cleaned up. A link from `id` to itself, which only a hand edit
     /// can write, is stored on `issue` alone: it is removed there, and no
     /// other issue is returned, so the caller writes the issue once.
-    // @mara implements DES-ISSUE-FILE
+    // @mara implements REQ-RELATIONS
     // @mara implements REQ-DAMAGED-DATA
     pub fn remove_related(
         &self,
@@ -539,13 +540,13 @@ impl<'a> Graph<'a> {
         matches!(self.get(id), Some(Entry::Readable(found)) if found.issue.related.contains(other))
     }
 
-    /// The relation findings of `DES-CHECK` across the whole project, each
+    /// The relation findings of `REQ-CHECK` across the whole project, each
     /// with the file it concerns: references to unknown issues or to the issue
     /// itself, blockers on an ancestor, cycles through `parent` and
     /// `blocked_by`, `related` links stored on both issues, and open issues
     /// under a closed parent. A reference to an unreadable or duplicated
     /// issue is not reported here, because that file has its own finding.
-    // @mara implements DES-CHECK
+    // @mara implements REQ-CHECK
     pub(crate) fn problems(&self) -> Vec<(&'a IssueFile, Problem)> {
         let mut problems = Vec::new();
         for file in self.files {

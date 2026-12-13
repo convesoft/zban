@@ -1,4 +1,4 @@
-//! `VER-CLI`: errors, exit statuses and damaged issue files, through the
+//! Errors, exit statuses and damaged issue files, through the
 //! real `zban` binary.
 
 mod common;
@@ -23,7 +23,7 @@ fn no_arguments_prints_help_as_invalid_usage() {
     assert!(stderr(&output).contains("Usage: zban"));
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn failures_print_an_error_object_and_exit_with_status_1() {
     let (_dir, root) = fixture();
@@ -60,7 +60,7 @@ fn failures_print_an_error_object_and_exit_with_status_1() {
     assert_eq!(snapshot(&root.join(".zban"), &[]), before);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn invalid_usage_exits_with_status_2() {
     let (_dir, root) = fixture();
@@ -109,7 +109,7 @@ fn invalid_usage_exits_with_status_2() {
 
 /// Every error code, taken from `ErrorCode::ALL`, so a new code fails this
 /// test until a case here produces it. `conflict` comes from racing updates.
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn each_error_code_is_produced() {
     let (_dir, root) = fixture();
@@ -238,7 +238,7 @@ fn each_error_code_is_produced() {
     }
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn commands_outside_a_project_fail_with_project_not_found() {
     let dir = temp_dir();
@@ -260,7 +260,7 @@ fn commands_outside_a_project_fail_with_project_not_found() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn broken_files_do_not_stop_work_on_other_issues() {
     let (_dir, root) = project(

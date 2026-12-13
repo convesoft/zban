@@ -1,8 +1,4 @@
-//! `VER-ISSUE-FILES`: the tag rule of `DES-ISSUE-FILE` holds at every place
-//! the real binary and the MCP server take a tag, including a tag to remove
-//! (`VER-CLI`, `VER-SURFACE-PARITY`). Each fixture holds tags the rule
-//! accepts beside tags it refuses, so the tests fail if the rule were
-//! ignored or applied too broadly.
+//! Exercise the tag syntax at every CLI and MCP input, including removals.
 
 mod common;
 
@@ -185,7 +181,7 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
             }
         }
     }
-    // Added tags are checked before removed tags (`DES-CLI`).
+    // Added tags are checked before removed tags.
     let refused = call(&request(
         &["update", &id, "--remove-tag", "café", "--add-tag", "wip-"],
         "update_issue",
@@ -233,8 +229,8 @@ fn exercise(dir: &Path, call: &mut dyn FnMut(&Request) -> Value) {
     }
 }
 
-// @mara implements VER-ISSUE-FILES
-// @mara implements VER-CLI
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn the_command_line_takes_exactly_the_tags_the_rule_accepts() {
     let dir = temp_dir();
@@ -242,8 +238,8 @@ fn the_command_line_takes_exactly_the_tags_the_rule_accepts() {
     exercise(dir.path(), &mut |request| cli(dir.path(), request));
 }
 
-// @mara implements VER-ISSUE-FILES
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn the_mcp_server_takes_exactly_the_tags_the_rule_accepts() {
     let dir = temp_dir();

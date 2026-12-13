@@ -1,4 +1,4 @@
-//! The fixture project that the command-line tests of `VER-CLI` share.
+//! Shared project fixture for CLI tests.
 
 use std::path::PathBuf;
 

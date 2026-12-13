@@ -18,8 +18,8 @@ that lives next to the code and is versioned with it:
   without zban.
 - **Branches and merges like code.** No server, no database. zban never runs Git,
   so issue changes travel with your commits.
-- **Built for agents.** JSON output for every command, the same operations as MCP
-  tools, a computed list of ready work, and a built-in agent guide (`zban prime`).
+- **Built for agents.** The CLI and MCP tools share JSON results for issue
+  operations. Use `zban list --ready` to find work and `zban prime` to load the guide.
 - **Small on purpose.** Fixed types, statuses and priorities, and a short command
   set. See what zban [deliberately does not do](docs/product.mara.md#what-zban-deliberately-does-not-do).
 
@@ -124,8 +124,8 @@ zban prime          # agent guide for CLI-only agents and hooks
 
 ## Documentation
 
-The [documentation](docs/index.mara.md) is both the user guide and the engineering
-specification:
+The [documentation](docs/index.mara.md) pairs the user guide with the product goals,
+requirements, decisions, and risks.
 
 - [What zban is](docs/product.mara.md)
 - [Issues](docs/issues.mara.md)
@@ -133,7 +133,6 @@ specification:
 - [MCP server](docs/mcp.mara.md)
 - [Using zban with agents](docs/agents.mara.md)
 - [Decisions and risks](docs/decisions.mara.md)
-- [Verification](docs/verification.mara.md)
 
 The `@convesoft/zban` npm package carries these pages for its own version, in
 `node_modules/@convesoft/zban/docs/`, so agents and developers can read them
@@ -157,7 +156,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo +1.89 test --locked   # the rust-version in Cargo.toml
-pnpm mara schema validate && pnpm mara project validate
+pnpm mara --no-daemon schema validate && pnpm mara --no-daemon project validate
 ```
 
 To cut a release, bump `Cargo.toml` and `Cargo.lock` with Nx release in a

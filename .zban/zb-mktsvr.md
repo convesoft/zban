@@ -1,6 +1,6 @@
 ---
-title: Check the relations of a new issue once
-status: todo
+title: Avoid redundant relation checks on create and update
+status: draft
 type: task
 priority: deferred
 tags:
@@ -10,14 +10,12 @@ discovered_from: zb-mpddza
 created_at: 2026-11-30T17:12:00Z
 ---
 
-Since zb-mpddza, `operations::create` checks the new issue's relations with `Graph::check` before the closing rule, so that `DES-CLI`'s order holds (relations before `unchecked_items`). `Project::create_among` in `src/store.rs` checks them again before writing. The second check finds nothing new and costs one walk of the new issue's relations. `src/store.rs` was off-limits during zb-mpddza.
+Keep validation order and error codes consistent across the CLI and MCP (`REQ-RELATIONS`, `REQ-SURFACE-PARITY`, `REQ-CLOSE-CHECKLIST`).
 
-- [ ] Check the relations once: either let `create_among` skip the check for callers that already ran it, or move the closing rule for a new issue into the store after its check, keeping `DES-CLI`'s order
-- [ ] Keep `tests/request_faults.rs` passing
-
-Relevant items: `DES-CLI`, `DES-SHARED-CORE`.
+- [ ] Check new relations once. Both `operations::create` and `Project::create_linking` call `Graph::check`. Preserve validation for other callers and report relation errors before `unchecked_items` (zb-mpddza).
+- [ ] Skip the cycle and ancestor walks when an update leaves the parent unchanged and adds no blocker (zb-4npxjd). Keep all other relation checks.
 
 ## Done when
 
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
-- [ ] `zban check` reports no errors
+- [ ] Existing tests, including `tests/request_faults.rs`, pass without changes to expected output.
+- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `zban check` pass.

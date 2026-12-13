@@ -1,12 +1,13 @@
 ---
 title: Accept or change the notices gap for standard-library crates in the release archives
-status: todo
+status: cancelled
 type: task
 tags:
   - maintainer
   - question
 discovered_from: zb-e7vs4j
 created_at: 2026-11-30T17:20:04Z
+closed_at: 2026-12-13T17:01:31Z
 ---
 
 A question for the maintainer, raised by the worker of zb-e7vs4j (pull request #69). It is recorded in `ADR-RUST-BINARY`. The orchestrator went ahead with its recommendation, provisionally.
@@ -26,3 +27,7 @@ A second point, decided by the orchestrator and listed in zb-w9383v: the HTML fi
 ## Tasks
 
 - [ ] The maintainer has chosen an option, and the answer is recorded here and, if it changes anything, in `ADR-RUST-BINARY`
+
+## Reasons for Cancelling
+
+The maintainer will review the notices options in zb-w9383v. The choice remains open.

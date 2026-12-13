@@ -81,7 +81,7 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies ADR-DEBUG-PAUSE-POINT
 #[test]
 fn a_write_stops_at_the_pause_point_until_paused_is_removed() {
     let dir = temp_dir();
@@ -136,7 +136,7 @@ fn a_write_stops_at_the_pause_point_until_paused_is_removed() {
     assert!(!root.join("paused").exists());
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies ADR-DEBUG-PAUSE-POINT
 #[test]
 fn a_marker_that_cannot_be_created_fails_the_write_and_leaves_no_file() {
     let dir = temp_dir();

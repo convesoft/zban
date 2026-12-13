@@ -1,4 +1,4 @@
-//! `VER-SURFACE-PARITY`: an MCP client talks to the real `zban mcp` over
+//! An MCP client talks to the real `zban mcp` over
 //! stdio, and its tool results equal the command line's JSON output.
 
 mod common;
@@ -11,7 +11,7 @@ use common::{ids, snapshot, temp_dir, write_files};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-/// The tools of `DES-MCP-TOOLS`.
+/// The tools of `REQ-MCP-STDIO`.
 const TOOLS: &[&str] = &[
     "list_issues",
     "show_issues",
@@ -21,7 +21,7 @@ const TOOLS: &[&str] = &[
     "check_issues",
 ];
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn the_tool_list_matches_the_design() {
     let dir = temp_dir();
@@ -61,7 +61,8 @@ fn the_tool_list_matches_the_design() {
     assert!(client.finish().success());
 }
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-SURFACE-PARITY
+// @mara verifies ADR-CLI-AND-MCP
 #[test]
 fn a_create_block_ready_update_close_check_flow_matches_the_cli() {
     let mut s = Surfaces::new();
@@ -228,8 +229,8 @@ fn a_create_block_ready_update_close_check_flow_matches_the_cli() {
     assert_eq!(files(&s.cli), files(&s.mcp));
 }
 
-// @mara implements VER-RELATIONS-READY
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-READY
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn a_draft_ancestor_holds_back_its_descendants_on_both_surfaces() {
     let mut s = Surfaces::new();
@@ -286,7 +287,8 @@ fn a_draft_ancestor_holds_back_its_descendants_on_both_surfaces() {
 /// repeated and combined with `tags`, `ready`, `parent`, `type`, `priority`
 /// and `all`, and refuses an invalid tag as the command line does, without
 /// writing. Every listing with `not_tags` keeps some issues and drops others.
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn not_tags_leaves_out_what_not_tag_leaves_out() {
     let mut s = Surfaces::new();
@@ -418,7 +420,7 @@ fn not_tags_leaves_out_what_not_tag_leaves_out() {
     }
 }
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-CHECK
 #[test]
 fn a_check_that_finds_errors_is_a_result() {
     let mut s = Surfaces::new();
@@ -435,7 +437,7 @@ fn a_check_that_finds_errors_is_a_result() {
     assert!(s.mcp.join(".zban/archive/zb-cccccc.md").is_file());
 }
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn outside_a_project_every_tool_needs_a_directory() {
     let outside = temp_dir();
@@ -473,7 +475,7 @@ fn outside_a_project_every_tool_needs_a_directory() {
     assert!(client.finish().success());
 }
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn directory_chooses_the_project_on_every_call() {
     // The server starts in `main`; `worktree` is a copy of it, as a Git

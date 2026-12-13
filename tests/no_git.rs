@@ -1,5 +1,4 @@
-//! `VER-NO-GIT`: zban works without version control and writes only inside
-//! `.zban/`.
+//! zban works without Git and confines writes to `.zban/`.
 
 mod common;
 
@@ -12,7 +11,7 @@ fn id(value: &serde_json::Value) -> String {
     value["id"].as_str().unwrap().to_owned()
 }
 
-// @mara implements VER-NO-GIT
+// @mara verifies REQ-NO-GIT
 #[test]
 fn every_command_works_outside_git_and_writes_only_inside_zban() {
     let dir = temp_dir();
@@ -96,8 +95,8 @@ fn every_command_works_outside_git_and_writes_only_inside_zban() {
     assert!(archived.is_file());
 }
 
-/// The inspection of `VER-NO-GIT`, automated: no source file starts a process.
-// @mara implements VER-NO-GIT
+/// Reject process-launch APIs in production source.
+// @mara enforces REQ-NO-GIT
 #[test]
 fn zban_starts_no_external_processes() {
     fn sources(dir: &Path, files: &mut Vec<std::path::PathBuf>) {

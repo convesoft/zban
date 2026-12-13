@@ -1,4 +1,4 @@
-//! The issue model and the issue file format (`DES-ISSUE-FILE`).
+//! The issue model and the issue file format (`REQ-ONE-FILE`).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -11,6 +11,8 @@ use crate::yaml::{self, Node};
 
 /// Defines one fixed vocabulary (`REQ-FIXED-VOCABULARY`): its words, their
 /// order and parsing that rejects every other value.
+// @mara enforces REQ-FIXED-VOCABULARY
+// @mara enforces ADR-FIXED-VOCABULARY
 macro_rules! vocabulary {
     ($(#[$meta:meta])* $name:ident, $what:literal, [$($variant:ident = $word:literal),+ $(,)?]) => {
         $(#[$meta])*
@@ -109,7 +111,7 @@ impl Status {
 
 /// An issue: its header fields and its body. The ID is not part of the
 /// issue, because it lives only in the filename.
-// @mara implements DES-ISSUE-FILE
+// @mara implements REQ-ONE-FILE
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub title: String,
@@ -130,7 +132,7 @@ pub struct Issue {
     pub body: String,
 }
 
-/// A problem found in one issue file, with a code from `DES-CHECK`.
+/// A problem found in one issue file, with a code from `REQ-CHECK`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub code: ProblemCode,
@@ -139,10 +141,10 @@ pub struct Problem {
 
 /// Declares [`ProblemCode`] with the JSON name of each code, and
 /// [`ProblemCode::ALL`], which therefore cannot miss a code.
-// @mara implements DES-CHECK
+// @mara implements REQ-CHECK
 macro_rules! problem_codes {
     ($($code:ident => $name:literal,)*) => {
-        /// A stable `DES-CHECK` code. Loading an issue file records the first
+        /// A stable `REQ-CHECK` code. Loading an issue file records the first
         /// five; `zban check` finds the others across the project.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum ProblemCode {
@@ -179,7 +181,7 @@ problem_codes! {
     TemporaryFile => "temporary_file",
 }
 
-/// How serious a `DES-CHECK` finding is. Only errors make the check fail.
+/// How serious a `REQ-CHECK` finding is. Only errors make the check fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Severity {
     Error,
@@ -264,7 +266,7 @@ const KNOWN_KEYS: [&str; 11] = [
 ];
 
 impl Issue {
-    /// A new issue with the defaults of `DES-LIFECYCLE`: `todo`, `task` and
+    /// A new issue with the defaults `todo`, `task` and
     /// `normal`.
     pub fn new(title: impl Into<String>, created_at: Timestamp) -> Self {
         Self {
@@ -286,6 +288,7 @@ impl Issue {
 
     /// Parses an issue file. The issue is `None` when any problem is an
     /// error; the problems list every finding either way.
+    // @mara implements REQ-ONE-FILE
     pub fn parse(prefix: &Prefix, text: &str) -> (Option<Self>, Vec<Problem>) {
         let Some((header, body)) = split(text) else {
             let problem = Problem::new(
@@ -371,7 +374,7 @@ impl Issue {
         (issue, problems)
     }
 
-    /// Checks the rules of `DES-ISSUE-FILE` that the types do not enforce.
+    /// Checks the rules of `REQ-ONE-FILE` that the types do not enforce.
     pub fn validate(&self) -> Result<()> {
         check_title(&self.title)?;
         self.tags.iter().try_for_each(|tag| check_tag(tag))?;
@@ -392,6 +395,8 @@ impl Issue {
     }
 
     /// Renders the issue file in canonical form.
+    // @mara implements REQ-PRESERVE-CONTENT
+    // @mara implements ADR-MERGE-FRIENDLY-FORMAT
     pub fn render(&self) -> String {
         let mut text = String::from("---\n");
         push_field(&mut text, "title", &self.title);
@@ -464,8 +469,8 @@ fn split(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Fails with `invalid_value` for a title that is empty or spans several
-/// lines (`DES-ISSUE-FILE`).
-// @mara implements DES-ISSUE-FILE
+/// lines (`REQ-ONE-FILE`).
+// @mara implements REQ-ONE-FILE
 pub fn check_title(title: &str) -> Result<()> {
     if !title.is_empty() && !title.contains(['\n', '\r']) {
         Ok(())
@@ -476,9 +481,8 @@ pub fn check_title(title: &str) -> Result<()> {
     }
 }
 
-/// Fails with `invalid_value` for a value that is not a tag
-/// (`DES-ISSUE-FILE`).
-// @mara implements DES-ISSUE-FILE
+/// Fails with `invalid_value` for a malformed tag.
+// @mara implements REQ-ONE-FILE
 pub fn check_tag(tag: &str) -> Result<()> {
     if valid_tag(tag) {
         Ok(())

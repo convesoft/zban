@@ -1,4 +1,4 @@
-//! The project directory and the issue files in it (`DES-PROJECT-LAYOUT`).
+//! The project directory and the issue files in it (`REQ-ONE-FILE`).
 //!
 //! Every write goes through a temporary file in the target directory that is
 //! renamed or linked into place, so an interrupted write never leaves a
@@ -34,7 +34,7 @@ pub const CONFIG: &str = "config.toml";
 const MAX_ID_ATTEMPTS: usize = 100;
 
 /// A zban project: the directory holding `.zban/` and its configuration.
-// @mara implements DES-PROJECT-LAYOUT
+// @mara implements REQ-ONE-FILE
 #[derive(Debug, Clone)]
 pub struct Project {
     root: PathBuf,
@@ -124,6 +124,7 @@ impl Project {
     }
 
     /// Finds the project whose `.zban/config.toml` is nearest above `start`.
+    // @mara implements REQ-NO-GIT
     pub fn discover(start: &Path) -> Result<Self> {
         Self::open(&Self::find_root(start)?)
     }
@@ -204,7 +205,7 @@ impl Project {
 
     /// Reads every issue file, as [`Project::load`] returns them, and lists
     /// the temporary files that interrupted writes left in `.zban/` or
-    /// `.zban/archive/` (`DES-CHECK`). Both lists are ordered by path.
+    /// `.zban/archive/` (`REQ-CHECK`). Both lists are ordered by path.
     ///
     /// One listing of the directories finds both, and it and the reading of
     /// the issue files happen under one shared lock on `.zban/`, so that no
@@ -213,7 +214,7 @@ impl Project {
     /// listing would be missed, and the temporary files would not belong to
     /// the same moment as the issue files. The files are parsed after the
     /// lock is released (`ADR-WRITE-LOCK`).
-    // @mara implements DES-SHARED-CORE
+    // @mara implements ADR-WRITE-LOCK
     pub(crate) fn load_all(&self) -> Result<(Vec<IssueFile>, Vec<PathBuf>)> {
         let (read, mut temporary) = self.shared(|| {
             let mut read = Vec::new();
@@ -322,7 +323,7 @@ impl Project {
     }
 
     /// Creates a new issue file, drawing IDs from `next_id` until one is
-    /// unused in both `.zban/` and `.zban/archive/` (`DES-ISSUE-ID`). The file
+    /// unused in both `.zban/` and `.zban/archive/` (`REQ-MERGE-SAFE-IDS`). The file
     /// is added as [`Project::add_file`] describes. Its relations are checked
     /// against the project first (`REQ-RELATIONS`).
     /// Kept for tests, which choose the IDs to draw.
@@ -346,6 +347,7 @@ impl Project {
     }
 
     /// [`Project::create_among`], giving the file its name with `link`.
+    // @mara implements REQ-MERGE-SAFE-IDS
     fn create_linking(
         &self,
         graph: &Graph,
@@ -388,7 +390,7 @@ impl Project {
     /// hard links, it instead checks both names and renames the file while
     /// holding the exclusive lock, so that no other zban process takes the
     /// name in between (`ADR-CREATE-WITHOUT-HARD-LINKS`).
-    // @mara implements DES-SHARED-CORE
+    // @mara implements ADR-CREATE-WITHOUT-HARD-LINKS
     fn add_file(
         &self,
         staged: &mut Staged,
@@ -419,7 +421,7 @@ impl Project {
     /// `conflict`, leaving the file alone, if it no longer holds the bytes
     /// that were read. The file stays in its directory even when the status
     /// now belongs in the other one; [`Project::place`] moves it, and
-    /// [`Project::save`] applies the whole of `DES-LIFECYCLE`.
+    /// [`Project::save`] applies the whole of `REQ-CLOSE-CHECKLIST`.
     pub fn replace(&self, file: &IssueFile, issue: &Issue) -> Result<IssueFile> {
         let mut written = self.replace_all(&[(file, issue)])?;
         Ok(written.remove(0))
@@ -430,13 +432,14 @@ impl Project {
     /// first; then one exclusive lock covers the comparison of every file
     /// and, only once all of them hold the bytes that were read, the renames.
     /// So a file that changed fails the whole step with `conflict` before any
-    /// file is replaced (`DES-SHARED-CORE`). A rename that fails after an
+    /// file is replaced (`ADR-WRITE-LOCK`). A rename that fails after an
     /// earlier one fails with `io` naming the files already replaced. Either
     /// way, once the lock is released, the directories in which a
     /// replacement succeeded are synced (`ADR-DIRECTORY-SYNC`). A batch that
     /// names one path twice is refused before anything is written, since its
     /// second rename would silently drop the first.
-    // @mara implements DES-SHARED-CORE
+    // @mara implements REQ-NO-LOST-UPDATES
+    // @mara implements REQ-PRESERVE-CONTENT
     pub fn replace_all(&self, changes: &[(&IssueFile, &Issue)]) -> Result<Vec<IssueFile>> {
         for (index, (file, _)) in changes.iter().enumerate() {
             if changes[..index]
@@ -507,10 +510,10 @@ impl Project {
     }
 
     /// Renames a file into the directory its status requires: `.zban/archive/`
-    /// when closed, `.zban/` when open (`DES-PROJECT-LAYOUT`). A file already
+    /// when closed, `.zban/` when open (`REQ-ONE-FILE`). A file already
     /// there, or one without a readable issue, is returned unchanged. Fails
     /// with `ambiguous_id`, moving nothing, when the target name is taken.
-    // @mara implements DES-LIFECYCLE
+    // @mara implements REQ-AUTO-ARCHIVE
     pub fn place(&self, file: &IssueFile) -> Result<IssueFile> {
         let Some(issue) = &file.issue else {
             return Ok(file.clone());
@@ -603,7 +606,7 @@ impl Project {
     /// that no other zban process replaces, moves or deletes an issue file
     /// between the checks in `write` and its change, or reads the project
     /// meanwhile (`ADR-WRITE-LOCK`).
-    // @mara implements DES-SHARED-CORE
+    // @mara implements ADR-WRITE-LOCK
     fn locked<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
         self.with_lock(File::lock, write)
     }
@@ -611,7 +614,7 @@ impl Project {
     /// Runs `read` while holding a shared advisory lock on `.zban/`, so that
     /// no zban process replaces, moves or deletes an issue file meanwhile
     /// (`ADR-WRITE-LOCK`). Other reads can hold it at the same time.
-    // @mara implements DES-SHARED-CORE
+    // @mara implements ADR-WRITE-LOCK
     fn shared<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {
         self.with_lock(File::lock_shared, read)
     }
@@ -702,7 +705,7 @@ fn unsupported(error: &io::Error) -> bool {
 /// it. Any other failure stops at that directory and fails with `io`,
 /// saying with `done` which file or directory change is already applied,
 /// so that nobody repeats it.
-// @mara implements DES-SHARED-CORE
+// @mara implements ADR-DIRECTORY-SYNC
 fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
     for dir in dirs {
         if let Err(error) = File::open(dir).and_then(|handle| handle.sync_all())
@@ -889,7 +892,7 @@ mod tests {
         names
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies REQ-PRESERVE-CONTENT
     #[test]
     fn interrupted_write_leaves_the_original_and_no_partial_issue() {
         let (_dir, project) = temp_project();
@@ -922,7 +925,7 @@ mod tests {
         assert_eq!(loaded, vec![created]);
     }
 
-    // @mara implements VER-CHECK
+    // @mara verifies REQ-CHECK
     #[test]
     fn check_reports_and_fix_deletes_what_interrupted_writes_leave() {
         let (_dir, project) = temp_project();
@@ -971,7 +974,7 @@ mod tests {
         );
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies REQ-NO-LOST-UPDATES
     #[test]
     fn a_batch_that_names_one_file_twice_writes_nothing() {
         let (_dir, project) = temp_project();
@@ -1005,7 +1008,7 @@ mod tests {
         assert_eq!(fs::read(&other.path).unwrap(), written[1].bytes);
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies ADR-WRITE-LOCK
     #[test]
     fn a_write_proceeds_unlocked_only_where_locking_is_unsupported() {
         if cfg!(any(target_os = "linux", target_os = "macos"))
@@ -1054,7 +1057,7 @@ mod tests {
         Err(io::Error::from_raw_os_error(5))
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
     #[test]
     fn linking_falls_back_only_where_the_file_system_has_no_hard_links() {
         let eperm = io::Error::from_raw_os_error(1);
@@ -1084,7 +1087,7 @@ mod tests {
         }
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
     #[test]
     fn init_and_create_rename_into_place_without_hard_links() {
         let dir = tempfile::tempdir().unwrap();
@@ -1149,7 +1152,7 @@ mod tests {
         assert!(loaded.contains(&open) && loaded.contains(&closed));
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
     #[test]
     fn init_and_create_fail_with_io_on_any_other_linking_error() {
         let (_dir, project) = temp_project();
@@ -1188,7 +1191,7 @@ mod tests {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    // @mara implements VER-ISSUE-FILES
+    // @mara verifies REQ-ONE-FILE
     #[test]
     fn a_failed_init_removes_only_the_empty_directory_it_created() {
         let cases = [

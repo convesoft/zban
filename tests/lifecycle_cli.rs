@@ -1,7 +1,4 @@
-//! `VER-LIFECYCLE` through the real `zban` binary: closing, archiving and
-//! reopening, and how archived issues appear in `show`, search, relations and
-//! listings. `tests/lifecycle.rs` checks the closing rules in more depth
-//! through the library.
+//! Closing and reopening through the CLI, including archive visibility.
 
 mod common;
 
@@ -106,7 +103,7 @@ fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         .collect()
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn closing_and_reopening_follow_the_rules_and_move_the_file() {
     let (_dir, root) = fixture();
@@ -178,7 +175,7 @@ fn closing_and_reopening_follow_the_rules_and_move_the_file() {
     assert!(read(&root, &archived(A)).ends_with("## Summary of Changes\n\nBoth written.\n"));
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn creating_done_with_an_unchecked_item_fails_and_cannot_be_forced() {
     let (_dir, root) = fixture();
@@ -232,7 +229,7 @@ fn creating_done_with_an_unchecked_item_fails_and_cannot_be_forced() {
     assert_eq!(closed["checklist"], json!({"checked": 1, "total": 2}));
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn archived_issues_appear_everywhere_but_the_default_listing() {
     let (_dir, root) = fixture();
@@ -333,7 +330,7 @@ fn archived_issues_appear_everywhere_but_the_default_listing() {
     assert_eq!(fails(&root, &["delete", A])["code"], "referenced");
 }
 
-// @mara implements VER-LIFECYCLE
+// @mara verifies REQ-CLOSE-CHECKLIST
 #[test]
 fn listings_report_checklist_progress() {
     let (_dir, root) = fixture();

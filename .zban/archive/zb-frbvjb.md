@@ -1,12 +1,13 @@
 ---
 title: Say whether REQ-NO-GIT needs a clause for the pause file that debug builds write
-status: todo
+status: cancelled
 type: task
 tags:
   - maintainer
   - question
 discovered_from: zb-kjnq43
 created_at: 2026-11-30T17:32:40Z
+closed_at: 2026-12-13T17:01:31Z
 ---
 
 A question for the maintainer, raised by the worker of zb-kjnq43 (pull request #73). The orchestrator went ahead with its recommendation, provisionally.
@@ -22,3 +23,7 @@ A question for the maintainer, raised by the worker of zb-kjnq43 (pull request #
 ## Tasks
 
 - [ ] The maintainer has chosen an option, and the answer is recorded here and, for option 2, in `REQ-NO-GIT`
+
+## Reasons for Cancelling
+
+The maintainer will review the debug pause exception in zb-w9383v alongside the revised project-data wording. The choice remains open.
