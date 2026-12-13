@@ -74,9 +74,6 @@ note from stdin and replaces the previous note.
 - Files changed include `src/store.rs` and `tests/issue_files.rs`.
 ```
 
-Avoid `# Handoff` as a page title. zban also treats it as a handoff and can
-replace or remove that section.
-
 Use plain bullets. Omit task items, level 1 and 2 headings, and unclosed
 code fences. If several handoff sections exist, fix them by hand first.
 `show` reads the first. Use `--no-handoff` to remove the note.
