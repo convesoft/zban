@@ -359,7 +359,7 @@ impl<'a> Graph<'a> {
                 None => Ok(()),
             };
         };
-        // Build both graphs in listing order so errors name the same cycle or descendant.
+        // Listing order breaks ties between siblings. Each issue keeps its blocker order.
         let issues = self.issues();
         Self::check_cycles(&issues, id, after, added)?;
         self.check_blocked_by_ancestor(&issues, id, before, after)
