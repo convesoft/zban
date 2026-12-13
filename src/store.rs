@@ -106,7 +106,7 @@ impl Project {
             let _ = fs::remove_dir(&dir);
             return Err(error);
         }
-        sync_dirs(&[&project.root], || format!("created {}", dir.display()))?;
+        sync_after(&[&project.root], || format!("created {}", dir.display()))?;
         Ok(project)
     }
 
@@ -120,7 +120,7 @@ impl Project {
         }
         // The temporary name goes before the directory is synced.
         drop(staged);
-        sync_dirs(&[&self.dir()], || format!("wrote {}", path.display()))
+        sync_after(&[&self.dir()], || format!("wrote {}", path.display()))
     }
 
     /// Finds the project whose `.zban/config.toml` is nearest above `start`.
@@ -374,7 +374,7 @@ impl Project {
                 drop(staged);
                 // `.zban/` holds the entry of an archive created above.
                 let dirs: &[&Path] = if archived { &[&dir, &other] } else { &[&dir] };
-                sync_dirs(dirs, || format!("created {}", path.display()))?;
+                sync_after(dirs, || format!("created {}", path.display()))?;
                 return Ok(self.file(path, archived, bytes));
             }
         }
@@ -412,7 +412,9 @@ impl Project {
             if taken(target) || twin.is_some_and(taken) {
                 return Ok(false);
             }
-            staged.rename(target)?;
+            staged
+                .rename(target)
+                .map_err(|error| Error::io(target, &error))?;
             Ok(true)
         })
     }
@@ -469,39 +471,18 @@ impl Project {
             }
             staged.push((bytes, temporary));
         }
-        let mut renamed = 0;
-        let outcome = self.locked(|| {
+        let mut replaced = Vec::with_capacity(changes.len());
+        let failed = self.locked(|| {
             changes.iter().try_for_each(|(file, _)| unchanged(file))?;
             for ((file, _), (_, temporary)) in changes.iter().zip(&mut staged) {
-                temporary.rename(&file.path)?;
-                renamed += 1;
-            }
-            Ok(())
-        });
-        let replaced: Vec<&Path> = changes[..renamed]
-            .iter()
-            .map(|(file, _)| file.path.as_path())
-            .collect();
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        for path in &replaced {
-            let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
-            }
-        }
-        let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        let synced = sync_dirs(&dirs, || format!("replaced {}", paths(&replaced)));
-        match outcome {
-            Err(error) if renamed > 0 => {
-                let mut error = already_applied(error, &replaced);
-                if let Err(sync) = synced {
-                    error.message = format!("{}; syncing them failed too: {sync}", error.message);
+                if let Err(error) = temporary.rename(&file.path) {
+                    return Ok(Some((file.path.as_path(), error)));
                 }
-                return Err(error);
+                replaced.push(file.path.as_path());
             }
-            Err(error) => return Err(error),
-            Ok(()) => synced?,
-        }
+            Ok(None)
+        })?;
+        finish_replacements(&replaced, failed)?;
         Ok(changes
             .iter()
             .zip(staged)
@@ -515,6 +496,17 @@ impl Project {
     /// with `ambiguous_id`, moving nothing, when the target name is taken.
     // @mara implements REQ-AUTO-ARCHIVE
     pub fn place(&self, file: &IssueFile) -> Result<IssueFile> {
+        self.place_after_write(file, &[])
+    }
+
+    /// Only a standalone move can report a retryable conflict. An update
+    /// has already saved the contents of every file in `written`.
+    // @mara implements REQ-AUTO-ARCHIVE
+    pub(crate) fn place_after_write(
+        &self,
+        file: &IssueFile,
+        written: &[&Path],
+    ) -> Result<IssueFile> {
         let Some(issue) = &file.issue else {
             return Ok(file.clone());
         };
@@ -527,7 +519,10 @@ impl Project {
             }
             if let Err(error) = fs::rename(&file.path, &target) {
                 if error.kind() == io::ErrorKind::NotFound && !file.path.exists() {
-                    return Err(conflict(file, "was moved or deleted"));
+                    if written.is_empty() {
+                        return Err(conflict(file, "was moved or deleted"));
+                    }
+                    return Err(Error::io(&file.path, &error));
                 }
                 return Err(Error::io(&target, &error));
             }
@@ -536,14 +531,29 @@ impl Project {
                 archived: !file.archived,
                 ..file.clone()
             })
-        })?;
+        });
+        let placed = match placed {
+            Ok(placed) => placed,
+            Err(error) if written.is_empty() => return Err(error),
+            Err(error) => {
+                return Err(already_applied(
+                    format!("wrote {}", paths(written)),
+                    WriteFailure::Move(error),
+                ));
+            }
+        };
         if placed.archived != file.archived {
             // The destination first: once it and its own entry are durable,
             // a power loss before the source is synced can leave both names,
             // which `check` reports as `duplicate_id`.
             let dirs = [&placed.path, &file.path].map(|path| path.parent().unwrap_or(path));
-            sync_dirs(&dirs, || {
-                format!("moved {} to {}", file.path.display(), placed.path.display())
+            sync_after(&dirs, || {
+                let moved = format!("moved {} to {}", file.path.display(), placed.path.display());
+                match written {
+                    [] => moved,
+                    [_] => format!("wrote and {moved}"),
+                    _ => format!("wrote {} and {moved}", paths(written)),
+                }
             })?;
         }
         Ok(placed)
@@ -598,7 +608,7 @@ impl Project {
             fs::remove_file(&file.path).map_err(|error| Error::io(&file.path, &error))
         })?;
         let dir = file.path.parent().unwrap_or(&file.path);
-        sync_dirs(&[dir], || format!("deleted {}", file.path.display()))?;
+        sync_after(&[dir], || format!("deleted {}", file.path.display()))?;
         Ok(file)
     }
 
@@ -685,7 +695,10 @@ fn unchanged(file: &IssueFile) -> Result<()> {
 fn conflict(file: &IssueFile, what: &str) -> Error {
     Error::new(
         ErrorCode::Conflict,
-        format!("{} {what} since it was read{RETRY}", file.path.display()),
+        format!(
+            "{} {what} since it was read; show the issue again and retry",
+            file.path.display()
+        ),
     )
 }
 
@@ -698,60 +711,106 @@ fn unsupported(error: &io::Error) -> bool {
             .is_some_and(|code| UNSUPPORTED.contains(&code))
 }
 
-/// Flushes the entries of each of `dirs` to disk after a write has renamed,
-/// linked or removed a file in them, so that the change survives a power
-/// loss (`ADR-DIRECTORY-SYNC`). Callers have released the lock on `.zban/`.
-/// Where the file system cannot sync a directory, the write goes on without
-/// it. Any other failure stops at that directory and fails with `io`,
-/// saying with `done` which file or directory change is already applied,
-/// so that nobody repeats it.
+type PathError<'a> = (&'a Path, io::Error);
+
+/// Sync every directory changed by a replacement, even if a later rename failed.
+// @mara implements ADR-WRITE-LOCK
+fn finish_replacements(replaced: &[&Path], failed: Option<PathError<'_>>) -> Result<()> {
+    let mut dirs = Vec::new();
+    for path in replaced {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    let done = || format!("replaced {}", paths(replaced));
+    let Some(failed) = failed else {
+        return sync_after(&dirs, done);
+    };
+    if replaced.is_empty() {
+        let (path, error) = failed;
+        return Err(Error::io(path, &error));
+    }
+    Err(already_applied(
+        done(),
+        WriteFailure::Replace {
+            failed,
+            sync: sync_dirs(&dirs).err(),
+        },
+    ))
+}
+
+fn sync_after(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
+    sync_dirs(dirs).map_err(|failure| already_applied(done(), WriteFailure::Sync(failure)))
+}
+
+/// Flush changed directories after releasing the lock. Stop at the first
+/// failure unless the file system lacks directory sync support.
 // @mara implements ADR-DIRECTORY-SYNC
-fn sync_dirs(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
-    for dir in dirs {
+fn sync_dirs<'a>(dirs: &[&'a Path]) -> Result<(), PathError<'a>> {
+    for &dir in dirs {
         if let Err(error) = File::open(dir).and_then(|handle| handle.sync_all())
             && !sync_unsupported(&error)
         {
-            return Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "{}, but cannot sync {}: {error}; that change is already applied, but a \
-                     power loss may undo it, so do not repeat the command",
-                    done(),
-                    dir.display()
-                ),
-            ));
+            return Err((dir, error));
         }
     }
     Ok(())
 }
 
-/// The `io` error for a rename that failed with `error`, the error naming
-/// its target, after the files at `replaced` were replaced: it names them,
-/// and says not to repeat the command, which would apply them twice.
-fn already_applied(error: Error, replaced: &[&Path]) -> Error {
-    Error::new(
-        ErrorCode::Io,
+enum WriteFailure<'a> {
+    Move(Error),
+    Replace {
+        failed: PathError<'a>,
+        sync: Option<PathError<'a>>,
+    },
+    Sync(PathError<'a>),
+}
+
+fn already_applied(done: String, failure: WriteFailure<'_>) -> Error {
+    let sync_failure = |(dir, error): PathError<'_>| {
         format!(
-            "replaced {}, but cannot replace {}; those changes are already applied, so do not \
-             repeat the command",
-            paths(replaced),
-            error.message
+            "cannot sync {}: {error}. A power loss may undo the change",
+            dir.display()
+        )
+    };
+    let (code, reason) = match failure {
+        WriteFailure::Move(error) => (
+            error.code,
+            format!(
+                "then the move failed: {error}. Run `zban check` to find misplaced files \
+                 and `zban check --fix` to move them"
+            ),
+        ),
+        WriteFailure::Replace {
+            failed: (path, error),
+            sync,
+        } => {
+            let mut reason = format!("cannot replace {}: {error}", path.display());
+            if let Some(sync) = sync {
+                reason.push_str(&format!(" and {}", sync_failure(sync)));
+            }
+            (ErrorCode::Io, reason)
+        }
+        WriteFailure::Sync(sync) => (ErrorCode::Io, sync_failure(sync)),
+    };
+    Error::new(
+        code,
+        format!(
+            "{done}, but {reason}. To avoid duplicating changes already applied, \
+             do not repeat the command"
         ),
     )
 }
 
 /// `paths`, displayed and separated by commas, for a message.
-pub(crate) fn paths(paths: &[&Path]) -> String {
+fn paths(paths: &[&Path]) -> String {
     let names: Vec<_> = paths
         .iter()
         .map(|path| path.display().to_string())
         .collect();
     names.join(", ")
 }
-
-/// The advice that ends a `conflict` message, which does not fit once part
-/// of a write is applied.
-pub(crate) const RETRY: &str = "; show the issue again and retry";
 
 /// Whether syncing a directory failed with `error` because the file system
 /// cannot sync one: unsupported, or `EINVAL` (22 on Linux and macOS), which
@@ -843,8 +902,8 @@ impl Staged {
     }
 
     /// Atomically replaces `target` with this file.
-    fn rename(&mut self, target: &Path) -> Result<()> {
-        fs::rename(&self.path, target).map_err(|error| Error::io(target, &error))?;
+    fn rename(&mut self, target: &Path) -> io::Result<()> {
+        fs::rename(&self.path, target)?;
         self.renamed = true;
         Ok(())
     }
@@ -890,6 +949,71 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    // @mara verifies REQ-AUTO-ARCHIVE
+    #[test]
+    fn a_vanished_source_is_a_conflict_only_before_writing() {
+        let (_dir, project) = temp_project();
+        let file = project
+            .create(&Issue::new("Close", Timestamp::now()))
+            .unwrap();
+        let mut closed = file.issue.clone().unwrap();
+        closed.status = crate::Status::Done;
+        closed.closed_at = Some(Timestamp::now());
+        let saved = project.replace(&file, &closed).unwrap();
+        fs::remove_file(&saved.path).unwrap();
+        let standalone = project.place(&saved).unwrap_err();
+        assert_eq!(standalone.code, ErrorCode::Conflict);
+        assert!(standalone.message.contains("retry"), "{standalone}");
+
+        let written = [saved.path.as_path(), Path::new("other.md")];
+        for paths in [&written[..1], &written[..]] {
+            let error = project.place_after_write(&saved, paths).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Io);
+            assert!(!error.message.contains("retry"), "{error}");
+            assert!(
+                error.message.contains("do not repeat the command"),
+                "{error}"
+            );
+        }
+
+        let target = project.archive_dir().join(saved.path.file_name().unwrap());
+        fs::write(target, "taken").unwrap();
+        let error = project.place_after_write(&saved, &written).unwrap_err();
+        assert_eq!(error.code, ErrorCode::AmbiguousId);
+        assert!(
+            error.message.contains("do not repeat the command"),
+            "{error}"
+        );
+    }
+
+    // @mara verifies ADR-DIRECTORY-SYNC
+    // @mara verifies ADR-WRITE-LOCK
+    #[test]
+    fn a_failed_rename_and_sync_report_the_replacement_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let removed = dir.path().join("removed");
+        let first = removed.join("first.md");
+        let second = dir.path().join("second.md");
+        let failed = fs::rename(dir.path().join("missing"), &second).unwrap_err();
+        let error = finish_replacements(&[&first], Some((&second, failed))).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Io);
+        let message = error.message;
+        assert!(
+            message.contains(&format!("cannot replace {}:", second.display())),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("cannot sync {}:", removed.display())),
+            "{message}"
+        );
+        assert_eq!(message.matches("first.md").count(), 1, "{message}");
+        assert_eq!(
+            message.matches("do not repeat the command").count(),
+            1,
+            "{message}"
+        );
     }
 
     // @mara verifies REQ-PRESERVE-CONTENT

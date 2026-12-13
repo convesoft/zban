@@ -420,6 +420,96 @@ fn a_taken_target_name_fails_with_ambiguous_id_and_changes_nothing() {
 
 // @mara verifies REQ-AUTO-ARCHIVE
 #[test]
+fn a_failed_move_after_one_write_reports_the_saved_contents() {
+    let (_dir, project) = library_project(&[(".zban/zb-aaaaaa.md", &file_text("todo", "", ""))]);
+    let error = save(&project, "zb-aaaaaa", false, |issue| {
+        issue.status = Status::Done;
+        issue.body.push_str("Finished.\n");
+        // Block creation of the archive after the project has loaded.
+        fs::write(project.archive_dir(), "").unwrap();
+    })
+    .unwrap_err();
+    let path = open_path(&project, "zb-aaaaaa");
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("status: done\n"), "{saved}");
+    assert!(saved.ends_with("Finished.\n"), "{saved}");
+    assert_eq!(error.code, ErrorCode::Io);
+    assert!(
+        error.message.contains(&path.display().to_string()),
+        "{error}"
+    );
+    assert!(
+        error.message.contains("do not repeat the command"),
+        "{error}"
+    );
+    assert!(!error.message.contains("retry"), "{error}");
+    assert!(error.message.contains("zban check --fix"), "{error}");
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
+#[cfg(unix)]
+#[test]
+fn a_failed_sync_after_a_move_does_not_suggest_repair() {
+    check_move_sync_failure(false);
+    check_move_sync_failure(true);
+}
+
+#[cfg(unix)]
+fn check_move_sync_failure(batch: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_dir, project) = library_project(&[
+        (".zban/zb-aaaaaa.md", &file_text("todo", "", "")),
+        (".zban/zb-bbbbbb.md", &file_text("todo", "", "")),
+    ]);
+    let files = load(&project);
+    let a = find(&files, "zb-aaaaaa");
+    let mut closed = a.issue.clone().unwrap();
+    closed.status = Status::Done;
+    let mut changes = vec![(a, closed, false)];
+    if batch {
+        let b = find(&files, "zb-bbbbbb");
+        let mut changed = b.issue.clone().unwrap();
+        changed.title = "Updated".into();
+        changes.push((b, changed, false));
+    }
+
+    // Allow the rename but deny opening the destination directory for sync.
+    let archive = project.archive_dir();
+    fs::create_dir(&archive).unwrap();
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o300)).unwrap();
+    let readable = fs::File::open(&archive).is_ok();
+    let result = project.save_all(&files, changes);
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(archive_path(&project, "zb-aaaaaa").exists());
+    assert!(!a.path.exists());
+    if readable {
+        result.unwrap();
+        eprintln!("skipped the failed sync: this process can open a directory without read access");
+        return;
+    }
+    let error = result.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Io);
+    let message = error.message;
+    assert!(
+        message.contains("moved") && message.contains("cannot sync"),
+        "{message}"
+    );
+    assert_eq!(message.contains("zb-bbbbbb.md"), batch, "{message}");
+    if !batch {
+        assert!(message.starts_with("wrote and moved "), "{message}");
+    }
+    assert_eq!(
+        message.matches("do not repeat the command").count(),
+        1,
+        "{message}"
+    );
+    assert!(!message.contains("zban check"), "{message}");
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+#[test]
 fn a_misplaced_file_ends_where_its_new_status_belongs() {
     // A close whose move was interrupted leaves a done issue in `.zban/`.
     // Reopening it needs no move, and closing it again archives it.
