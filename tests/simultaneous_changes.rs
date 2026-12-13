@@ -6,12 +6,11 @@ mod common;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{stdout, temp_dir, zban};
+use common::{Running, stdout, temp_dir, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -120,29 +119,24 @@ fn start_while_locked(
     root: &Path,
     lock: fn(&File) -> io::Result<()>,
     args: &[&str],
-) -> (String, File, Child) {
+) -> (String, File, Running) {
     let held = File::open(root.join(".zban")).unwrap();
     lock(&held).unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_zban"))
-        .current_dir(root)
-        .args(args)
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let child = Running::start(root, None, args);
     (format!("zban {}", args.join(" ")), held, child)
 }
 
 /// Asserts that none of `running` finishes within [`LOCK_WAIT`], then
 /// releases each lock and asserts that its command succeeds.
-fn assert_wait(mut running: Vec<(String, File, Child)>) {
+fn assert_wait(mut running: Vec<(String, File, Running)>) {
     thread::sleep(LOCK_WAIT);
     for (command, _, child) in &mut running {
-        let status = child.try_wait().unwrap();
-        assert_eq!(status, None, "`{command}` finished while locked");
+        assert!(child.is_running(), "`{command}` finished while locked");
     }
-    for (command, held, mut child) in running {
+    for (command, held, child) in running {
         drop(held);
-        assert!(child.wait().unwrap().success(), "`{command}` failed");
+        let output = child.finish();
+        assert!(output.status.success(), "`{command}` failed: {output:?}");
     }
 }
 
@@ -198,16 +192,10 @@ fn reads_wait_for_a_write_but_not_for_another_read() {
         (showing.path(), &["show", shown.as_str()][..]),
         (listing.path(), &["list"]),
     ] {
-        let started = Instant::now();
-        let (command, _held, mut child) = start_while_locked(root, File::lock_shared, args);
-        while child.try_wait().unwrap().is_none() {
-            assert!(
-                started.elapsed() < READ_LIMIT,
-                "`{command}` waited for a shared lock"
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
-        assert!(child.wait().unwrap().success(), "`{command}` failed");
+        let deadline = Instant::now() + READ_LIMIT;
+        let (command, _held, child) = start_while_locked(root, File::lock_shared, args);
+        let output = child.finish_by(deadline);
+        assert!(output.status.success(), "`{command}` failed: {output:?}");
     }
 }
 

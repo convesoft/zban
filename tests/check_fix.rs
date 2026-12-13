@@ -121,19 +121,12 @@ mod interrupted {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command, Stdio};
-    use std::thread;
-    use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
 
     use super::{check_json, files, summary};
     use crate::common::mcp::Client;
-    use crate::common::{stdout, temp_dir, write_files, zban};
-
-    /// How long a write may take to reach the pause point or to end once
-    /// killed.
-    const LIMIT: Duration = Duration::from_secs(60);
+    use crate::common::{Running, stdout, temp_dir, write_files, zban};
 
     /// Files whose names only resemble a temporary file.
     const LOOKALIKES: [&str; 2] = [
@@ -141,64 +134,15 @@ mod interrupted {
         ".zban/.zban-0123456789abcdef.txt",
     ];
 
-    /// A writer that is meant to pause, which is killed and reaped when
-    /// dropped, so that it ends on every exit path of a test, a panic
-    /// included, before its pause directory and the fixture are removed.
-    struct Writer(Child);
-
-    impl Drop for Writer {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
-    /// Starts the real `zban` binary in `dir` with `ZBAN_TEST_PAUSE` set to
-    /// `pauses`.
-    fn start(dir: &Path, pauses: &Path, args: &[&str]) -> Writer {
-        Writer(
-            Command::new(env!("CARGO_BIN_EXE_zban"))
-                .current_dir(dir)
-                .args(args)
-                .env("ZBAN_TEST_PAUSE", pauses)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("zban runs"),
-        )
-    }
-
-    /// Waits until `child` creates `paused` in `pauses`, and returns the path
-    /// it holds: the temporary file of the write.
-    fn paused(child: &mut Child, pauses: &Path) -> PathBuf {
-        let deadline = Instant::now() + LIMIT;
-        loop {
-            if let Ok(contents) = fs::read_to_string(pauses.join("paused")) {
-                return PathBuf::from(contents);
-            }
-            assert!(
-                child.try_wait().unwrap().is_none(),
-                "zban ended without pausing"
-            );
-            assert!(Instant::now() < deadline, "zban did not pause");
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-
     /// Runs `args` in `root` with a pause directory of its own, kills the
     /// process while it waits at the pause point, so that it neither renames
     /// nor removes anything, and returns the temporary file it leaves.
     fn interrupt(root: &Path, args: &[&str]) -> PathBuf {
         let pauses = temp_dir();
         // Declared after `pauses`, so dropped before it.
-        let mut writer = start(root, pauses.path(), args);
-        let temporary = paused(&mut writer.0, pauses.path());
-        writer.0.kill().unwrap();
-        let deadline = Instant::now() + LIMIT;
-        while writer.0.try_wait().unwrap().is_none() {
-            assert!(Instant::now() < deadline, "zban did not end once killed");
-            thread::sleep(Duration::from_millis(5));
-        }
+        let mut writer = Running::start(root, Some(pauses.path()), args);
+        let temporary = writer.paused();
+        writer.interrupt();
         assert!(temporary.is_file(), "{}", temporary.display());
         temporary
     }

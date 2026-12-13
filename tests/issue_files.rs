@@ -4,10 +4,10 @@ mod common;
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use common::{
-    CONFIG, copy_repository_backlog, id, json_error_code, library_project, load_one,
+    CONFIG, Running, copy_repository_backlog, id, json_error_code, library_project, load_one,
     racing_updates, stderr, temp_dir, zban,
 };
 use zban::{
@@ -871,15 +871,13 @@ fn init_that_cannot_write_its_configuration_leaves_no_zban() {
     // `EFBIG` on any file system and for any user, hard links or not. The
     // shell ignores the signal that such a write raises, and zban inherits
     // that.
-    let output = Command::new("sh")
-        .current_dir(root)
-        .args([
-            "-c",
-            r#"trap '' XFSZ; ulimit -f 0; exec "$0" --json init"#,
-            env!("CARGO_BIN_EXE_zban"),
-        ])
-        .output()
-        .unwrap();
+    let mut command = Command::new("sh");
+    command.current_dir(root).stdin(Stdio::null()).args([
+        "-c",
+        r#"trap '' XFSZ; ulimit -f 0; exec "$0" --json init"#,
+        env!("CARGO_BIN_EXE_zban"),
+    ]);
+    let output = Running::spawn(&mut command, None).finish();
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(json_error_code(&output).as_deref(), Some("io"));
     assert_eq!(fs::read_dir(root).unwrap().count(), 0);

@@ -71,65 +71,112 @@ pub fn write_files(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
+/// The names of the files directly inside `dir`.
+pub fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn zban_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zban"));
+    command.current_dir(dir).args(args).stdin(Stdio::null());
+    command
+}
+
 /// Runs the real `zban` binary in `dir`, with standard input closed.
 pub fn zban(dir: &Path, args: &[&str]) -> Output {
-    let child = Command::new(env!("CARGO_BIN_EXE_zban"))
-        .current_dir(dir)
-        .env_remove("ZBAN_TEST_PAUSE")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("zban runs");
-    output_by_deadline(child, args)
+    Running::start(dir, None, args).finish()
 }
 
 /// Runs the real `zban` binary in `dir` with `input` on standard input.
 pub fn zban_with_input(dir: &Path, args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_zban"))
-        .current_dir(dir)
-        .env_remove("ZBAN_TEST_PAUSE")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("zban runs");
+    let mut running = Running::spawn(zban_command(dir, args).stdin(Stdio::piped()), None);
     // Written from another thread, so that a `zban` that hangs without
     // reading cannot block the test before the deadline applies.
-    let mut stdin = child.stdin.take().unwrap();
+    let mut stdin = running.child.stdin.take().unwrap();
     let input = input.to_owned();
     let writer = thread::spawn(move || match stdin.write_all(input.as_bytes()) {
         Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(error),
         _ => Ok(()),
     });
-    let output = output_by_deadline(child, args);
+    let output = running.finish();
     writer.join().unwrap().expect("the input is written");
     output
 }
 
-/// Waits for `child`, a `zban` run with `args` whose standard output and
-/// error are piped, and returns its output. Kills it and fails the test
-/// when it has not ended within [`DEADLINE`].
-fn output_by_deadline(child: Child, args: &[&str]) -> Output {
-    let deadline = Instant::now() + DEADLINE;
-    let mut running = Running(vec![child]);
-    output_by(&mut running.0[0], deadline).unwrap_or_else(|| {
-        panic!("zban {args:?} did not end within {DEADLINE:?}, so it was killed");
-    })
+/// Dropping the guard kills and reaps the child, even if the test panics.
+pub struct Running {
+    child: Child,
+    marker: Option<PathBuf>,
+    command: String,
 }
 
-/// `zban` processes that a test waits for. Dropping it kills and reaps every
-/// one still running, also when the test fails while waiting, so that none
-/// outlives the test.
-struct Running(Vec<Child>);
+impl Running {
+    pub fn start(dir: &Path, pauses: Option<&Path>, args: &[&str]) -> Self {
+        Self::spawn(&mut zban_command(dir, args), pauses)
+    }
+
+    /// Only tests that supply a pause directory may set the write pause.
+    pub fn spawn(command: &mut Command, pauses: Option<&Path>) -> Self {
+        match pauses {
+            Some(dir) => command.env("ZBAN_TEST_PAUSE", dir),
+            None => command.env_remove("ZBAN_TEST_PAUSE"),
+        };
+        Self {
+            command: format!("{command:?}"),
+            marker: pauses.map(|dir| dir.join("paused")),
+            child: command
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("zban runs"),
+        }
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_none()
+    }
+
+    /// Waits for the marker and returns the path of the staged file.
+    pub fn paused(&mut self) -> PathBuf {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Ok(contents) = fs::read_to_string(self.marker.as_ref().unwrap()) {
+                return PathBuf::from(contents);
+            }
+            assert!(self.is_running(), "zban ended without pausing");
+            assert!(Instant::now() < deadline, "zban did not pause");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    pub fn resume(&self) {
+        fs::remove_file(self.marker.as_ref().unwrap()).unwrap();
+    }
+
+    pub fn interrupt(mut self) {
+        self.child.kill().unwrap();
+        self.finish();
+    }
+
+    pub fn finish(self) -> Output {
+        self.finish_by(Instant::now() + DEADLINE)
+    }
+
+    pub fn finish_by(mut self, deadline: Instant) -> Output {
+        output_by(&mut self.child, deadline).unwrap_or_else(|| {
+            panic!("{} did not end by the deadline", self.command);
+        })
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for child in &mut self.0 {
-            kill(child);
-        }
+        kill(&mut self.child);
     }
 }
 
@@ -223,28 +270,18 @@ pub fn racing_updates(dir: &Path, id: &str) -> Vec<(String, Output)> {
     for round in 0..ROUNDS {
         // One deadline for the round's runs, from their start.
         let deadline = Instant::now() + DEADLINE;
-        // Each run joins `running` as it starts, so that a failure to start
-        // a later one still ends the earlier ones.
-        let mut running = Running(Vec::new());
-        for _ in 0..RUNS {
-            let child = Command::new(env!("CARGO_BIN_EXE_zban"))
-                .current_dir(dir)
-                .env_remove("ZBAN_TEST_PAUSE")
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("zban runs");
-            running.0.push(child);
-        }
+        // A failure to start a later run still ends the earlier ones.
+        let mut command = zban_command(dir, &args);
+        command.stdin(Stdio::piped());
+        let mut running: Vec<_> = (0..RUNS)
+            .map(|_| Running::spawn(&mut command, None))
+            .collect();
         let lines: Vec<_> = (0..RUNS)
             .map(|run| format!("Round {round}, run {run}."))
             .collect();
         let mut inputs: Vec<_> = running
-            .0
             .iter_mut()
-            .map(|child| child.stdin.take().unwrap())
+            .map(|run| run.child.stdin.take().unwrap())
             .collect();
         for (input, line) in inputs.iter_mut().zip(&lines) {
             input.write_all(line.as_bytes()).unwrap();
@@ -254,13 +291,8 @@ pub fn racing_updates(dir: &Path, id: &str) -> Vec<(String, Output)> {
         // this round.
         let runs: Vec<_> = lines
             .into_iter()
-            .zip(&mut running.0)
-            .map(|(line, child)| {
-                let output = output_by(child, deadline).unwrap_or_else(|| {
-                    panic!("zban {args:?} did not end within {DEADLINE:?}, so the runs were killed")
-                });
-                (line, output)
-            })
+            .zip(running)
+            .map(|(line, run)| (line, run.finish_by(deadline)))
             .collect();
         for (line, output) in &runs {
             let code = json_error_code(output);
