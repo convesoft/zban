@@ -450,7 +450,13 @@ fn a_failed_move_after_one_write_reports_the_saved_contents() {
 // @mara verifies ADR-DIRECTORY-SYNC
 #[cfg(unix)]
 #[test]
-fn a_failed_sync_after_a_batch_move_does_not_suggest_repair() {
+fn a_failed_sync_after_a_move_does_not_suggest_repair() {
+    check_move_sync_failure(false);
+    check_move_sync_failure(true);
+}
+
+#[cfg(unix)]
+fn check_move_sync_failure(batch: bool) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let (_dir, project) = library_project(&[
@@ -459,18 +465,22 @@ fn a_failed_sync_after_a_batch_move_does_not_suggest_repair() {
     ]);
     let files = load(&project);
     let a = find(&files, "zb-aaaaaa");
-    let b = find(&files, "zb-bbbbbb");
     let mut closed = a.issue.clone().unwrap();
     closed.status = Status::Done;
-    let mut changed = b.issue.clone().unwrap();
-    changed.title = "Updated".into();
+    let mut changes = vec![(a, closed, false)];
+    if batch {
+        let b = find(&files, "zb-bbbbbb");
+        let mut changed = b.issue.clone().unwrap();
+        changed.title = "Updated".into();
+        changes.push((b, changed, false));
+    }
 
     // Allow the rename but deny opening the destination directory for sync.
     let archive = project.archive_dir();
     fs::create_dir(&archive).unwrap();
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o300)).unwrap();
     let readable = fs::File::open(&archive).is_ok();
-    let result = project.save_all(&files, vec![(a, closed, false), (b, changed, false)]);
+    let result = project.save_all(&files, changes);
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(archive_path(&project, "zb-aaaaaa").exists());
     assert!(!a.path.exists());
@@ -486,7 +496,10 @@ fn a_failed_sync_after_a_batch_move_does_not_suggest_repair() {
         message.contains("moved") && message.contains("cannot sync"),
         "{message}"
     );
-    assert!(message.contains("zb-bbbbbb.md"), "{message}");
+    assert_eq!(message.contains("zb-bbbbbb.md"), batch, "{message}");
+    if !batch {
+        assert!(message.starts_with("wrote and moved "), "{message}");
+    }
     assert_eq!(
         message.matches("do not repeat the command").count(),
         1,
