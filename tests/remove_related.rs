@@ -223,6 +223,8 @@ fn a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored()
     assert!(!String::from_utf8_lossy(c).contains("related"), "{c:?}");
 }
 
+/// A fresh CLI read catches a lost append even if MCP reports a successful repair.
+// @mara verifies REQ-RELATIONS
 // @mara verifies REQ-DAMAGED-DATA
 // @mara verifies REQ-SURFACE-PARITY
 #[test]
