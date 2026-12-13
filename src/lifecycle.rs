@@ -4,9 +4,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::id::Id;
 use crate::issue::{Issue, Status};
 use crate::markdown;
-use std::path::{Path, PathBuf};
-
-use crate::store::{self, IssueFile, Project};
+use crate::store::{IssueFile, Project};
 use crate::timestamp::Timestamp;
 
 /// Checklist progress: the task items in a body and how many are checked.
@@ -110,47 +108,22 @@ impl Project {
             .map(|(file, issue, _)| (*file, issue))
             .collect();
         let written = self.replace_all(&replacements)?;
-        let paths: Vec<_> = written.iter().map(|file| file.path.clone()).collect();
+        let paths: Vec<_> = replacements
+            .iter()
+            .map(|(file, _)| file.path.as_path())
+            .collect();
         written
             .into_iter()
             .zip(&checked)
             .map(|(written, (_, _, crosses))| {
-                if !*crosses {
-                    return Ok(written);
+                if *crosses {
+                    self.place_after_write(&written, &paths)
+                } else {
+                    Ok(written)
                 }
-                self.place(&written).map_err(|error| match paths.len() {
-                    1 => error,
-                    _ => moved_after_batch(error, &paths),
-                })
             })
             .collect()
     }
-}
-
-/// The error of a move that failed after the files at `written`, more than
-/// one, were replaced: it names the written files, drops any advice to retry
-/// and says how to repair a misplaced file (`REQ-AUTO-ARCHIVE`). It keeps the
-/// code of `error`, except that `conflict`, which tells agents to show the
-/// issue again and retry, becomes `io`.
-fn moved_after_batch(error: Error, written: &[PathBuf]) -> Error {
-    let code = match error.code {
-        ErrorCode::Conflict => ErrorCode::Io,
-        code => code,
-    };
-    let reason = error
-        .message
-        .strip_suffix(store::RETRY)
-        .unwrap_or(&error.message);
-    let written: Vec<&Path> = written.iter().map(PathBuf::as_path).collect();
-    Error::new(
-        code,
-        format!(
-            "wrote {}, but then {reason}; those contents are already written, so do not repeat \
-             the command; `zban check` reports a file left in the wrong directory, and \
-             `zban check --fix` moves it",
-            store::paths(&written)
-        ),
-    )
 }
 
 /// Refuses creating `issue` as `done` with unchecked task items, which
@@ -225,32 +198,6 @@ fn open_children(files: &[IssueFile], id: &Id) -> Vec<Id> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_move_that_fails_after_a_batch_never_reports_conflict() {
-        let written = [PathBuf::from("a.md"), PathBuf::from("b.md")];
-        let vanished = Error::new(
-            ErrorCode::Conflict,
-            format!(
-                "a.md was moved or deleted since it was read{}",
-                store::RETRY
-            ),
-        );
-        let error = moved_after_batch(vanished, &written);
-        assert_eq!(error.code, ErrorCode::Io);
-        assert!(
-            error.message.starts_with(
-                "wrote a.md, b.md, but then a.md was moved or deleted since it was read;"
-            ),
-            "{error}"
-        );
-        assert!(!error.message.contains("retry"), "{error}");
-        let taken = Error::new(ErrorCode::AmbiguousId, "a.md cannot move to archive/a.md");
-        assert_eq!(
-            moved_after_batch(taken, &written).code,
-            ErrorCode::AmbiguousId
-        );
-    }
 
     #[test]
     fn checklist_counts_task_items_outside_fences() {

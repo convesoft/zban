@@ -143,9 +143,11 @@ Git can change files without taking that lock. On file systems without
 hard links, a competing program can create a file after zban checks
 that the name is free.
 
-A multi-file update can stop between renames. If an `io` error reports
-applied changes, inspect those files before retrying. After an interrupted
-close or reopen, run `zban check` to find misplaced files.
+An update can stop between file replacements or after saving a status change
+but before moving the file. If the error lists changes already applied, do
+not repeat the command. Inspect the files and apply only the missing edits.
+Run `zban check` to find misplaced files and `zban check --fix` to move them.
+A directory sync failure after a move leaves the file at its new path.
 
 ## Broken files
 
@@ -352,6 +354,12 @@ status unless an update forces the change. Leave children unchanged.
 Move a closed issue to `.zban/archive/` and set `closed_at` on entry to a closed
 status. Reopening clears the timestamp and moves the file back. Keep archived issues
 available to explicit listings, search, `show`, and relations.
+
+If a move fails after an update writes one or more files, name the written
+files, warn against repeating the command, and point to `zban check --fix`.
+Report a vanished source as `io` and a taken destination as `ambiguous_id`.
+If the move succeeds but the directory sync fails, report the completed move
+without suggesting a repair.
 
 ---
 

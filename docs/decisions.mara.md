@@ -281,7 +281,8 @@ Share a directory lock across a read and take it exclusively for comparisons and
 replacements, moves, or deletions. Compare the entire batch before its first rename.
 Comparing outside the lock loses concurrent writes. A lock file could survive a
 crash. This lock covers neither other checkouts nor editors, and it cannot roll back
-a partial batch.
+a partial batch. Reserve `conflict` for changes detected before the update
+writes any file. Even a single saved append would run twice on retry.
 
 ---
 
@@ -339,6 +340,8 @@ Sync changed directories after releasing the lock, destination first on a move.
 Syncing only file contents can lose a rename on power failure. Holding the lock
 through disk I/O would stall readers. Skip unsupported syncs and report other
 failures as `io` with the applied change. A failed sync does not undo the write.
+If a later rename and the sync both fail, report both failures together.
+List the completed replacements and warn against repeating the command once.
 
 ---
 
