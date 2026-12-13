@@ -116,7 +116,8 @@ fn tools() -> Vec<Tool> {
         tool::<CreateArgs>("create_issue", "Create an issue."),
         tool::<UpdateArgs>(
             "update_issue",
-            "Change an issue's fields, relations or body. The whole update is applied or nothing is.",
+            "Change an issue's fields, relations or body. If an error lists applied changes, \
+             do not repeat the update. Inspect the files and apply only the missing edits.",
         ),
         tool::<DeleteArgs>(
             "delete_issue",

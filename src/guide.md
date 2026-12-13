@@ -1,8 +1,7 @@
 # zban workflow
 
-This project tracks its work in zban issues: Markdown files in `.zban/`, moved
-to `.zban/archive/` when closed. Change them only with
-{{cli}}`zban` commands{{end}}{{mcp}}the zban tools{{end}}. The project's own agent instructions take precedence.
+zban stores Markdown issues in `.zban/` and closed ones in `.zban/archive/`.
+Edit them only with {{cli}}`zban` commands{{end}}{{mcp}}zban tools{{end}}. Project instructions take precedence.
 
 {{cli}}
 Commands print text for people. Add `--json` to get one JSON document with
@@ -18,14 +17,12 @@ may act on another checkout.
 
 ## Track work in zban
 
-- Record work that outlives your current step in issues, not todo lists, plan
-  files or TODO comments.
+- Track work beyond this step in issues, not todo lists, plan files or TODOs.
 - One outcome per issue. Group larger work under an epic with
   `{{param parent}}`, and order steps with `{{param blocked_by}}`.
 - Park planned epics, backlog and human-only work as `draft`: nothing
   under a `draft` is ready.
-- Write bodies for a reader without this conversation: the goal, the context
-  and `- [ ]` task items.
+- Include the goal, context and `- [ ]` tasks for readers without this chat.
 
 ## Before starting
 
@@ -36,13 +33,16 @@ may act on another checkout.
 
 ## While working
 
-- Tick each task item once done, and add items as you find them:
+- Add new tasks and tick completed ones:
   `{{update id=ID replace_old="- [ ] Step" replace_new="- [x] Step"}}`.
-- File unrelated work you discover as a separate issue, then carry on:
+- File unrelated work separately and continue:
   `{{create title="Title" type=bug discovered_from=ID}}`.
-- On a `conflict` error, show the issue again and retry.
-- Fix an issue file that zban skips or reports `unreadable`, such as one with
-  merge conflict markers, by hand until `{{check}}` reports no errors.
+- An update writes nothing on validation failure or `conflict`.
+  On `conflict`, show the issue again before retrying.
+- A disk error can stop an update between writes. If an error lists
+  applied changes, do not repeat the update. Inspect the files and apply
+  only the missing edits. Use `{{check fix}}` for misplaced files.
+- Fix skipped or `unreadable` files by hand until `{{check}}` reports no errors.
 
 ## Finishing
 
@@ -59,9 +59,7 @@ Commit issue files, archive moves included, with the code they describe.
 
 ## Handoffs
 
-A handoff note lets a new session continue unfinished work.
-
-- Write one only when the user asks, while you have the conversation:
+- Write a note for the next session only when asked, before this chat ends:
   `{{update id=ID handoff=TEXT}}`. It replaces any earlier note.
 - Record the commit, branch and whether the tree is clean; what is done, next,
   and blocked or uncertain; rejected approaches; and files touched. Use plain
@@ -104,9 +102,8 @@ and every command takes `-C DIR` to act as if started in `DIR`.
 - `{{synopsis create}}`
 - `{{synopsis update}}`:
   body edits apply in the order `{{param body}}`, replacements,
-  `{{param append}}`, the handoff, and the whole update is applied or nothing
-  is. Each `{{param replace_old}}` text must occur exactly once
-  (`text_not_found`, `text_ambiguous`).
+  `{{param append}}`, then the handoff. Each `{{param replace_old}}` text must
+  occur exactly once (`text_not_found`, `text_ambiguous`).
 - `{{synopsis delete}}`: only for an issue no other issue refers to. To drop
   work, cancel the issue instead.
 - `{{synopsis check}}`: reports problems in `.zban/` with stable codes and
