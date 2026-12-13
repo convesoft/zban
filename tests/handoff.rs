@@ -1,4 +1,4 @@
-//! `VER-HANDOFF`: writing, replacing, removing and reading handoff notes
+//! Writing, replacing, removing and reading handoff notes
 //! through the real `zban` binary.
 
 mod common;
@@ -75,7 +75,7 @@ fn written_at(text: &str, before: &Timestamp) -> String {
     time.to_owned()
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn writes_replaces_and_removes_the_note() {
     let (_dir, root) = project("Intro.\n\n- [x] Step\n");
@@ -145,7 +145,7 @@ fn writes_replaces_and_removes_the_note() {
     );
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn rejects_headings_that_would_end_the_note() {
     let (_dir, root) = project("Intro.\n");
@@ -173,7 +173,7 @@ fn rejects_headings_that_would_end_the_note() {
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn a_handoff_heading_in_a_fenced_code_block_is_ignored() {
     let example = "Example:\n\n```markdown\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n```\n";
@@ -194,7 +194,7 @@ fn a_handoff_heading_in_a_fenced_code_block_is_ignored() {
     assert_eq!(read(&root), format!("{HEADER}\n{example}"));
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn a_body_with_an_unclosed_fence_refuses_the_note() {
     let body = "Example:\n\n```sh\necho open\n";
@@ -224,7 +224,7 @@ fn a_body_with_an_unclosed_fence_refuses_the_note() {
     );
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn a_handoff_heading_after_an_indented_fence_line_is_found() {
     let before_note = "\
@@ -261,7 +261,7 @@ Indented four columns outside a list item, a fence line opens no block:
     assert_eq!(shown(&root, A)["handoff"]["text"], "New\n");
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn several_handoff_sections_make_both_edits_fail() {
     let body = "## Handoff\n\nOne\n\n## Handoff (2026-01-01T00:00:00Z)\n\nTwo\n";
@@ -278,7 +278,7 @@ fn several_handoff_sections_make_both_edits_fail() {
     );
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn show_and_list_report_the_note_and_its_time() {
     let (_dir, root) = project("## Handoff\n\n- Next: undated\n");
@@ -335,7 +335,7 @@ fn show_and_list_report_the_note_and_its_time() {
     assert!(!line(C).contains("handoff"), "{listed}");
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
 #[test]
 fn closing_leaves_the_handoff_untouched() {
     let (_dir, root) = project("Intro.\n");
@@ -354,7 +354,8 @@ fn closing_leaves_the_handoff_untouched() {
     assert_eq!(closed["handoff"], handoff);
 }
 
-// @mara implements VER-HANDOFF
+// @mara verifies REQ-HANDOFF
+// @mara verifies ADR-HANDOFF-ON-ISSUE
 #[test]
 fn prime_and_the_mcp_instructions_carry_no_handoff_notes() {
     let marker = "Unique handoff marker 7f3a";

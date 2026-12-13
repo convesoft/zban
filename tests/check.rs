@@ -1,5 +1,5 @@
-//! `VER-CHECK`: reporting and repairing inconsistencies through the real
-//! `zban` binary, with one broken project for each `DES-CHECK` code.
+//! Reporting and repairing inconsistencies through the real
+//! `zban` binary, with one broken project for each `REQ-CHECK` code.
 
 mod common;
 
@@ -365,7 +365,7 @@ fn corpus() -> Vec<Case> {
     ]
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn each_broken_project_reports_its_code_severity_and_path() {
     let mut covered = BTreeSet::new();
@@ -389,7 +389,7 @@ fn each_broken_project_reports_its_code_severity_and_path() {
     );
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn only_warnings_exit_zero_and_a_clean_project_says_so() {
     let (_dir, root) = project(&[
@@ -435,7 +435,7 @@ fn only_warnings_exit_zero_and_a_clean_project_says_so() {
     assert_eq!(stderr(&output), "");
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn fix_moves_only_misplaced_files_and_deletes_only_temporary_files() {
     let issues = [
@@ -493,7 +493,7 @@ fn fix_moves_only_misplaced_files_and_deletes_only_temporary_files() {
     assert_eq!(check(&root, &[]), (1, remaining));
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn a_misplaced_file_whose_target_is_taken_stays_and_is_reported() {
     let (_dir, root) = project(&[
@@ -534,7 +534,7 @@ fn a_misplaced_file_whose_target_is_taken_stays_and_is_reported() {
     );
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn findings_carry_severity_code_absolute_path_and_message() {
     let (_dir, root) = project(&[
@@ -609,7 +609,7 @@ fn findings_carry_severity_code_absolute_path_and_message() {
     );
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn json_lists_each_finding_with_its_absolute_path() {
     let (_dir, root) = project(&[
@@ -705,7 +705,7 @@ fn json_lists_each_finding_with_its_absolute_path() {
     );
 }
 
-// @mara implements VER-CHECK
+// @mara verifies REQ-CHECK
 #[test]
 fn this_repository_backlog_is_clean() {
     let dir = temp_dir();

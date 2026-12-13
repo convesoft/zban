@@ -15,7 +15,7 @@ const PREFIX_MAX_LEN: usize = 8;
 
 /// A project's ID prefix: 1-8 lowercase ASCII letters or digits, starting with
 /// a letter.
-// @mara implements DES-PROJECT-LAYOUT
+// @mara implements REQ-MERGE-SAFE-IDS
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Prefix(String);
 
@@ -53,7 +53,7 @@ impl fmt::Display for Prefix {
 }
 
 /// An issue ID: `<prefix>-` followed by six characters from [`ALPHABET`].
-// @mara implements DES-ISSUE-ID
+// @mara implements REQ-MERGE-SAFE-IDS
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(String);
 
@@ -82,6 +82,7 @@ impl Id {
     }
 
     /// Draws a fresh ID from operating-system randomness.
+    // @mara implements ADR-RANDOM-IDS
     pub fn generate(prefix: &Prefix) -> Result<Self> {
         let bits = getrandom::u32().map_err(|error| {
             Error::new(

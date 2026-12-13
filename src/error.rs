@@ -1,4 +1,4 @@
-//! Operation errors with the stable codes of `DES-CLI`.
+//! Operation errors with the stable codes of `REQ-JSON-OUTPUT`.
 
 use std::fmt;
 use std::io;
@@ -6,6 +6,7 @@ use std::path::Path;
 
 /// Declares [`ErrorCode`] with the JSON name of each code, and
 /// [`ErrorCode::ALL`], which therefore cannot miss a code.
+// @mara implements REQ-JSON-OUTPUT
 macro_rules! error_codes {
     ($($(#[$doc:meta])* $code:ident => $name:literal,)*) => {
         /// A stable error code that agents can branch on.

@@ -1,7 +1,4 @@
-//! The agent guide (`DES-AGENT-GUIDE`): one template compiled into the
-//! binary and rendered for one surface, naming the operations the way that
-//! surface does: commands for the command line, tools for MCP
-//! (`REQ-AGENT-GUIDE`).
+//! Render the same guide with CLI commands or MCP tools (`REQ-AGENT-GUIDE`).
 //!
 //! The template `guide.md` is Markdown with tags in double braces:
 //!
@@ -41,7 +38,7 @@ pub enum Surface {
 
 /// The MCP server instructions when no project is found where the server
 /// starts.
-// @mara implements DES-AGENT-GUIDE
+// @mara implements REQ-AGENT-GUIDE
 pub const NOTE: &str = "\
 zban tracks issues as Markdown files in `.zban/` directories. No zban project
 was found where this server started, so pass `directory`, the absolute path
@@ -52,7 +49,7 @@ to read the full zban workflow guide for that project.
 const TEMPLATE: &str = include_str!("guide.md");
 
 /// The guide as `surface` delivers it.
-// @mara implements DES-AGENT-GUIDE
+// @mara implements REQ-AGENT-GUIDE
 pub fn render(surface: Surface) -> String {
     let mut guide = String::new();
     // The surface that the text being read is for, inside `{{cli}}` or
@@ -113,7 +110,7 @@ struct Param {
     /// The MCP parameter. The command-line option is `--` followed by the
     /// name with hyphens for underscores, unless `option` names it.
     name: &'static str,
-    /// The command-line option without `--`, where it differs (`DES-MCP-TOOLS`).
+    /// The command-line option without `--`, where it differs (`REQ-MCP-STDIO`).
     option: Option<&'static str>,
     kind: Kind,
     /// Whether it takes several values: a repeatable option, or a list.
@@ -122,7 +119,7 @@ struct Param {
 
 impl Param {
     /// The same parameter, with the command-line option `--{option}`.
-    // @mara implements DES-MCP-TOOLS
+    // @mara implements REQ-MCP-STDIO
     const fn option(self, option: &'static str) -> Self {
         Self {
             option: Some(option),

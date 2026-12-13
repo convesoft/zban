@@ -1,9 +1,9 @@
 //! An update that replaces two issue files, through the real binary: the
 //! issue it names, and another issue that stores a `related` link the update
-//! removes (`DES-ISSUE-FILE`). Both files are compared before either is
+//! removes (`REQ-RELATIONS`). Both files are compared before either is
 //! replaced, so a change to the second file between the load and the save
 //! fails the update with `conflict` and leaves the first file unwritten
-//! (`DES-SHARED-CORE`). The pause point of a debug build
+//! (`ADR-WRITE-LOCK`). The pause point of a debug build
 //! (`ADR-DEBUG-PAUSE-POINT`) holds the process after each temporary file is
 //! written.
 
@@ -232,7 +232,7 @@ impl UpdatedPair {
     }
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn an_update_replaces_both_files_only_after_staging_both() {
     let updated = update_pair(false, &["--append", "Unlinked."], |_, _| {});
@@ -244,7 +244,7 @@ fn an_update_replaces_both_files_only_after_staging_both() {
     assert!(!b.contains("related:"), "{b}");
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn a_second_file_changed_before_the_save_leaves_the_first_unwritten() {
     let edited = "---\ntitle: B edited meanwhile\nstatus: todo\ntype: task\n\
@@ -278,7 +278,7 @@ fn self_linked() -> (tempfile::TempDir, String, PathBuf) {
 
 /// Removing a link from an issue to itself writes the issue once, with the
 /// request's other edits, instead of a second copy of it that drops them.
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-RELATIONS
 #[test]
 fn removing_a_self_link_writes_the_issue_once_with_the_other_edits() {
     let (dir, id, path) = self_linked();
@@ -358,7 +358,7 @@ impl Drop for ReadOnly {
 /// fails with `io` naming the replaced file and saying not to repeat it.
 /// Here B is archived, and the archive becomes read-only once both
 /// temporary files are written.
-// @mara implements VER-ISSUE-FILES
+// @mara verifies ADR-WRITE-LOCK
 #[cfg(unix)]
 #[test]
 fn a_rename_that_fails_after_the_first_names_what_was_replaced() {
@@ -398,8 +398,8 @@ fn a_rename_that_fails_after_the_first_names_what_was_replaced() {
 
 /// A close whose move fails after both files were written says that the
 /// contents are written and how to repair the misplaced file, instead of
-/// advising a retry (`DES-LIFECYCLE`). Here the archive is read-only.
-// @mara implements VER-ISSUE-FILES
+/// advising a retry (`ADR-WRITE-LOCK`). Here the archive is read-only.
+// @mara verifies REQ-AUTO-ARCHIVE
 #[cfg(unix)]
 #[test]
 fn a_move_that_fails_after_both_files_were_written_says_so() {

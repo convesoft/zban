@@ -1,7 +1,7 @@
-//! `VER-CLI`: removing a `related` link that a damaged issue may store fails
+//! Removing a `related` link that a damaged issue may store fails
 //! with `unreadable` or `ambiguous_id` (`REQ-DAMAGED-DATA`), while a link
 //! stored on the readable side is removed, and a link to an unknown issue is
-//! a no-op (`DES-ISSUE-FILE`). Every request goes through the real binary
+//! a no-op. Every request goes through the real binary
 //! and the MCP server.
 
 mod common;
@@ -71,9 +71,9 @@ fn run(dir: &TempDir, args: &[&str]) -> (Option<i32>, Value) {
 
 /// Each request that may leave a link on a damaged issue fails, the same on
 /// both surfaces, and writes nothing. Its fault comes with the relations:
-/// after the body edits and before the closing rules (`DES-CLI`). The same
+/// after the body edits and before the closing rules. The same
 /// requests without the removal fail with the closing rules or succeed.
-// @mara implements VER-CLI
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn removing_a_link_that_a_damaged_issue_may_store_fails_on_both_surfaces() {
     let dir = fixture();
@@ -154,7 +154,7 @@ fn after(change: impl FnOnce(&TempDir)) -> Vec<(PathBuf, Vec<u8>)> {
 /// issue is damaged, and only that issue is written. A link to an unknown
 /// issue is removed where it is stored, and otherwise changes nothing. Both
 /// surfaces leave the same files.
-// @mara implements VER-CLI
+// @mara verifies REQ-RELATIONS
 #[test]
 fn a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored() {
     let before = after(|_| ());
@@ -228,7 +228,7 @@ fn a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored()
 /// removes a link that a damaged issue may store, and writes nothing: in one
 /// fixture the damaged issue is unreadable, in another its ID names two
 /// files of which only one stores the link.
-// @mara implements VER-CLI
+// @mara verifies REQ-BODY-EDITS
 #[test]
 fn a_failed_removal_writes_none_of_the_other_changes() {
     /// Stores a link to `A`, which the request removes.

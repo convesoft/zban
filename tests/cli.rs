@@ -1,4 +1,4 @@
-//! `VER-CLI`: the command-line contract, through the real `zban` binary.
+//! The command-line contract, through the real `zban` binary.
 
 mod common;
 
@@ -76,7 +76,7 @@ fn version_prints_the_package_version() {
     );
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn every_command_prints_one_json_document() {
     let dir = temp_dir();
@@ -193,7 +193,7 @@ fn every_command_prints_one_json_document() {
     assert!(!path.exists());
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn directory_option_behaves_like_starting_there() {
     let (_dir, root) = fixture();
@@ -220,7 +220,7 @@ fn directory_option_behaves_like_starting_there() {
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn init_names_the_enclosing_project() {
     let dir = temp_dir();
@@ -271,7 +271,7 @@ fn init_names_the_enclosing_project() {
     assert_eq!(count(&inner), 0);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-BODY-EDITS
 #[test]
 fn failed_replacements_write_nothing() {
     let (_dir, root) = fixture();
@@ -319,7 +319,7 @@ fn failed_replacements_write_nothing() {
     );
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-BODY-EDITS
 #[test]
 fn append_joins_after_exactly_one_blank_line() {
     let (_dir, root) = project(&[
@@ -344,7 +344,7 @@ fn append_joins_after_exactly_one_blank_line() {
     assert_eq!(body(&root, &open(C)), "First\n\nSecond\n");
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-BODY-EDITS
 #[test]
 fn an_update_is_all_or_nothing() {
     let (_dir, root) = fixture();
@@ -430,7 +430,7 @@ fn an_update_is_all_or_nothing() {
     );
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-BODY-EDITS
 #[test]
 fn body_text_can_come_from_standard_input() {
     let (_dir, root) = fixture();
@@ -463,7 +463,7 @@ fn body_text_can_come_from_standard_input() {
     assert_eq!(body(&root, &open(id)), "- item\n");
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-RELATIONS
 #[test]
 fn relations_change_through_update() {
     let (_dir, root) = fixture();
@@ -510,7 +510,7 @@ fn relations_change_through_update() {
     assert_eq!(updated["discovered_from"], Value::Null);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn an_update_that_changes_nothing_leaves_the_file_alone() {
     let (_dir, root) = project(
@@ -529,7 +529,7 @@ fn an_update_that_changes_nothing_leaves_the_file_alone() {
     assert_eq!(read(&root, &open(A)), before);
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn create_reopen_and_delete_place_files_by_status() {
     let (_dir, root) = fixture();

@@ -1,7 +1,7 @@
 //! The YAML layer of issue headers (`ADR-DEPENDENCIES`).
 //!
 //! `saphyr-parser` reads the header as events. This module accepts only the
-//! plain subset of YAML that `DES-ISSUE-FILE` allows, turns the values into a
+//! plain subset of YAML that `REQ-ONE-FILE` allows, turns the values into a
 //! small tree, and splits the header text into one verbatim entry per top-level
 //! key so that unknown keys can be written back unchanged. Writing never goes
 //! through a generic serializer: [`scalar`] formats each string itself.
@@ -41,6 +41,8 @@ pub(crate) struct Entry {
 /// An empty header has no entries. The error describes why the header is
 /// unparseable; its line numbers count from `first_line`, the file line on
 /// which the header text starts.
+// @mara implements REQ-ONE-FILE
+// @mara implements REQ-PRESERVE-CONTENT
 pub(crate) fn parse_header(text: &str, first_line: usize) -> Result<Vec<Entry>, String> {
     let line_offset = first_line - 1;
     let events = Parser::new_from_str(text)
@@ -248,7 +250,7 @@ fn dedent(line: &str, column: usize) -> &str {
 
 /// Formats a string as a YAML scalar: plain when a YAML 1.2 parser reads it
 /// back as the same string, double-quoted otherwise.
-// @mara implements DES-ISSUE-FILE
+// @mara implements REQ-ONE-FILE
 pub(crate) fn scalar(value: &str) -> String {
     if plain_round_trips(value) {
         value.to_owned()

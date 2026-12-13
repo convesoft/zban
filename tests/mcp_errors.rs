@@ -1,5 +1,4 @@
-//! `VER-SURFACE-PARITY`: errors on both surfaces, usage failures and the
-//! parameters MCP refuses.
+//! CLI and MCP errors, including unsupported tool parameters.
 
 mod common;
 
@@ -10,7 +9,7 @@ use common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
 use common::{snapshot, stdout, temp_dir, zban};
 use serde_json::{Value, json};
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn invalid_arguments_give_the_same_error_codes() {
     let mut s = Surfaces::new();
@@ -153,7 +152,7 @@ fn invalid_arguments_give_the_same_error_codes() {
 /// A well-formed ID that names no issue fails with `not_found` and the same
 /// message on both surfaces, hinting at another branch or worktree; a value
 /// that cannot be an ID gets its own explanation instead.
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn an_unknown_id_hints_at_another_branch_or_worktree_on_both_surfaces() {
     let mut s = Surfaces::new();
@@ -210,7 +209,7 @@ fn an_unknown_id_hints_at_another_branch_or_worktree_on_both_surfaces() {
 
 /// Replacement texts that do not pair up, and a value both set and removed,
 /// fail with `usage` in words that name each surface's parameters.
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn unpaired_replacements_and_set_and_removed_values_are_usage_errors() {
     let mut s = Surfaces::new();
@@ -265,7 +264,7 @@ fn unpaired_replacements_and_set_and_removed_values_are_usage_errors() {
 /// `create_issue` and `list_issues` name the repeatable `--tag` after the
 /// issue field, and `list_issues` names `--not-tag` to match, refusing the
 /// singular names `tag` and `not_tag` like any unknown parameter.
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn create_and_list_take_tags_and_not_tags_and_refuse_the_singular() {
     let dir = temp_dir();
@@ -314,7 +313,7 @@ fn create_and_list_take_tags_and_not_tags_and_refuse_the_singular() {
 
 /// Usage failures that only MCP has: a relative `directory`, and tools that
 /// do not exist.
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn a_relative_directory_is_rejected() {
     let dir = temp_dir();
@@ -336,7 +335,7 @@ fn a_relative_directory_is_rejected() {
     assert_eq!(snapshot(root, &[]), before);
 }
 
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-MCP-STDIO
 #[test]
 fn mcp_takes_no_json_option() {
     let dir = temp_dir();

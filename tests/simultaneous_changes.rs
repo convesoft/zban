@@ -1,4 +1,4 @@
-//! `VER-ISSUE-FILES`: simultaneous changes to one issue, through the real
+//! Simultaneous changes to one issue, through the real
 //! binary.
 
 mod common;
@@ -50,7 +50,7 @@ fn run(dir: &Path, args: &[&str]) -> Result<Value, String> {
     }
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn parallel_updates_of_one_issue_lose_none() {
     let dir = temp_dir();
@@ -146,7 +146,7 @@ fn assert_wait(mut running: Vec<(String, File, Child)>) {
     }
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies ADR-WRITE-LOCK
 #[test]
 fn replacing_moving_and_deleting_wait_for_the_lock() {
     let (updating, updated) = project_with(&["Updated"]);
@@ -182,7 +182,7 @@ fn replacing_moving_and_deleting_wait_for_the_lock() {
     assert!(archived.exists());
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies ADR-WRITE-LOCK
 #[test]
 fn reads_wait_for_a_write_but_not_for_another_read() {
     let (showing, shown) = project_with(&["Shown"]);
@@ -280,7 +280,7 @@ fn assert_reads_find_issue(
     changes
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn reads_see_an_issue_that_another_process_replaces() {
     let (fixture, id) = project_with(&["Replaced"]);
@@ -295,7 +295,7 @@ fn reads_see_an_issue_that_another_process_replaces() {
     assert!(replacements > 0);
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn reads_see_an_issue_that_another_process_closes_and_reopens() {
     let (fixture, id) = project_with(&["Moved"]);

@@ -1,4 +1,4 @@
-//! `VER-AGENT-GUIDE`: the agent guide that `zban prime` prints and that
+//! The agent guide that `zban prime` prints and that
 //! `zban mcp` sends as its instructions, through the real `zban` binary.
 
 mod common;
@@ -22,7 +22,7 @@ const SNAPSHOT: &str = "tests/snapshots/prime.md";
 const MCP_SNAPSHOT: &str = "tests/snapshots/mcp.md";
 
 /// The most characters the MCP server instructions may hold
-/// (`DES-AGENT-GUIDE`), with a margin under the 4,096 at which Claude Code
+/// (`REQ-AGENT-GUIDE`), with a margin under the 4,096 at which Claude Code
 /// truncates them.
 const MCP_BUDGET: usize = 3_800;
 
@@ -30,7 +30,7 @@ const MCP_BUDGET: usize = 3_800;
 /// `prime` and `mcp` set up agents rather than serve them.
 const SETUP_COMMANDS: &[&str] = &["init", "prime", "mcp", "help"];
 
-/// The sections of `DES-AGENT-GUIDE`.
+/// Required sections of the agent guide.
 const SECTIONS: &[&str] = &[
     "## Track work in zban",
     "## Before starting",
@@ -220,7 +220,7 @@ fn options(invocation: &str) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn prime_prints_the_guide_inside_a_project() {
     let (_dir, root) = empty_project();
@@ -236,7 +236,7 @@ fn prime_prints_the_guide_inside_a_project() {
     assert_eq!(json, json!({ "guide": expected }));
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn prime_prints_nothing_outside_a_project() {
     let outside = temp_dir();
@@ -265,7 +265,7 @@ fn prime_prints_nothing_outside_a_project() {
     assert_eq!(json, json!({ "guide": expected }));
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn prime_counts_a_project_with_an_invalid_configuration() {
     let dir = temp_dir();
@@ -282,7 +282,7 @@ fn prime_counts_a_project_with_an_invalid_configuration() {
     );
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn prime_fails_for_a_missing_directory() {
     let outside = temp_dir();
@@ -292,7 +292,7 @@ fn prime_fails_for_a_missing_directory() {
     assert_eq!(json["error"]["code"], "io");
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_vocabulary_equals_the_code() {
     for guide in guides() {
@@ -333,7 +333,7 @@ fn vocabulary_equals_the_code(guide: &str) {
     );
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_names_only_commands_and_options_that_exist() {
     let commands = commands();
@@ -375,7 +375,7 @@ fn guide_names_only_commands_and_options_that_exist() {
     );
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_lists_every_command_agents_use() {
     let guide = guide();
@@ -396,7 +396,7 @@ fn guide_lists_every_command_agents_use() {
     }
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_covers_its_sections_within_150_lines() {
     for guide in guides() {
@@ -410,7 +410,7 @@ fn guide_covers_its_sections_within_150_lines() {
     }
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_parks_work_that_must_not_start_as_draft() {
     for guide in guides() {
@@ -426,7 +426,7 @@ fn guide_parks_work_that_must_not_start_as_draft() {
     }
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn mcp_guide_fits_the_instructions_budget() {
     let length = mcp_guide().chars().count();
@@ -436,7 +436,7 @@ fn mcp_guide_fits_the_instructions_budget() {
     );
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn mcp_server_sends_the_guide_inside_a_project() {
     let (_dir, root) = empty_project();
@@ -460,7 +460,7 @@ fn mcp_server_sends_the_guide_inside_a_project() {
     assert_eq!(instructions(invalid.path(), &[]), sent);
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn mcp_server_sends_a_short_note_outside_a_project() {
     let outside = temp_dir();
@@ -472,7 +472,7 @@ fn mcp_server_sends_a_short_note_outside_a_project() {
     assert!(!note.contains("## "), "{note}");
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_names_only_tools_and_parameters_that_exist() {
     let schemas = tool_schemas();
@@ -506,7 +506,7 @@ fn guide_names_only_tools_and_parameters_that_exist() {
     );
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_lists_every_option_of_each_command() {
     let guide = guide();
@@ -538,7 +538,7 @@ fn guide_lists_every_option_of_each_command() {
         // The tool takes the same options as parameters, named with
         // underscores, besides `directory` and the positional arguments.
         // `--tag` is `tags`, like the issue field, and `--not-tag` is
-        // `not_tags` (`DES-MCP-TOOLS`).
+        // `not_tags` (`REQ-MCP-STDIO`).
         let (tool, schema) = schemas
             .iter()
             .find(|(tool, _)| tool.split('_').next() == Some(command.as_str()))
@@ -600,7 +600,7 @@ fn recommended_line() -> String {
     documented[start..end].to_owned()
 }
 
-// @mara implements VER-AGENT-GUIDE
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn setup_line_names_the_heading_the_guide_starts_with() {
     let line = recommended_line();
@@ -614,9 +614,10 @@ fn setup_line_names_the_heading_the_guide_starts_with() {
     assert!(!note.contains("# zban workflow"), "{note}");
 }
 
-/// For `VAL-DOGFOOD`: this repository's `AGENTS.md` loads the guide with the
+/// This repository's `AGENTS.md` loads the guide with the
 /// line that `docs/agents.mara.md` recommends, as a paragraph of its own, and
 /// `zban prime` prints the guide here.
+// @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn this_repository_loads_the_guide() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

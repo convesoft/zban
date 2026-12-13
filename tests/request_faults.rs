@@ -1,6 +1,4 @@
-//! `VER-CLI` and `VER-SURFACE-PARITY`: a `create` or `update` request with
-//! several faults fails with the first fault in the order of `DES-CLI`, the
-//! same on the command line and over MCP, and writes nothing.
+//! CLI and MCP report the same first fault and leave all files untouched.
 
 mod common;
 
@@ -20,8 +18,7 @@ const UNKNOWN: &str = "zb-000000";
 /// Each request with several faults, given to both surfaces, and the error
 /// code it must fail with. The comments name the code each request got
 /// before values were checked first.
-// @mara implements VER-CLI
-// @mara implements VER-SURFACE-PARITY
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
     let dir = temp_dir();
@@ -286,7 +283,7 @@ fn the_first_fault_in_the_documented_order_wins_on_both_surfaces() {
 /// archive cannot be listed, a request with an invalid value fails with
 /// `invalid_value`, and the same request with valid values fails with `io`
 /// from loading. Nothing is written.
-// @mara implements VER-CLI
+// @mara verifies REQ-SURFACE-PARITY
 #[test]
 fn values_are_checked_before_the_project_is_loaded() {
     let dir = temp_dir();

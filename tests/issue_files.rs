@@ -1,4 +1,4 @@
-//! `VER-ISSUE-FILES`: issue files round-trip through the core library.
+//! Issue files round-trip through the core library.
 
 mod common;
 
@@ -38,7 +38,7 @@ fn rewrite_all(project: &Project) -> Vec<String> {
     changed
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn repository_backlog_is_written_back_byte_identical() {
     let dir = temp_dir();
@@ -101,7 +101,8 @@ closed_at: 2026-11-12T08:30:00Z
 
 Duplicate.";
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
+// @mara verifies ADR-MERGE-FRIENDLY-FORMAT
 #[test]
 fn canonical_files_are_written_back_byte_identical() {
     let (_dir, project) = library_project(&[
@@ -153,7 +154,7 @@ fn canonical_files_are_written_back_byte_identical() {
     assert_eq!(issue.body, "## Reasons for Cancelling\n\nDuplicate.");
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn metadata_updates_keep_body_bytes_and_unknown_keys() {
     let body = "Body with ---\n---\ntrailing spaces   \nCRLF line\r\n\n\n```yaml\ntitle: not a header\n```";
@@ -204,7 +205,7 @@ reviewers: [ana, bo]
     assert_eq!(reloaded.issue, Some(issue));
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn hand_written_header_is_rewritten_in_canonical_form() {
     let hand_written = "\
@@ -272,7 +273,7 @@ fn rewrite_unchanged(project: &Project, id: &str) -> String {
 /// indented. `zban check` accepts each file, and a status update through the
 /// real binary writes every unknown entry back as it was read: the same lines
 /// without the header's indentation.
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn unknown_block_scalars_survive_an_update_in_indented_headers() {
     // Unknown entries written before `status:` and after `created_at:`, and
@@ -357,7 +358,7 @@ fn unknown_block_scalars_survive_an_update_in_indented_headers() {
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn titles_that_look_like_other_yaml_survive_a_write_and_a_read() {
     let (_dir, project) = library_project(&[]);
@@ -428,7 +429,7 @@ fn titles_that_look_like_other_yaml_survive_a_write_and_a_read() {
     assert_eq!(header_line("a #b"), "title: \"a #b\"");
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn blank_line_after_the_header_is_not_part_of_the_body() {
     let header = "---\ntitle: T\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n";
@@ -458,7 +459,7 @@ fn blank_line_after_the_header_is_not_part_of_the_body() {
     assert!(text.ends_with("Z\n---\n"), "{text:?}");
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-FIXED-VOCABULARY
 #[test]
 fn values_outside_the_vocabulary_are_rejected() {
     for (result, word) in [
@@ -481,7 +482,7 @@ fn values_outside_the_vocabulary_are_rejected() {
     );
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn create_and_update_reject_invalid_values_without_writing() {
     let (_dir, project) = library_project(&[]);
@@ -546,7 +547,7 @@ fn create_and_update_reject_invalid_values_without_writing() {
     assert!(!project.archive_dir().exists());
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn loading_reports_each_broken_file_and_keeps_the_others() {
     let valid = "---\ntitle: T\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n";
@@ -729,7 +730,7 @@ fn loading_reports_each_broken_file_and_keeps_the_others() {
     );
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn concurrent_change_fails_with_conflict_and_survives() {
     let (_dir, project) = library_project(&[]);
@@ -764,7 +765,7 @@ fn concurrent_change_fails_with_conflict_and_survives() {
 /// Runs of `zban update` racing on one issue: a run whose file another run
 /// replaced after its read fails with `conflict` and writes nothing, so the
 /// other change survives.
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn update_fails_with_conflict_when_another_run_replaced_the_file() {
     let (_dir, project) = library_project(&[]);
@@ -797,7 +798,7 @@ fn update_fails_with_conflict_when_another_run_replaced_the_file() {
 /// path names another inode afterwards and the original file is never
 /// written in place: a second name for it keeps the old bytes. That is what
 /// keeps an interrupted update from leaving a partial issue.
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn update_renames_a_new_file_over_the_issue() {
     let (_dir, project) = library_project(&[]);
@@ -832,7 +833,7 @@ fn update_renames_a_new_file_over_the_issue() {
     assert_no_temporary_files(&project.archive_dir());
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn create_never_replaces_an_existing_file() {
     let (_dir, project) = library_project(&[]);
@@ -861,7 +862,7 @@ fn create_never_replaces_an_existing_file() {
     assert_no_temporary_files(&project.dir());
 }
 
-// @mara implements VER-ISSUE-FILES
+// @mara verifies REQ-ONE-FILE
 #[test]
 fn init_that_cannot_write_its_configuration_leaves_no_zban() {
     let dir = temp_dir();

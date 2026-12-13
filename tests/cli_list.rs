@@ -1,4 +1,4 @@
-//! `VER-CLI`: listing, its filters and `child_counts`, through the real
+//! Listing, its filters and `child_counts`, through the real
 //! `zban` binary.
 
 mod common;
@@ -10,7 +10,7 @@ use common::{
 };
 use serde_json::{Value, json};
 
-// @mara implements VER-CLI
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn list_filters_select_issues_in_listing_order() {
     let (_dir, root) = fixture();
@@ -72,7 +72,7 @@ fn list_filters_select_issues_in_listing_order() {
 /// `cli`. The test adds H, a ready task carrying `cli`, so that ready work
 /// holds an issue each exclusion keeps and one it drops. Each case keeps some
 /// issues and drops others.
-// @mara implements VER-CLI
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn list_not_tag_leaves_out_issues_carrying_an_excluded_tag() {
     const H: &str = "zb-hhhhhh";
@@ -119,7 +119,7 @@ fn list_not_tag_leaves_out_issues_carrying_an_excluded_tag() {
     }
 
     // A value that no issue could carry is refused, in `--tag` as in
-    // `--not-tag`, like an unknown status (`DES-CLI`).
+    // `--not-tag`, like an unknown status (`REQ-LIST-FILTERS`).
     let before = snapshot(&root.join(".zban"), &[]);
     for args in [
         &["list", "--not-tag", "Bad Tag"][..],
@@ -135,7 +135,7 @@ fn list_not_tag_leaves_out_issues_carrying_an_excluded_tag() {
 
 /// `-s`, `-t` and `-p` are short for `--status`, `--type` and `--priority`
 /// in `list`, as in `create` and `update`.
-// @mara implements VER-CLI
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn list_short_options_select_what_the_long_options_select() {
     let (_dir, root) = fixture();
@@ -174,7 +174,7 @@ fn list_short_options_select_what_the_long_options_select() {
 
 /// `list --parent` resolves its ID as `show` does, so a parent that cannot
 /// be shown fails with the same code instead of listing nothing.
-// @mara implements VER-CLI
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn list_parent_fails_on_an_issue_show_cannot_find() {
     let (_dir, root) = fixture();
@@ -210,7 +210,7 @@ fn list_parent_fails_on_an_issue_show_cannot_find() {
     }
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn child_counts_count_direct_children_only() {
     let (_dir, root) = fixture();
@@ -266,7 +266,7 @@ fn child_counts_count_direct_children_only() {
     assert_eq!(text.matches("child_counts").count(), 1, "{text}");
 }
 
-// @mara implements VER-CLI
+// @mara verifies REQ-DAMAGED-DATA
 #[test]
 fn an_ambiguous_child_is_left_out_of_child_counts_but_blocks_closing() {
     let (_dir, root) = project(&[

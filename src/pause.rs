@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::error::{Error, Result};
 
 /// The directory that `ZBAN_TEST_PAUSE` names, when it is set and not empty.
+// @mara enforces ADR-DEBUG-PAUSE-POINT
 #[cfg(debug_assertions)]
 fn directory() -> Option<OsString> {
     std::env::var_os("ZBAN_TEST_PAUSE").filter(|value| !value.is_empty())
@@ -30,7 +31,7 @@ fn directory() -> Option<OsString> {
 /// written, and waits until it is gone. Fails with `io`, naming `paused`, when
 /// the marker cannot be created, removing its own temporary file, or when
 /// whether it is gone cannot be told.
-// @mara implements DES-SHARED-CORE
+// @mara implements ADR-DEBUG-PAUSE-POINT
 pub(crate) fn pause(temporary: &Path) -> Result<()> {
     static STAGED: AtomicU64 = AtomicU64::new(0);
     let Some(directory) = directory().map(PathBuf::from) else {

@@ -1,4 +1,4 @@
-//! The handoff note in an issue body (`DES-HANDOFF`): the section whose
+//! The handoff note in an issue body (`REQ-HANDOFF`): the section whose
 //! heading line is `## Handoff` or `## Handoff (<timestamp>)`, running to the
 //! next level 1 or 2 heading or to the end of the body. Headings inside
 //! fenced code blocks do not count.
@@ -22,7 +22,7 @@ pub struct Handoff {
 
 impl Handoff {
     /// The note in `body`: its first handoff section, if it has one.
-    // @mara implements DES-HANDOFF
+    // @mara implements REQ-HANDOFF
     pub fn of(body: &str) -> Option<Self> {
         let section = sections(body).into_iter().next()?;
         let text = &body[section.text.clone()];
@@ -35,7 +35,8 @@ impl Handoff {
 
 /// `body` with its handoff section replaced in place by a note holding
 /// `text`, written at `now`, or with the note appended after a blank line.
-// @mara implements DES-HANDOFF
+// @mara implements ADR-HANDOFF-ON-ISSUE
+// @mara implements REQ-HANDOFF
 pub(crate) fn write(body: &str, text: &str, now: &Timestamp) -> Result<String> {
     let text = stored(text);
     if text.is_empty() {
@@ -80,7 +81,7 @@ pub(crate) fn write(body: &str, text: &str, now: &Timestamp) -> Result<String> {
 /// `body` without its handoff section. When the section ends the body, the
 /// blank lines before it go too, so the body ends as it did before the note
 /// was appended.
-// @mara implements DES-HANDOFF
+// @mara implements REQ-HANDOFF
 pub(crate) fn remove(body: &str) -> Result<String> {
     Ok(match only(body)? {
         None => body.to_owned(),

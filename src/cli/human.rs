@@ -8,7 +8,7 @@ use zban::operations::{Initialized, IssueDetail, IssueView, ListedIssue};
 use zban::{Finding, Id, Timestamp};
 
 /// The line printed by `init`, and a note naming the enclosing project of a
-/// nested one (`DES-PROJECT-LAYOUT`).
+/// nested one (`REQ-ONE-FILE`).
 pub fn initialized(initialized: &Initialized) -> String {
     let mut text = format!(
         "Created {} with ID prefix {}\n",
@@ -31,7 +31,7 @@ pub fn changed(verb: &str, issue: &IssueView) -> String {
 
 /// One line per issue: ID, status, priority, type, title, checklist
 /// progress, child progress and the age of the handoff note.
-// @mara implements DES-CLI
+// @mara implements REQ-CLOSE-CHECKLIST
 pub fn list(issues: &[ListedIssue]) -> String {
     if issues.is_empty() {
         return "No issues.\n".to_owned();
@@ -76,7 +76,7 @@ pub fn show(issues: &[IssueDetail]) -> String {
     shown.join("\n")
 }
 
-// @mara implements DES-CLI
+// @mara implements REQ-HANDOFF
 fn detail(detail: &IssueDetail) -> String {
     let issue = &detail.issue;
     let mut text = format!("{}: {}\n", issue.id, issue.title);
@@ -160,8 +160,8 @@ fn age(time: &Timestamp) -> String {
 
 /// One line per finding: `<path>: <severity>: <message> [<code>]`, with the
 /// path relative to the working directory when it lies below it. A clean
-/// check prints `No problems found.` (`DES-CHECK`).
-// @mara implements DES-CHECK
+/// check prints `No problems found.` (`REQ-CHECK`).
+// @mara implements REQ-CHECK
 pub fn findings(findings: &[Finding]) -> String {
     if findings.is_empty() {
         return "No problems found.\n".to_owned();

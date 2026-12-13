@@ -1,7 +1,4 @@
-//! What every command prints (`REQ-JSON-OUTPUT`): with `--json` exactly one
-//! JSON document on standard output, otherwise text for humans with warnings
-//! and errors on standard error. Failures print the error object of
-//! `DES-CLI`, and each error code maps to an exit status here.
+//! Command output and exit statuses. In text mode, warnings and errors go to stderr.
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
@@ -59,6 +56,7 @@ fn exit_status(code: ErrorCode) -> u8 {
 }
 
 /// Prints the outcome of a command and returns its exit status.
+// @mara implements REQ-JSON-OUTPUT
 pub fn finish(json: bool, outcome: Result<Reply>) -> ExitCode {
     let reply = match outcome {
         Ok(reply) => reply,

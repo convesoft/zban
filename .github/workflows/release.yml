@@ -121,6 +121,7 @@ jobs:
             echo "dist_tag=$DIST_TAG"
           } >> "$GITHUB_OUTPUT"
 
+      # @mara enforces ADR-NPM-DISTRIBUTION
       - name: Pack main npm package (@convesoft/zban)
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -196,6 +197,7 @@ jobs:
       # runner runs the x86_64 binary under Rosetta 2, which the image has. If
       # Rosetta is missing and cannot be installed, that binary is not
       # smoke-tested, rather than failing the release.
+      # @mara verifies ADR-RUST-BINARY
       - name: Smoke-test the binaries
         shell: bash
         run: |
@@ -226,6 +228,7 @@ jobs:
       # (ADR-DEBUG-PAUSE-POINT): no binary holds the bytes `ZBAN_TEST_`, the
       # start of every test hook's variable, and on the runner's own target a
       # write with ZBAN_TEST_PAUSE set ends without creating `paused`.
+      # @mara enforces ADR-DEBUG-PAUSE-POINT
       - name: Check that the binaries hold no test hooks
         shell: bash
         env:
@@ -334,6 +337,7 @@ jobs:
                 ;;
             esac
           done
+      # @mara enforces ADR-RUST-BINARY
       - name: Package release archives and platform npm packages
         shell: bash
         env:
@@ -390,6 +394,7 @@ jobs:
         with:
           name: zban-npm-main
           path: ${{ runner.temp }}/npm-main
+      # @mara verifies ADR-NPM-DISTRIBUTION
       - name: Smoke-test packed npm packages locally
         shell: bash
         env:

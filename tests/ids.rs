@@ -1,4 +1,4 @@
-//! `VER-ID-GENERATION`: IDs are random, merge-safe and never reused locally.
+//! Random IDs and collision checks in the active and archived backlog.
 
 mod common;
 
@@ -19,7 +19,7 @@ fn matches_id_pattern(prefix: &str, id: &str) -> bool {
         .is_some_and(|random| random.chars().count() == 6 && random.chars().all(in_class))
 }
 
-// @mara implements VER-ID-GENERATION
+// @mara verifies REQ-MERGE-SAFE-IDS
 #[test]
 fn generated_ids_match_the_pattern() {
     for prefix in ["zb", "web", "a1b2c3d4"] {
@@ -46,7 +46,7 @@ fn generated_ids_match_the_pattern() {
     }
 }
 
-// @mara implements VER-ID-GENERATION
+// @mara verifies REQ-MERGE-SAFE-IDS
 #[test]
 fn create_draws_again_when_the_id_exists_in_either_directory() {
     let dir = temp_dir();
@@ -83,7 +83,7 @@ fn create_draws_again_when_the_id_exists_in_either_directory() {
     assert_eq!(project.load().unwrap().len(), 4);
 }
 
-// @mara implements VER-ID-GENERATION
+// @mara verifies REQ-MERGE-SAFE-IDS
 #[test]
 fn init_without_prefix_writes_zb() {
     let dir = temp_dir();
@@ -105,7 +105,7 @@ fn init_without_prefix_writes_zb() {
     );
 }
 
-// @mara implements VER-ID-GENERATION
+// @mara verifies REQ-MERGE-SAFE-IDS
 #[test]
 fn init_rejects_an_invalid_prefix_without_creating_zban() {
     let dir = temp_dir();
@@ -120,7 +120,7 @@ fn init_rejects_an_invalid_prefix_without_creating_zban() {
 
 /// `RISK-ID-COLLISION`: 2^30 IDs per prefix, so a thousand issues created on
 /// each of two branches collide with a probability of about 0.1%.
-// @mara implements VER-ID-GENERATION
+// @mara verifies ADR-RANDOM-IDS
 #[test]
 fn collision_analysis_holds_for_the_alphabet_and_length() {
     let distinct: HashSet<_> = ALPHABET.iter().collect();
