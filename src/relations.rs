@@ -359,6 +359,12 @@ impl<'a> Graph<'a> {
                 None => Ok(()),
             };
         };
+        if let Some(old) = before
+            && old.parent == after.parent
+            && after.blocked_by.iter().all(|b| old.blocked_by.contains(b))
+        {
+            return Ok(());
+        }
         // Listing order breaks ties between siblings. Each issue keeps its blocker order.
         let issues = self.issues();
         Self::check_cycles(&issues, id, after, added)?;

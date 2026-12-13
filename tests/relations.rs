@@ -539,6 +539,19 @@ fn cycles_and_blockers_on_ancestors_fail_with_cycle() {
 
 // @mara verifies REQ-RELATIONS
 #[test]
+fn checking_an_id_without_a_previous_issue_still_detects_cycles() {
+    let (_dir, project) = fixture();
+    update(&project, A, |issue| issue.blocked_by.push(id(B)));
+    let files = project.load().unwrap();
+    let graph = Graph::new(&files);
+    let a = graph.resolve(&id(A)).unwrap();
+    graph.check(Some(a.id), Some(a.issue), a.issue).unwrap();
+    let error = graph.check(Some(a.id), None, a.issue).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Cycle);
+}
+
+// @mara verifies REQ-RELATIONS
+#[test]
 fn existing_cycles_do_not_block_unrelated_changes() {
     // A cycle that arrived with a merge, which only `zban check` reports.
     let dir = temp_dir();
