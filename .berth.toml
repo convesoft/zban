@@ -1,0 +1,23 @@
+skip = [
+  "* {--help,-h,--version,-V}",
+  "nx {show,graph,watch,format:check}",
+  "nx {--watch,--watch=true}",
+]
+
+shared = [
+  "cargo {build,b,check,c,clippy,test,t,doc,d,rustc,run,r}",
+  "cargo nextest run",
+  "nx {build,test,lint,check,run-many,affected}",
+  "nx *:{build,test,lint,check}",
+  "nx *:{build,test,lint,check}:*",
+]
+
+exclusive = [
+  "cargo bench",
+  "hyperfine",
+  "nx bench",
+  "nx *:bench",
+  "nx *:bench:*",
+  "nx {-t,--target,--targets} *bench*",
+  "nx {-t,--target,--targets}=*bench*",
+]
