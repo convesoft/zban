@@ -1,6 +1,6 @@
 ---
 title: Split src/store.rs into the store, its write primitives and its tests
-status: todo
+status: cancelled
 type: task
 priority: deferred
 tags:
@@ -11,6 +11,7 @@ blocked_by:
   - zb-sqj01y
   - zb-t9rzyz
 created_at: 2026-12-01T12:03:37Z
+closed_at: 2026-12-13T17:00:49Z
 ---
 
 Found by the architecture audit after milestone zb-ybvth5, at 54b2b94. Structural debt. Wave: split, after the issues that change `src/store.rs`.
@@ -27,3 +28,7 @@ Found by the architecture audit after milestone zb-ybvth5, at 54b2b94. Structura
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, with the same test names as before
 - [ ] `pnpm mara schema validate` and `pnpm mara project validate` report 0 errors
 - [ ] `zban check` reports no errors
+
+## Reasons for Cancelling
+
+File length alone does not justify moving the write path and its tests. Revisit the split if a specific change needs it.

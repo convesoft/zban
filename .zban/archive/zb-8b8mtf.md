@@ -1,12 +1,13 @@
 ---
 title: Say whether REQ-BODY-EDITS and REQ-NO-LOST-UPDATES should state the limits of a write that replaces several files
-status: todo
+status: cancelled
 type: task
 tags:
   - maintainer
   - question
 discovered_from: zb-28k32g
 created_at: 2026-12-01T11:52:48Z
+closed_at: 2026-12-13T17:01:31Z
 ---
 
 A question for the maintainer, raised by the review of zb-28k32g (pull request #82). The orchestrator went ahead with its recommendation, provisionally.
@@ -28,3 +29,7 @@ Undoing the replacements, a journal, a second existence check before each rename
 ## Tasks
 
 - [ ] The maintainer has chosen an option, and the answer is recorded here and, for option 2, in the two requirements
+
+## Reasons for Cancelling
+
+The maintainer will review the multi-file write limits in zb-w9383v. The choice remains open.

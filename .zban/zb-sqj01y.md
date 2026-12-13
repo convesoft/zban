@@ -2,10 +2,7 @@
 title: Compare the file's bytes under the lock before moving it
 status: todo
 type: bug
-priority: deferred
-tags:
-  - deferred
-  - backlog
+priority: high
 blocked_by:
   - zb-k9w0th
 created_at: 2026-12-01T12:03:37Z
