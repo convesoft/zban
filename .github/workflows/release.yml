@@ -446,6 +446,11 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
       DIST_TAG: ${{ needs.prepare.outputs.dist_tag }}
+      PLATFORM_PACKAGES: >-
+        zban-linux-x64
+        zban-linux-arm64
+        zban-darwin-arm64
+        zban-darwin-x64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -483,14 +488,8 @@ jobs:
           do
             test -f "dist/zban-$target.tar.gz"
           done
-          for pkg in \
-            convesoft-zban \
-            convesoft-zban-linux-x64 \
-            convesoft-zban-linux-arm64 \
-            convesoft-zban-darwin-arm64 \
-            convesoft-zban-darwin-x64
-          do
-            test -f "dist/$pkg-$VERSION.tgz"
+          for pkg in zban $PLATFORM_PACKAGES; do
+            test -f "dist/convesoft-$pkg-$VERSION.tgz"
           done
           (cd dist && sha256sum zban-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
 
@@ -499,14 +498,8 @@ jobs:
         run: |
           set -euo pipefail
           npm --version
-          for pkg in \
-            convesoft-zban-linux-x64 \
-            convesoft-zban-linux-arm64 \
-            convesoft-zban-darwin-arm64 \
-            convesoft-zban-darwin-x64 \
-            convesoft-zban
-          do
-            npm publish "./dist/$pkg-$VERSION.tgz" --dry-run --access public --tag "$DIST_TAG"
+          for pkg in $PLATFORM_PACKAGES zban; do
+            npm publish "./dist/convesoft-$pkg-$VERSION.tgz" --dry-run --access public --tag "$DIST_TAG"
           done
 
       - name: Preview GitHub Release notes (dry run)
@@ -515,15 +508,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm nx release changelog "$VERSION" --dry-run
 
-      - name: Publish platform npm packages via OIDC Trusted Publishing
+      # @mara enforces ADR-NPM-DISTRIBUTION
+      - name: Publish platform packages then @convesoft/zban via OIDC Trusted Publishing
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           npm --version
 
           publish_or_verify() {
-            local package_name=$1
-            local tarball=$2
+            local package_name="@convesoft/$1"
+            local tarball="./dist/convesoft-$1-$VERSION.tgz"
             local expected actual
             expected=$(sha1sum "$tarball" | cut -d ' ' -f 1)
             if actual=$(npm view "$package_name@$VERSION" dist.shasum --json 2>/dev/null \
@@ -538,55 +532,28 @@ jobs:
             fi
           }
 
-          for package_name in \
-            @convesoft/zban-linux-x64 \
-            @convesoft/zban-linux-arm64 \
-            @convesoft/zban-darwin-arm64 \
-            @convesoft/zban-darwin-x64
-          do
-            slug=${package_name#@convesoft/}
-            publish_or_verify "$package_name" "./dist/convesoft-$slug-$VERSION.tgz"
-          done
-
-      - name: Wait for platform npm packages to become visible
-        if: ${{ !inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 60); do
-            missing=0
-            for package_name in \
-              @convesoft/zban-linux-x64 \
-              @convesoft/zban-linux-arm64 \
-              @convesoft/zban-darwin-arm64 \
-              @convesoft/zban-darwin-x64
-            do
-              npm view "$package_name@$VERSION" version > /dev/null 2>&1 || missing=1
+          wait_for_platforms() {
+            local attempt missing pkg
+            for attempt in $(seq 1 60); do
+              missing=0
+              for pkg in $PLATFORM_PACKAGES; do
+                npm view "@convesoft/$pkg@$VERSION" version > /dev/null 2>&1 || missing=1
+              done
+              if [ "$missing" -eq 0 ]; then
+                return 0
+              fi
+              echo "Platform packages still propagating on npm (attempt $attempt/60)"
+              sleep 30
             done
-            if [ "$missing" -eq 0 ]; then
-              exit 0
-            fi
-            echo "Platform packages still propagating on npm (attempt $attempt/60)"
-            sleep 30
-          done
-          echo "::error::Platform packages did not become visible on npm within 30 minutes"
-          exit 1
+            echo "::error::Platform packages did not become visible on npm within 30 minutes"
+            return 1
+          }
 
-      - name: Publish main npm package (@convesoft/zban) via OIDC Trusted Publishing
-        if: ${{ !inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          tarball="./dist/convesoft-zban-$VERSION.tgz"
-          expected=$(sha1sum "$tarball" | cut -d ' ' -f 1)
-          if actual=$(npm view "@convesoft/zban@$VERSION" dist.shasum --json 2>/dev/null \
-            | tr -d '"[:space:]'); then
-            if [ "$actual" != "$expected" ]; then
-              echo "::error::@convesoft/zban@$VERSION already exists on npm with a different shasum ($actual != $expected)"
-              exit 1
-            fi
-            echo "@convesoft/zban@$VERSION already matches $expected"
-          else
-            npm publish "$tarball" --access public --provenance --tag "$DIST_TAG"
-          fi
+          for pkg in $PLATFORM_PACKAGES; do
+            publish_or_verify "$pkg"
+          done
+          wait_for_platforms
+          publish_or_verify zban
 
       - name: Public npm registry smoke test
         if: ${{ !inputs.dry_run }}
