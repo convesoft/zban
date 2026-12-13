@@ -13,96 +13,18 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Output;
 
-use common::{stdout, temp_dir};
+use common::{Running, names, stdout, temp_dir, zban};
 use serde_json::Value;
 
-/// How long a command may take to reach the pause point or to end.
-const LIMIT: Duration = Duration::from_secs(60);
-
-/// A running `zban` process, killed when dropped before it has ended, so
-/// that a failing test leaves no process behind.
-struct Running {
-    child: Option<Child>,
-    pauses: Option<PathBuf>,
+fn with_json(output: Output) -> (Output, Value) {
+    let printed = serde_json::from_str(&stdout(&output)).unwrap_or(Value::Null);
+    (output, printed)
 }
 
-impl Running {
-    /// Starts the real `zban` binary in `dir`, with `ZBAN_TEST_PAUSE` set to
-    /// `pauses` when given and unset otherwise.
-    fn start(dir: &Path, pauses: Option<&Path>, args: &[&str]) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_zban"));
-        command
-            .current_dir(dir)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        match pauses {
-            Some(pauses) => command.env("ZBAN_TEST_PAUSE", pauses),
-            None => command.env_remove("ZBAN_TEST_PAUSE"),
-        };
-        Self {
-            child: Some(command.spawn().expect("zban runs")),
-            pauses: pauses.map(Path::to_owned),
-        }
-    }
-
-    /// Waits until the process creates `paused`, and returns the path it
-    /// holds: the temporary file of the write.
-    fn paused(&mut self) -> PathBuf {
-        let deadline = Instant::now() + LIMIT;
-        let paused = self.pauses.as_ref().unwrap().join("paused");
-        let child = self.child.as_mut().unwrap();
-        loop {
-            if let Ok(contents) = fs::read_to_string(&paused) {
-                return PathBuf::from(contents);
-            }
-            assert!(
-                child.try_wait().unwrap().is_none(),
-                "zban ended without pausing"
-            );
-            assert!(Instant::now() < deadline, "zban did not pause");
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    /// Removes `paused`, so that the write goes on.
-    fn resume(&self) {
-        fs::remove_file(self.pauses.as_ref().unwrap().join("paused")).unwrap();
-    }
-
-    /// Waits until the process ends, failing the test when it has not ended
-    /// within [`LIMIT`], and returns its output and the JSON it printed. The
-    /// process stays in this guard, which kills it on failure, until it has
-    /// ended.
-    fn finish(mut self) -> (Output, Value) {
-        let deadline = Instant::now() + LIMIT;
-        while self.child.as_mut().unwrap().try_wait().unwrap().is_none() {
-            assert!(Instant::now() < deadline, "zban did not end");
-            thread::sleep(Duration::from_millis(5));
-        }
-        let output = self.child.take().unwrap().wait_with_output().unwrap();
-        let printed = serde_json::from_str(&stdout(&output)).unwrap_or(Value::Null);
-        (output, printed)
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-/// Runs the real `zban` binary in `dir` without pausing, within [`LIMIT`].
 fn run(dir: &Path, args: &[&str]) -> (Output, Value) {
-    Running::start(dir, None, args).finish()
+    with_json(zban(dir, args))
 }
 
 /// Runs `zban` in `dir` and returns the JSON it printed, failing the test
@@ -111,16 +33,6 @@ fn succeed(dir: &Path, args: &[&str]) -> Value {
     let (output, printed) = run(dir, args);
     assert!(output.status.success(), "{args:?}: {output:?}");
     printed
-}
-
-/// The names of the files directly inside `dir`.
-fn names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
 }
 
 /// Creates an issue titled `title` in `root` and returns its ID and path.
@@ -182,7 +94,7 @@ fn update_pair(
     assert_eq!(fs::read(&path_b).unwrap(), before_b);
     meanwhile(&path_a, &path_b);
     child.resume();
-    let (output, printed) = child.finish();
+    let (output, printed) = with_json(child.finish());
     assert_eq!(names(pauses.path()), Vec::<String>::new());
     UpdatedPair {
         dir,
