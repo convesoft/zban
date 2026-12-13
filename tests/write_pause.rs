@@ -1,7 +1,7 @@
 //! The pause point of the write path in a debug build
 //! (`ADR-DEBUG-PAUSE-POINT`), through the real binary: a write stops once its
-//! temporary file is written, before it is renamed or linked into place, and
-//! completes once the test removes `paused`. A release build has none of it,
+//! temporary file is written and before it locks for an archive move.
+//! Removing `paused` resumes the write. A release build has none of it,
 //! which a check on a release binary shows, as `ADR-DEBUG-PAUSE-POINT` says.
 
 #![cfg(debug_assertions)]
@@ -40,6 +40,12 @@ fn a_stale_move_by_check_leaves_a_reopened_issue_in_place() {
     assert!(!output.status.success(), "{output:?}");
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(printed["error"]["code"], "conflict", "{printed}");
+    assert!(
+        printed["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("retry")
+    );
     assert_eq!(fs::read(path).unwrap(), reopened);
     assert!(!root.join(".zban/archive/zb-aaaaaa.md").exists());
 }
@@ -84,11 +90,18 @@ fn a_stale_move_after_a_close_preserves_both_appends_without_advising_retry() {
         message.contains(&format!("wrote {}", path.display())),
         "{message}"
     );
-    assert!(message.contains("do not repeat the command"), "{message}");
+    assert_eq!(
+        message.matches("do not repeat the command").count(),
+        1,
+        "{message}"
+    );
     assert!(message.contains("zban check --fix"), "{message}");
     assert!(!message.contains("retry"), "{message}");
+    let archived = root.join(".zban/archive/zb-aaaaaa.md");
     assert_eq!(fs::read_to_string(path).unwrap(), edited);
-    assert!(!root.join(".zban/archive/zb-aaaaaa.md").exists());
+    assert!(!archived.exists());
+    successful_json(zban(&root, &["check", "--fix", "--json"]));
+    assert_eq!(fs::read_to_string(archived).unwrap(), edited);
 }
 
 // @mara verifies ADR-DEBUG-PAUSE-POINT

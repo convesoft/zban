@@ -27,7 +27,7 @@ fn directory() -> Option<OsString> {
 }
 
 /// The pause point: when `ZBAN_TEST_PAUSE` names a directory, creates `paused`
-/// there with the path of the staged file or the source of a move, and
+/// there atomically with the path of the staged file or the source of a move, and
 /// waits until it is gone. Fails with `io`, naming `paused`, when
 /// the marker cannot be created, removing its own temporary file, or when
 /// whether it is gone cannot be told.

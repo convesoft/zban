@@ -49,7 +49,7 @@ pub struct IssueFile {
     pub archived: bool,
     /// The ID from the filename, or `None` when the name is not a valid ID.
     pub id: Option<Id>,
-    /// The bytes read, which a later replace compares against.
+    /// The bytes a later replacement, move or deletion compares against.
     pub bytes: Vec<u8>,
     /// The issue, or `None` when the file is unreadable.
     pub issue: Option<Issue>,
@@ -473,7 +473,9 @@ impl Project {
         }
         let mut replaced = Vec::with_capacity(changes.len());
         let failed = self.locked(|| {
-            changes.iter().try_for_each(|(file, _)| unchanged(file))?;
+            changes
+                .iter()
+                .try_for_each(|(file, _)| unchanged(file, &[]))?;
             for ((file, _), (_, temporary)) in changes.iter().zip(&mut staged) {
                 if let Err(error) = temporary.rename(&file.path) {
                     return Ok(Some((file.path.as_path(), error)));
@@ -493,7 +495,8 @@ impl Project {
     /// Renames a file into the directory its status requires: `.zban/archive/`
     /// when closed, `.zban/` when open (`REQ-ONE-FILE`). A file already
     /// there, or one without a readable issue, is returned unchanged. Fails
-    /// with `ambiguous_id`, moving nothing, when the target name is taken.
+    /// with `ambiguous_id` when the target name is taken, or `conflict` if
+    /// the source has changed or vanished. Neither failure moves the file.
     // @mara implements REQ-AUTO-ARCHIVE
     pub fn place(&self, file: &IssueFile) -> Result<IssueFile> {
         self.place_after_write(file, &[])
@@ -502,6 +505,8 @@ impl Project {
     /// Only a standalone move can report a retryable conflict. An update
     /// has already saved the contents of every file in `written`.
     // @mara implements REQ-AUTO-ARCHIVE
+    // @mara implements REQ-NO-LOST-UPDATES
+    // @mara implements ADR-WRITE-LOCK
     pub(crate) fn place_after_write(
         &self,
         file: &IssueFile,
@@ -514,15 +519,16 @@ impl Project {
             let Some(target) = self.destination(file, issue.status.is_closed())? else {
                 return Ok(file.clone());
             };
+            unchanged(file, written)?;
             if let Some(dir) = target.parent() {
                 fs::create_dir_all(dir).map_err(|error| Error::io(dir, &error))?;
             }
             if let Err(error) = fs::rename(&file.path, &target) {
-                if error.kind() == io::ErrorKind::NotFound && !file.path.exists() {
-                    if written.is_empty() {
-                        return Err(conflict(file, "was moved or deleted"));
-                    }
-                    return Err(Error::io(&file.path, &error));
+                if error.kind() == io::ErrorKind::NotFound
+                    && fs::symlink_metadata(&file.path)
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                {
+                    return Err(source_error(file, written, &error));
                 }
                 return Err(Error::io(&target, &error));
             }
@@ -605,7 +611,7 @@ impl Project {
             ));
         }
         self.locked(|| {
-            unchanged(file)?;
+            unchanged(file, &[])?;
             fs::remove_file(&file.path).map_err(|error| Error::io(&file.path, &error))
         })?;
         let dir = file.path.parent().unwrap_or(&file.path);
@@ -679,16 +685,25 @@ fn nearest_root(start: &Path) -> Option<&Path> {
     start.ancestors().find(|root| config_path(root).is_file())
 }
 
-/// Fails with `conflict` unless `file` still holds the bytes that were read
-/// (`REQ-NO-LOST-UPDATES`).
-fn unchanged(file: &IssueFile) -> Result<()> {
+/// Compare against the bytes read or just written. Once a write succeeds,
+/// a conflict would invite the caller to repeat it (`REQ-NO-LOST-UPDATES`).
+fn unchanged(file: &IssueFile, written: &[&Path]) -> Result<()> {
     match fs::read(&file.path) {
         Ok(current) if current == file.bytes => Ok(()),
-        Ok(_) => Err(conflict(file, "changed")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Err(conflict(file, "was moved or deleted"))
-        }
-        Err(error) => Err(Error::io(&file.path, &error)),
+        Ok(_) if written.is_empty() => Err(conflict(file, "changed")),
+        Ok(_) => Err(Error::new(
+            ErrorCode::Io,
+            format!("{} changed after it was written", file.path.display()),
+        )),
+        Err(error) => Err(source_error(file, written, &error)),
+    }
+}
+
+fn source_error(file: &IssueFile, written: &[&Path], error: &io::Error) -> Error {
+    if written.is_empty() && error.kind() == io::ErrorKind::NotFound {
+        conflict(file, "was moved or deleted")
+    } else {
+        Error::io(&file.path, error)
     }
 }
 
@@ -980,6 +995,7 @@ mod tests {
         }
 
         let target = project.archive_dir().join(saved.path.file_name().unwrap());
+        fs::create_dir_all(project.archive_dir()).unwrap();
         fs::write(target, "taken").unwrap();
         let error = project.place_after_write(&saved, &written).unwrap_err();
         assert_eq!(error.code, ErrorCode::AmbiguousId);
