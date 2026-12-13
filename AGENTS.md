@@ -11,44 +11,25 @@ in that worktree. Without MCP, use the `zban` command line. Both run the `zban`
 on your `PATH`, installed from a GitHub release (see `README.md`) or with
 `cargo install --path . --locked` from this checkout. Use
 `cargo run -q -- <command>` only to try out an unreleased change to zban itself
-that the task depends on, such as a new option or a changed issue format; the
+that the task depends on, such as a new option or a changed issue format. The
 installed `zban` reads and writes the same issue format as `main`. The rules
 below add to the guide.
 
-## Project
+## Project and scope
 
-zban is a file-based issue tracker for humans and coding agents. Issues are Markdown
-files in the repository, managed through a Rust CLI and an MCP server. The v1
-specification is implemented and released as v0.1.0.
+zban tracks issues in Markdown files in the repository. Keep the tool small
+(`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new capability.
+V1 excludes claims, cross-worktree state, Git automation, agent execution,
+UIs, query languages, templates, and custom fields. For an exception, propose
+a draft requirement and decision in Mara and ask the user before implementing it.
 
-Staying small is an explicit goal (`GOAL-SMALL-TOOL`).
-
-## Where things live
-
-| Path | Owns |
-| --- | --- |
-| `docs/*.mara.md` | Goals, needs, terms, scenarios, requirements, design, decisions, risks and verification as Mara items, plus the user guide |
-| `.mara/` | Mara schema, rules and policies. Do not change these as a side effect of other work. |
-| `.zban/` | This repository's backlog, in zban's own issue format |
-| `src/` | The implementation |
-
-## Knowledge versus backlog
-
-- Durable knowledge lives only in Mara: what zban must do and why, how it is
-  designed, and how that is checked.
-- Issues in `.zban/` say what to do next and cite Mara IDs such as `DES-READINESS` or
-  `VER-CLI`. Never copy requirement or design text into an issue. An issue body
-  holds only task-specific steps, notes and the result summary.
-- If work reveals a new or changed product decision, update the Mara items first
-  (in the same change), then cite them. Do not leave decisions only in an issue,
-  a commit message or a PR.
-- Read a cited item with `pnpm mara get <ID>`, and follow
-  `pnpm mara relation list <ID>` for its context.
+Keep the user guide and durable goals (`GOAL`), observable requirements (`REQ`),
+decisions (`ADR`), and active risks (`RISK`) in `docs/*.mara.md`. Update affected
+items before changing behaviour. Keep `.zban/` issues to task steps, notes,
+and results. Cite IDs such as `REQ-READY` instead of copying the contract.
+Change the schema and rules in `.mara/` only when the task calls for it.
 
 ## Working on an issue
-
-The guide covers finding, starting, updating and closing issues. In this
-repository, also:
 
 - Read the Mara items an issue cites before writing code.
 - Set an issue `done` only when its `Done when` checks actually pass, apart from
@@ -62,44 +43,65 @@ repository, also:
 - Create issues only with `zban create` or the `create_issue` tool, which
   generate an ID that is unused in `.zban/` and `.zban/archive/`. Never choose
   an ID yourself.
-- Keep to one issue per pull request: file newly discovered work as a new issue
-  with `--discovered-from` rather than widening the current one.
-
-## Scope
-
-`ADR-SMALL-SCOPE` lists what v1 excludes: claims, cross-worktree state, Git
-automation, agent execution, UIs, query languages, templates, custom fields and
-more. Do not add such capabilities, even when similar tools have them. If
-something seems necessary, propose a draft need and decision in Mara and ask the
-user before implementing it.
+- Keep one issue per pull request. File newly discovered work separately
+  with `--discovered-from`.
 
 ## Mara
 
-- Use `@convesoft/mara` from the repository's dev dependencies via `pnpm mara`.
-  Run `pnpm mara prime` for the Mara workflow guide, and inspect
-  `pnpm mara schema list` and `pnpm mara schema get <name>` before choosing a
-  type or relation.
-- After changing knowledge, run `pnpm mara project fix`,
-  `pnpm mara schema validate` and `pnpm mara project validate`, and require 0
-  errors. The engineering rules require every accepted requirement to have an
-  accepted basis and an accepted verification, and every accepted design to have
-  an accepted basis.
-- `Accepted` means agreed, not implemented or tested. Cite actual test runs as
-  evidence of completion.
-- Link implementing code with comment markers on the declaration, for example
-  `// @mara implements DES-READINESS` (see `.mara/README.md`).
+Use the repository's `@convesoft/mara` through `pnpm mara`. Run `pnpm mara prime`
+for the workflow. Inspect `pnpm mara schema list` and `pnpm mara schema get <name>`
+before choosing a type or relation.
+
+1. Find the items linked to one repository path. If the result is empty, try
+   its parent directory and `pnpm mara search <term>`.
+2. Run `grounding` for a requirement or decision. Read each relevant item with
+   `pnpm mara get <ID>`. Use `pnpm mara relation list <ID>` for links in both
+   directions, including links to goals.
+3. Inspect `enforcement-map` for live code links. Acceptance records agreement.
+   Cite actual check runs for completion.
+
+```sh
+pnpm mara --no-daemon query view file-grounding --input path=src/relations.rs
+pnpm mara --no-daemon query view grounding --id REQ-READY
+pnpm mara --no-daemon query view enforcement-map --limit 100
+```
+
+Put one marker per comment line above the declaration or check. Use `//`
+in Rust and `#` in workflows. Register other file families in `.mara/config.toml`.
+
+- `// @mara implements REQ-READY` identifies an implementation boundary.
+- `// @mara enforces REQ-FIXED-VOCABULARY` identifies a type, visibility
+  rule, lint, or static CI check.
+- `// @mara verifies REQ-READY` identifies a behavioural test.
+
+An accepted requirement needs an accepted basis and an automated check.
+`Enforcement: structural` requires `enforces`. `Enforcement: behavioral` accepts
+`verifies` or `enforces`. Omit enforcement on pure scope and tradeoff decisions.
+An implementation link alone supplies no check. Only waive a genuine gap
+with an accepted `RISK` of `Kind: verification-gap` that threatens the item
+and a separate accepted `ADR` that accepts the risk. An operational risk
+cannot waive enforcement.
+
+After editing knowledge, run all three commands and require zero errors.
+
+```sh
+pnpm mara --no-daemon project fix
+pnpm mara --no-daemon schema validate
+pnpm mara --no-daemon project validate
+```
 
 ## Rust
 
-- Keep the core library and thin CLI/MCP adapters split described in `DES-SHARED-CORE`.
+- Keep issue operations in the Rust core and the CLI and MCP adapters thin
+  (`ADR-CLI-AND-MCP`).
   zban starts no external processes (`REQ-NO-GIT`).
 - Use the crates named in `ADR-DEPENDENCIES`. Adding another runtime dependency
   needs a recorded decision first.
 - Before reporting work as done, run `cargo fmt --all -- --check`,
   `cargo clippy --all-targets -- -D warnings` and `cargo test`. Report which
   checks ran.
-- Write tests for behaviour named by the cited `VER-` items. Prefer exercising the
-  real binary or MCP protocol over mocks for those checks.
+- Test the observable behaviour in each cited requirement. Prefer the real
+  binary or MCP protocol over mocks. Link each test to the item it checks.
 
 ## Commits
 
@@ -109,8 +111,8 @@ with `!`.
 
 Pull requests are squash-merged, one issue per pull request. The title follows
 the commit format above and becomes the commit subject on `main`. The
-description becomes the commit body: fill in `.github/pull_request_template.md`,
+description becomes the commit body. Fill in `.github/pull_request_template.md`,
 tick only the checks you actually ran, link follow-up issues under known
 limitations, and complete the `Refs:` footer. Write each paragraph of the
-description on a single line: GitHub wraps the squash commit body itself, and
+description on a single line. GitHub wraps the squash commit body itself, and
 manual line breaks leave it ragged.
