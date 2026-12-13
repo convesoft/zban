@@ -352,23 +352,30 @@ impl<'a> Graph<'a> {
                 });
             }
         }
-        if let Some(id) = id {
-            self.check_cycles(id, after, |key, target| added(key, target))?;
-        }
-        self.check_blocked_by_ancestor(id, before, after)
+        let Some(id) = id else {
+            let chain = self.chain(None, after, None);
+            return match after.blocked_by.iter().find(|b| chain.contains(b)) {
+                Some(blocker) => Err(blocked_by_ancestor("the new issue", blocker)),
+                None => Ok(()),
+            };
+        };
+        // Build both graphs in listing order so errors name the same cycle or descendant.
+        let issues = self.issues();
+        Self::check_cycles(&issues, id, after, added)?;
+        self.check_blocked_by_ancestor(&issues, id, before, after)
     }
 
     /// Fails when an edge that issue `id` gains closes a cycle through
     /// `parent` and `blocked_by`. A new issue cannot be on a cycle, because
     /// nothing refers to it yet.
     fn check_cycles(
-        &self,
+        issues: &[IssueRef],
         id: &Id,
         after: &Issue,
         added: impl Fn(&str, &Id) -> bool,
     ) -> Result<()> {
         let mut graph = DiGraphMap::<&Id, ()>::new();
-        for found in self.readable() {
+        for found in issues {
             if found.id != id {
                 for (_, target) in edges(found.issue) {
                     graph.add_edge(found.id, target, ());
@@ -399,17 +406,11 @@ impl<'a> Graph<'a> {
     /// its descendants through a new parent of `id`.
     fn check_blocked_by_ancestor(
         &self,
-        id: Option<&Id>,
+        issues: &[IssueRef],
+        id: &Id,
         before: Option<&Issue>,
         after: &Issue,
     ) -> Result<()> {
-        let Some(id) = id else {
-            let chain = self.chain(None, after, None);
-            return match after.blocked_by.iter().find(|b| chain.contains(b)) {
-                Some(blocker) => Err(blocked_by_ancestor("the new issue", blocker)),
-                None => Ok(()),
-            };
-        };
         let stored = |other: &Id| match self.get(other) {
             Some(Entry::Readable(found)) => Some(found.issue),
             _ => None,
@@ -419,7 +420,7 @@ impl<'a> Graph<'a> {
         let mut subjects = vec![id];
         if before.map(|before| &before.parent) != Some(&after.parent) {
             let mut children: HashMap<&Id, Vec<&Id>> = HashMap::new();
-            for found in self.readable() {
+            for found in issues {
                 if let Some(parent) = &found.issue.parent {
                     children.entry(parent).or_default().push(found.id);
                 }
