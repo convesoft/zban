@@ -1,8 +1,7 @@
 # zban workflow
 
-This project tracks its work in zban issues: Markdown files in `.zban/`, moved
-to `.zban/archive/` when closed. Change them only with
-`zban` commands. The project's own agent instructions take precedence.
+zban stores Markdown issues in `.zban/` and closed ones in `.zban/archive/`.
+Edit them only with `zban` commands. Project instructions take precedence.
 
 Commands print text for people. Add `--json` to get one JSON document with
 every field; a failure then prints `{"error": {"code": ..., "message": ...}}`
@@ -11,14 +10,12 @@ which suits multi-line bodies: `zban create "Title" --body - <<'EOF'`.
 
 ## Track work in zban
 
-- Record work that outlives your current step in issues, not todo lists, plan
-  files or TODO comments.
+- Track work beyond this step in issues, not todo lists, plan files or TODOs.
 - One outcome per issue. Group larger work under an epic with
   `--parent`, and order steps with `--blocked-by`.
 - Park planned epics, backlog and human-only work as `draft`: nothing
   under a `draft` is ready.
-- Write bodies for a reader without this conversation: the goal, the context
-  and `- [ ]` task items.
+- Include the goal, context and `- [ ]` tasks for readers without this chat.
 
 ## Before starting
 
@@ -29,13 +26,16 @@ which suits multi-line bodies: `zban create "Title" --body - <<'EOF'`.
 
 ## While working
 
-- Tick each task item once done, and add items as you find them:
+- Add new tasks and tick completed ones:
   `zban update ID --replace-old "- [ ] Step" --replace-new "- [x] Step"`.
-- File unrelated work you discover as a separate issue, then carry on:
+- File unrelated work separately and continue:
   `zban create "Title" --type bug --discovered-from ID`.
-- On a `conflict` error, show the issue again and retry.
-- Fix an issue file that zban skips or reports `unreadable`, such as one with
-  merge conflict markers, by hand until `zban check` reports no errors.
+- An update writes nothing on validation failure or `conflict`.
+  On `conflict`, show the issue again before retrying.
+- A disk error can stop an update between writes. If an error lists
+  applied changes, do not repeat the update. Inspect the files and apply
+  only the missing edits. Use `zban check --fix` for misplaced files.
+- Fix skipped or `unreadable` files by hand until `zban check` reports no errors.
 
 ## Finishing
 
@@ -52,9 +52,7 @@ Commit issue files, archive moves included, with the code they describe.
 
 ## Handoffs
 
-A handoff note lets a new session continue unfinished work.
-
-- Write one only when the user asks, while you have the conversation:
+- Write a note for the next session only when asked, before this chat ends:
   `zban update ID --handoff -`. It replaces any earlier note.
 - Record the commit, branch and whether the tree is clean; what is done, next,
   and blocked or uncertain; rejected approaches; and files touched. Use plain
@@ -96,9 +94,8 @@ and every command takes `-C DIR` to act as if started in `DIR`.
 - `zban create TITLE [--type T] [--status S] [--priority P] [--tag T]... [--parent ID] [--blocked-by ID]... [--related ID]... [--discovered-from ID] [--body TEXT|-]`
 - `zban update ID [--status S] [--type T] [--priority P] [--title TEXT] [--add-tag T]... [--remove-tag T]... [--parent ID | --no-parent] [--add-blocked-by ID]... [--remove-blocked-by ID]... [--add-related ID]... [--remove-related ID]... [--discovered-from ID | --no-discovered-from] [--body TEXT|-] [--append TEXT|-] [--replace-old TEXT --replace-new TEXT]... [--handoff TEXT|- | --no-handoff] [--force]`:
   body edits apply in the order `--body`, replacements,
-  `--append`, the handoff, and the whole update is applied or nothing
-  is. Each `--replace-old` text must occur exactly once
-  (`text_not_found`, `text_ambiguous`).
+  `--append`, then the handoff. Each `--replace-old` text must
+  occur exactly once (`text_not_found`, `text_ambiguous`).
 - `zban delete ID`: only for an issue no other issue refers to. To drop
   work, cancel the issue instead.
 - `zban check [--fix]`: reports problems in `.zban/` with stable codes and
