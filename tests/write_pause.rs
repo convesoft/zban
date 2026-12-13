@@ -1,5 +1,5 @@
 //! The pause point of the write path in a debug build
-//! (`ADR-DEBUG-PAUSE-POINT`), through the real binary: a write stops once its
+//! (`ADR-DEBUG-PAUSE-POINT`). In the real binary a write stops once its
 //! temporary file is written and before it locks for an archive move.
 //! Removing `paused` resumes the write. A release build has none of it,
 //! which a check on a release binary shows, as `ADR-DEBUG-PAUSE-POINT` says.
@@ -10,7 +10,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use common::{Running, file_text, names, project, stdout, temp_dir, zban};
 use serde_json::Value;
@@ -18,6 +18,30 @@ use serde_json::Value;
 fn successful_json(output: Output) -> Value {
     assert!(output.status.success(), "{output:?}");
     serde_json::from_str(&stdout(&output)).unwrap()
+}
+
+// @mara verifies ADR-DEBUG-PAUSE-POINT
+#[test]
+fn library_writes_ignore_an_inherited_pause() {
+    if let Some(root) = std::env::var_os("ZBAN_TEST_LIBRARY_ROOT") {
+        let root = Path::new(&root);
+        assert_eq!(
+            std::env::var_os("ZBAN_TEST_PAUSE").unwrap(),
+            root.join("missing")
+        );
+        zban::Project::init(root, None).unwrap();
+        return;
+    }
+
+    // Set the variable only in a child so parallel tests keep their environment.
+    let dir = temp_dir();
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", "library_writes_ignore_an_inherited_pause"])
+        .env("ZBAN_TEST_LIBRARY_ROOT", dir.path());
+    let output = Running::spawn(&mut child, Some(&dir.path().join("missing"))).finish();
+    assert!(output.status.success(), "{output:?}");
+    assert!(dir.path().join(".zban/config.toml").is_file());
 }
 
 // @mara verifies REQ-NO-LOST-UPDATES

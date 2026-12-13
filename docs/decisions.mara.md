@@ -320,11 +320,14 @@ competing writer that ignores the lock.
 | Justifies | [REQ-NO-GIT](issues.mara.md#01M764FJ3ZMN288AGT0HD4V1DW) |
 | Enforcement | structural |
 
-Only a debug build with `ZBAN_TEST_PAUSE` set may write a `paused` marker in the
-specified test directory. Pause after staging so tests can interrupt a real write.
+The debug `zban` binary opts in at startup when `ZBAN_TEST_PAUSE` names a
+directory. Only then may a write publish a `paused` marker there. The library
+ignores inherited settings so direct calls cannot fail or hang because a test
+exported the variable. Release binaries must contain no test hook.
+
+Pause after staging so tests can interrupt a real write.
 Pause before locking for a move so a second writer can change the source.
-Random timing makes those tests unreliable. Release binaries must contain no test
-hook.
+Random timing makes those tests unreliable.
 
 ---
 
