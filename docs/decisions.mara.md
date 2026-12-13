@@ -345,6 +345,10 @@ through disk I/O would stall readers. Skip unsupported syncs and report other
 failures as `io` with the applied change. A failed sync does not undo the write.
 If a later rename and the sync both fail, report both failures together.
 List the completed replacements and warn against repeating the command once.
+Mark pending moves in that list. Use the destinations checked before writing
+and exclude each move as soon as its rename succeeds. A directory sync can
+fail before the first move or between moves. Reading the directories again
+could fail for the same reason.
 
 ---
 
