@@ -510,7 +510,7 @@ impl Project {
         let Some(issue) = &file.issue else {
             return Ok(file.clone());
         };
-        let placed = self.locked(|| {
+        let move_file = || {
             let Some(target) = self.destination(file, issue.status.is_closed())? else {
                 return Ok(file.clone());
             };
@@ -531,7 +531,8 @@ impl Project {
                 archived: !file.archived,
                 ..file.clone()
             })
-        });
+        };
+        let placed = pause::pause(&file.path).and_then(|()| self.locked(move_file));
         let placed = match placed {
             Ok(placed) => placed,
             Err(error) if written.is_empty() => return Err(error),

@@ -137,7 +137,7 @@ append a summary, and close the issue.
 ## Simultaneous changes
 
 On `conflict`, show the issue again before retrying. zban checks for changed
-bytes before replacing files. Where supported, a short directory lock lets
+bytes before replacing or moving files. Where supported, a short directory lock lets
 readers share a snapshot and serializes competing zban writes. Editors and
 Git can change files without taking that lock. On file systems without
 hard links, a competing program can create a file after zban checks
@@ -204,7 +204,7 @@ is atomic. An interrupted write leaves the old or the complete new file.
 
 <a id="01M76XFGSJMTW8EQ1TN4W3KV1F"></a>
 
-### Detect stale writes before replacement
+### Detect stale writes before replacing or moving files
 
 | Type | Requirement |
 | --- | --- |
@@ -217,6 +217,10 @@ Compare every file in an update before replacing any. A mismatch fails the batch
 `conflict`. Concurrent zban writers that share the lock cannot silently overwrite one
 another. Creation must reject a taken name. See
 [Simultaneous changes](#simultaneous-changes) for limits.
+
+Before moving an issue, compare its bytes with those last read or written.
+Leave a changed source in place. If the source changed or vanished and the
+destination is free, `check --fix` reports `conflict`.
 
 ---
 
@@ -357,7 +361,8 @@ available to explicit listings, search, `show`, and relations.
 
 If a move fails after an update writes one or more files, name the written
 files, warn against repeating the command, and point to `zban check --fix`.
-Report a vanished source as `io` and a taken destination as `ambiguous_id`.
+Report a taken destination as `ambiguous_id`. Otherwise, report a changed
+or vanished source as `io`.
 If the move succeeds but the directory sync fails, report the completed move
 without suggesting a repair.
 

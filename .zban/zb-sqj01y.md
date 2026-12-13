@@ -1,6 +1,6 @@
 ---
 title: Compare the file's bytes under the lock before moving it
-status: todo
+status: in-progress
 type: bug
 priority: high
 blocked_by:

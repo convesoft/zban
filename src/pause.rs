@@ -27,12 +27,12 @@ fn directory() -> Option<OsString> {
 }
 
 /// The pause point: when `ZBAN_TEST_PAUSE` names a directory, creates `paused`
-/// there, whole and holding `temporary`, the path of the temporary file just
-/// written, and waits until it is gone. Fails with `io`, naming `paused`, when
+/// there with the path of the staged file or the source of a move, and
+/// waits until it is gone. Fails with `io`, naming `paused`, when
 /// the marker cannot be created, removing its own temporary file, or when
 /// whether it is gone cannot be told.
 // @mara implements ADR-DEBUG-PAUSE-POINT
-pub(crate) fn pause(temporary: &Path) -> Result<()> {
+pub(crate) fn pause(path: &Path) -> Result<()> {
     static STAGED: AtomicU64 = AtomicU64::new(0);
     let Some(directory) = directory().map(PathBuf::from) else {
         return Ok(());
@@ -43,7 +43,7 @@ pub(crate) fn pause(temporary: &Path) -> Result<()> {
         std::process::id(),
         STAGED.fetch_add(1, Ordering::Relaxed)
     ));
-    let published = fs::write(&staged, temporary.as_os_str().as_encoded_bytes())
+    let published = fs::write(&staged, path.as_os_str().as_encoded_bytes())
         .and_then(|()| fs::rename(&staged, &paused));
     if let Err(error) = published {
         let _ = fs::remove_file(&staged);

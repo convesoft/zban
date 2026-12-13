@@ -141,7 +141,7 @@ impl Running {
         self.child.try_wait().unwrap().is_none()
     }
 
-    /// Waits for the marker and returns the path of the staged file.
+    /// Waits for the marker and returns the staged file or move source.
     pub fn paused(&mut self) -> PathBuf {
         let deadline = Instant::now() + DEADLINE;
         loop {
