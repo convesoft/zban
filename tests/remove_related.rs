@@ -1,20 +1,20 @@
 //! Removing a `related` link that a damaged issue may store fails
 //! with `unreadable` or `ambiguous_id` (`REQ-DAMAGED-DATA`), while a link
 //! stored on the readable side is removed, and a link to an unknown issue is
-//! a no-op. Every request goes through the real binary
-//! and the MCP server.
+//! a no-op. For hand-written self-links, this file covers MCP and
+//! `tests/two_file_update.rs` covers the CLI.
 
 mod common;
 
 use std::path::PathBuf;
 
 use common::mcp::Client;
-use common::{CONFIG, project, snapshot, stderr, temp_dir, write_files, zban};
+use common::{CONFIG, project, shown, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-/// A readable task with an unchecked task item, which `done` refuses. It
-/// stores no `related` link.
+/// In `fixture`, a readable task with no links and an unchecked task item,
+/// which `done` refuses.
 const A: &str = "zb-aaaaaa";
 /// An unreadable file, with merge conflict markers, that stores a link to A.
 const B: &str = "zb-bbbbbb";
@@ -221,6 +221,36 @@ fn a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored()
     assert_eq!(over_mcp, from_cli);
     let c = &from_cli.iter().find(|(file, _)| *file == path).unwrap().1;
     assert!(!String::from_utf8_lossy(c).contains("related"), "{c:?}");
+}
+
+// @mara verifies REQ-DAMAGED-DATA
+// @mara verifies REQ-SURFACE-PARITY
+#[test]
+fn mcp_removes_a_self_link_with_or_without_an_append() {
+    for (arguments, expected_body) in [
+        (json!({"id": A, "remove_related": [A]}), "Notes\n"),
+        (
+            json!({"id": A, "remove_related": [A], "append": "Repair note."}),
+            "Notes\n\nRepair note.\n",
+        ),
+    ] {
+        let (_dir, root) = project(&[(
+            ".zban/zb-aaaaaa.md",
+            "---\ntitle: Self-link\nstatus: todo\ntype: task\n\
+             related:\n  - zb-aaaaaa\ncreated_at: 2026-01-01T00:00:01Z\n---\n\nNotes\n",
+        )]);
+        assert_eq!(shown(&root, A)["related"], json!([A]));
+
+        let mut client = Client::start(&root, &[]);
+        let updated = client.call("update_issue", arguments);
+        assert!(!updated.is_error, "{updated:?}");
+        assert_eq!(updated.document["related"], json!([]));
+        assert!(client.finish().success());
+
+        let saved = shown(&root, A);
+        assert_eq!(saved["related"], json!([]));
+        assert_eq!(saved["body"], expected_body);
+    }
 }
 
 /// A request that would otherwise change the issue it updates, by an append
