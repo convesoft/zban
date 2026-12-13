@@ -451,14 +451,20 @@ fn a_failed_move_after_one_write_reports_the_saved_contents() {
 #[cfg(unix)]
 #[test]
 fn a_failed_sync_after_a_move_does_not_suggest_repair() {
-    check_move_sync_failure(false);
-    check_move_sync_failure(true);
+    check_move_sync_failure(None);
+    check_move_sync_failure(Some(Status::Todo));
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
+#[cfg(unix)]
+#[test]
+fn a_failed_sync_after_the_first_close_marks_only_the_second_move_pending() {
+    check_move_sync_failure(Some(Status::Done));
 }
 
 #[cfg(unix)]
-fn check_move_sync_failure(batch: bool) {
-    use std::os::unix::fs::PermissionsExt as _;
-
+fn check_move_sync_failure(second: Option<Status>) {
     let (_dir, project) = library_project(&[
         (".zban/zb-aaaaaa.md", &file_text("todo", "", "")),
         (".zban/zb-bbbbbb.md", &file_text("todo", "", "")),
@@ -468,44 +474,107 @@ fn check_move_sync_failure(batch: bool) {
     let mut closed = a.issue.clone().unwrap();
     closed.status = Status::Done;
     let mut changes = vec![(a, closed, false)];
-    if batch {
+    if let Some(status) = second {
         let b = find(&files, "zb-bbbbbb");
         let mut changed = b.issue.clone().unwrap();
         changed.title = "Updated".into();
+        changed.status = status;
         changes.push((b, changed, false));
     }
 
-    // Allow the rename but deny opening the destination directory for sync.
-    let archive = project.archive_dir();
-    fs::create_dir(&archive).unwrap();
-    fs::set_permissions(&archive, fs::Permissions::from_mode(0o300)).unwrap();
-    let readable = fs::File::open(&archive).is_ok();
-    let result = project.save_all(&files, changes);
-    fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).unwrap();
+    let message = save_with_unreadable_archive(&project, &files, changes);
     assert!(archive_path(&project, "zb-aaaaaa").exists());
     assert!(!a.path.exists());
+    let Some(message) = message else { return };
+    assert!(message.contains("moved"), "{message}");
+    assert_eq!(
+        message.contains("zb-bbbbbb.md"),
+        second.is_some(),
+        "{message}"
+    );
+    if second.is_none() {
+        assert!(message.starts_with("wrote and moved "), "{message}");
+    }
+    if second == Some(Status::Done) {
+        let saved = fs::read_to_string(open_path(&project, "zb-bbbbbb")).unwrap();
+        assert!(saved.contains("status: done\n"), "{saved}");
+        assert!(!archive_path(&project, "zb-bbbbbb").exists());
+        assert_pending_move(&message, "zb-bbbbbb.md");
+    } else {
+        assert!(!message.contains("zban check"), "{message}");
+    }
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
+#[cfg(unix)]
+#[test]
+fn a_failed_replacement_sync_marks_the_reopen_move_pending() {
+    let (_dir, project) = library_project(&[
+        (".zban/archive/zb-aaaaaa.md", &file_text("done", "", "")),
+        // Already in the right directory for its new status.
+        (".zban/archive/zb-bbbbbb.md", &file_text("todo", "", "")),
+    ]);
+    let files = load(&project);
+    let a = find(&files, "zb-aaaaaa");
+    let b = find(&files, "zb-bbbbbb");
+    let mut reopened = a.issue.clone().unwrap();
+    reopened.status = Status::Todo;
+    let mut closed = b.issue.clone().unwrap();
+    closed.status = Status::Done;
+    let changes = vec![(a, reopened, false), (b, closed, false)];
+    let Some(message) = save_with_unreadable_archive(&project, &files, changes) else {
+        return;
+    };
+    let saved = fs::read_to_string(&a.path).unwrap();
+    assert!(saved.contains("status: todo\n"), "{saved}");
+    assert!(!open_path(&project, "zb-aaaaaa").exists());
+    assert!(!message.contains("moved"), "{message}");
+    assert_pending_move(&message, "zb-aaaaaa.md");
+}
+
+#[cfg(unix)]
+fn assert_pending_move(message: &str, name: &str) {
+    assert!(
+        message.contains(&format!("{name} (move pending)")),
+        "{message}"
+    );
+    assert_eq!(message.matches("move pending").count(), 1, "{message}");
+    assert_eq!(message.matches("zban check --fix").count(), 1, "{message}");
+}
+
+#[cfg(unix)]
+fn save_with_unreadable_archive(
+    project: &Project,
+    files: &[IssueFile],
+    changes: Vec<(&IssueFile, Issue, bool)>,
+) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // Allow renames but deny opening the archive directory for sync.
+    let archive = project.archive_dir();
+    fs::create_dir_all(&archive).unwrap();
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o300)).unwrap();
+    let readable = fs::File::open(&archive).is_ok();
+    let result = project.save_all(files, changes);
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).unwrap();
     if readable {
         result.unwrap();
         eprintln!("skipped the failed sync: this process can open a directory without read access");
-        return;
+        return None;
     }
     let error = result.unwrap_err();
     assert_eq!(error.code, ErrorCode::Io);
     let message = error.message;
-    assert!(
-        message.contains("moved") && message.contains("cannot sync"),
-        "{message}"
-    );
-    assert_eq!(message.contains("zb-bbbbbb.md"), batch, "{message}");
-    if !batch {
-        assert!(message.starts_with("wrote and moved "), "{message}");
-    }
+    assert!(message.contains("cannot sync"), "{message}");
+    assert!(message.contains("power loss"), "{message}");
+    assert!(!message.contains("retry"), "{message}");
     assert_eq!(
         message.matches("do not repeat the command").count(),
         1,
         "{message}"
     );
-    assert!(!message.contains("zban check"), "{message}");
+    Some(message)
 }
 
 // @mara verifies REQ-AUTO-ARCHIVE

@@ -147,7 +147,8 @@ An update can stop between file replacements or after saving a status change
 but before moving the file. If the error lists changes already applied, do
 not repeat the command. Inspect the files and apply only the missing edits.
 Run `zban check` to find misplaced files and `zban check --fix` to move them.
-A directory sync failure after a move leaves the file at its new path.
+A directory sync failure leaves completed moves in place. The error marks
+each saved file that still needs to move with `(move pending)`.
 
 ## Broken files
 
@@ -363,8 +364,9 @@ If a move fails after an update writes one or more files, name the written
 files, warn against repeating the command, and point to `zban check --fix`.
 Report a taken destination as `ambiguous_id`. Otherwise, report a changed
 or vanished source as `io`.
-If the move succeeds but the directory sync fails, report the completed move
-without suggesting a repair.
+If a directory sync fails, report any move that just succeeded. Mark each
+written file whose move is still pending and suggest `zban check --fix` only
+if at least one such file remains.
 
 ---
 
