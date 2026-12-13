@@ -1,6 +1,6 @@
 ---
 title: Treat only a level 2 Handoff heading as the handoff section
-status: todo
+status: in-progress
 type: bug
 priority: high
 created_at: 2026-12-01T12:03:37Z

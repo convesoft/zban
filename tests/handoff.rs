@@ -175,6 +175,48 @@ fn rejects_headings_that_would_end_the_note() {
 
 // @mara verifies REQ-HANDOFF
 #[test]
+fn a_top_level_handoff_heading_does_not_start_a_note() {
+    let body = "# Handoff\n\nKeep this.\n";
+    let (_dir, root) = project(body);
+    assert_eq!(shown(&root, A)["handoff"], Value::Null);
+
+    let before = Timestamp::now();
+    ok(&root, &["update", A, "--handoff", "New"]);
+    let text = read(&root);
+    let time = written_at(&text, &before);
+    assert_eq!(
+        text,
+        format!("{HEADER}\n{body}\n## Handoff ({time})\n\nNew\n")
+    );
+    assert_eq!(handoff_times(&root), [(A.to_owned(), json!(time))]);
+
+    ok(&root, &["update", A, "--no-handoff"]);
+    assert_eq!(read(&root), format!("{HEADER}\n{body}"));
+}
+
+// @mara verifies REQ-HANDOFF
+#[test]
+fn a_top_level_handoff_heading_ends_the_previous_note() {
+    let tail = "# Handoff (2026-01-01T00:00:00Z)\n\nKeep this.\n";
+    let (_dir, root) = project(&format!("## Handoff\n\nOld\n\n{tail}"));
+    assert_eq!(shown(&root, A)["handoff"]["text"], "Old\n");
+
+    let before = Timestamp::now();
+    ok(&root, &["update", A, "--handoff", "New"]);
+    let text = read(&root);
+    let time = written_at(&text, &before);
+    assert_eq!(
+        text,
+        format!("{HEADER}\n## Handoff ({time})\n\nNew\n\n{tail}")
+    );
+
+    ok(&root, &["update", A, "--no-handoff"]);
+    assert_eq!(read(&root), format!("{HEADER}\n{tail}"));
+    assert_eq!(handoff_times(&root), [(A.to_owned(), Value::Null)]);
+}
+
+// @mara verifies REQ-HANDOFF
+#[test]
 fn a_handoff_heading_in_a_fenced_code_block_is_ignored() {
     let example = "Example:\n\n```markdown\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n```\n";
     let (_dir, root) = project(example);
