@@ -443,6 +443,17 @@ impl Project {
     // @mara implements REQ-NO-LOST-UPDATES
     // @mara implements REQ-PRESERVE-CONTENT
     pub fn replace_all(&self, changes: &[(&IssueFile, &Issue)]) -> Result<Vec<IssueFile>> {
+        self.replace_and_place(changes, &[])
+    }
+
+    /// `moves` lists the indices in `changes` to move after all replacements,
+    /// in ascending order so a partial write leaves only a prefix to report.
+    // @mara implements REQ-AUTO-ARCHIVE
+    pub(crate) fn replace_and_place(
+        &self,
+        changes: &[(&IssueFile, &Issue)],
+        mut moves: &[usize],
+    ) -> Result<Vec<IssueFile>> {
         for (index, (file, _)) in changes.iter().enumerate() {
             if changes[..index]
                 .iter()
@@ -484,12 +495,17 @@ impl Project {
             }
             Ok(None)
         })?;
-        finish_replacements(&replaced, failed)?;
-        Ok(changes
+        finish_replacements(&replaced, failed, moves)?;
+        let mut written: Vec<_> = changes
             .iter()
             .zip(staged)
             .map(|((file, _), (bytes, _))| self.file(file.path.clone(), file.archived, bytes))
-            .collect())
+            .collect();
+        while let Some((&index, later)) = moves.split_first() {
+            written[index] = self.place_after_write(&written[index], &replaced, later)?;
+            moves = later;
+        }
+        Ok(written)
     }
 
     /// Renames a file into the directory its status requires: `.zban/archive/`
@@ -499,7 +515,7 @@ impl Project {
     /// the source has changed or vanished. Neither failure moves the file.
     // @mara implements REQ-AUTO-ARCHIVE
     pub fn place(&self, file: &IssueFile) -> Result<IssueFile> {
-        self.place_after_write(file, &[])
+        self.place_after_write(file, &[], &[])
     }
 
     /// Only a standalone move can report a retryable conflict. An update
@@ -507,10 +523,11 @@ impl Project {
     // @mara implements REQ-AUTO-ARCHIVE
     // @mara implements REQ-NO-LOST-UPDATES
     // @mara implements ADR-WRITE-LOCK
-    pub(crate) fn place_after_write(
+    fn place_after_write(
         &self,
         file: &IssueFile,
         written: &[&Path],
+        later: &[usize],
     ) -> Result<IssueFile> {
         let Some(issue) = &file.issue else {
             return Ok(file.clone());
@@ -544,8 +561,9 @@ impl Project {
             Err(error) if written.is_empty() => return Err(error),
             Err(error) => {
                 return Err(already_applied(
-                    format!("wrote {}", paths(written)),
+                    format!("wrote {}", paths(written, later)),
                     WriteFailure::Move(error),
+                    true,
                 ));
             }
         };
@@ -554,13 +572,14 @@ impl Project {
             // a power loss before the source is synced can leave both names,
             // which `check` reports as `duplicate_id`.
             let dirs = [&placed.path, &file.path].map(|path| path.parent().unwrap_or(path));
-            sync_after(&dirs, || {
+            sync_dirs(&dirs).map_err(|failure| {
                 let moved = format!("moved {} to {}", file.path.display(), placed.path.display());
-                match written {
+                let done = match written {
                     [] => moved,
                     [_] => format!("wrote and {moved}"),
-                    _ => format!("wrote {} and {moved}", paths(written)),
-                }
+                    _ => format!("wrote {} and {moved}", paths(written, later)),
+                };
+                already_applied(done, WriteFailure::Sync(failure), !later.is_empty())
             })?;
         }
         Ok(placed)
@@ -731,7 +750,11 @@ type PathError<'a> = (&'a Path, io::Error);
 
 /// Sync every directory changed by a replacement, even if a later rename failed.
 // @mara implements ADR-WRITE-LOCK
-fn finish_replacements(replaced: &[&Path], failed: Option<PathError<'_>>) -> Result<()> {
+fn finish_replacements(
+    replaced: &[&Path],
+    failed: Option<PathError<'_>>,
+    moves: &[usize],
+) -> Result<()> {
     let mut dirs = Vec::new();
     for path in replaced {
         let dir = path.parent().unwrap_or(Path::new("."));
@@ -739,25 +762,23 @@ fn finish_replacements(replaced: &[&Path], failed: Option<PathError<'_>>) -> Res
             dirs.push(dir);
         }
     }
-    let done = || format!("replaced {}", paths(replaced));
-    let Some(failed) = failed else {
-        return sync_after(&dirs, done);
+    let sync = sync_dirs(&dirs).err();
+    let failure = match (failed, sync) {
+        (None, None) => return Ok(()),
+        (None, Some(sync)) => WriteFailure::Sync(sync),
+        (Some((path, error)), _) if replaced.is_empty() => return Err(Error::io(path, &error)),
+        (Some(failed), sync) => WriteFailure::Replace { failed, sync },
     };
-    if replaced.is_empty() {
-        let (path, error) = failed;
-        return Err(Error::io(path, &error));
-    }
+    let pending = &moves[..moves.partition_point(|&index| index < replaced.len())];
     Err(already_applied(
-        done(),
-        WriteFailure::Replace {
-            failed,
-            sync: sync_dirs(&dirs).err(),
-        },
+        format!("replaced {}", paths(replaced, pending)),
+        failure,
+        !pending.is_empty(),
     ))
 }
 
 fn sync_after(dirs: &[&Path], done: impl FnOnce() -> String) -> Result<()> {
-    sync_dirs(dirs).map_err(|failure| already_applied(done(), WriteFailure::Sync(failure)))
+    sync_dirs(dirs).map_err(|failure| already_applied(done(), WriteFailure::Sync(failure), false))
 }
 
 /// Flush changed directories after releasing the lock. Stop at the first
@@ -783,21 +804,15 @@ enum WriteFailure<'a> {
     Sync(PathError<'a>),
 }
 
-fn already_applied(done: String, failure: WriteFailure<'_>) -> Error {
+fn already_applied(done: String, failure: WriteFailure<'_>, needs_repair: bool) -> Error {
     let sync_failure = |(dir, error): PathError<'_>| {
         format!(
             "cannot sync {}: {error}. A power loss may undo the change",
             dir.display()
         )
     };
-    let (code, reason) = match failure {
-        WriteFailure::Move(error) => (
-            error.code,
-            format!(
-                "then the move failed: {error}. Run `zban check` to find misplaced files \
-                 and `zban check --fix` to move them"
-            ),
-        ),
+    let (code, mut reason) = match failure {
+        WriteFailure::Move(error) => (error.code, format!("then the move failed: {error}")),
         WriteFailure::Replace {
             failed: (path, error),
             sync,
@@ -810,6 +825,11 @@ fn already_applied(done: String, failure: WriteFailure<'_>) -> Error {
         }
         WriteFailure::Sync(sync) => (ErrorCode::Io, sync_failure(sync)),
     };
+    if needs_repair {
+        reason.push_str(
+            ". Run `zban check` to find misplaced files and `zban check --fix` to move them",
+        );
+    }
     Error::new(
         code,
         format!(
@@ -819,12 +839,15 @@ fn already_applied(done: String, failure: WriteFailure<'_>) -> Error {
     )
 }
 
-/// `paths`, displayed and separated by commas, for a message.
-fn paths(paths: &[&Path]) -> String {
-    let names: Vec<_> = paths
+/// Mark pending moves in the list of written paths.
+fn paths(paths: &[&Path], pending: &[usize]) -> String {
+    let mut names: Vec<_> = paths
         .iter()
         .map(|path| path.display().to_string())
         .collect();
+    for &index in pending {
+        names[index].push_str(" (move pending)");
+    }
     names.join(", ")
 }
 
@@ -985,7 +1008,7 @@ mod tests {
 
         let written = [saved.path.as_path(), Path::new("other.md")];
         for paths in [&written[..1], &written[..]] {
-            let error = project.place_after_write(&saved, paths).unwrap_err();
+            let error = project.place_after_write(&saved, paths, &[]).unwrap_err();
             assert_eq!(error.code, ErrorCode::Io);
             assert!(!error.message.contains("retry"), "{error}");
             assert!(
@@ -997,7 +1020,9 @@ mod tests {
         let target = project.archive_dir().join(saved.path.file_name().unwrap());
         fs::create_dir_all(project.archive_dir()).unwrap();
         fs::write(target, "taken").unwrap();
-        let error = project.place_after_write(&saved, &written).unwrap_err();
+        let error = project
+            .place_after_write(&saved, &written, &[])
+            .unwrap_err();
         assert_eq!(error.code, ErrorCode::AmbiguousId);
         assert!(
             error.message.contains("do not repeat the command"),
@@ -1005,6 +1030,7 @@ mod tests {
         );
     }
 
+    // @mara verifies REQ-AUTO-ARCHIVE
     // @mara verifies ADR-DIRECTORY-SYNC
     // @mara verifies ADR-WRITE-LOCK
     #[test]
@@ -1014,9 +1040,11 @@ mod tests {
         let first = removed.join("first.md");
         let second = dir.path().join("second.md");
         let failed = fs::rename(dir.path().join("missing"), &second).unwrap_err();
-        let error = finish_replacements(&[&first], Some((&second, failed))).unwrap_err();
+        // Only the second file would have moved, but it was never replaced.
+        let error = finish_replacements(&[&first], Some((&second, failed)), &[1]).unwrap_err();
         assert_eq!(error.code, ErrorCode::Io);
         let message = error.message;
+        assert!(!message.contains("zban check"), "{message}");
         assert!(
             message.contains(&format!("cannot replace {}:", second.display())),
             "{message}"

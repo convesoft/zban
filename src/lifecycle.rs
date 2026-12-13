@@ -71,7 +71,7 @@ impl Project {
     /// Writes each of `changes`, a file, its new issue and whether to force
     /// the closing rules, as [`Project::save`] writes one, and returns the
     /// written files in the same order. Every change is checked before
-    /// anything is written. [`Project::replace_all`] compares every file
+    /// anything is written. The store compares every file
     /// before the first rename. Moves between directories happen last.
     // @mara implements REQ-AUTO-ARCHIVE
     // @mara implements ADR-AUTO-ARCHIVE
@@ -80,15 +80,15 @@ impl Project {
     pub fn save_all(
         &self,
         files: &[IssueFile],
-        changes: Vec<(&IssueFile, Issue, bool)>,
+        mut changes: Vec<(&IssueFile, Issue, bool)>,
     ) -> Result<Vec<IssueFile>> {
-        let mut checked = Vec::with_capacity(changes.len());
-        for (file, mut issue, force) in changes {
+        let mut moves = Vec::new();
+        for (index, (file, issue, force)) in changes.iter_mut().enumerate() {
             let (Some(id), Some(before)) = (&file.id, &file.issue) else {
                 return Err(file.unreadable());
             };
-            if !force && issue.status != before.status {
-                refuse_unfinished(files, id, &issue)?;
+            if !*force && issue.status != before.status {
+                refuse_unfinished(files, id, issue)?;
             }
             let was_closed = before.status.is_closed();
             let crosses = was_closed != issue.status.is_closed();
@@ -97,32 +97,16 @@ impl Project {
                 (false, true) => Some(Timestamp::now()),
                 (true, true) => before.closed_at.clone(),
             };
-            if crosses {
-                // Refuse a taken target name before writing anything.
-                self.destination(file, issue.status.is_closed())?;
+            // Refuse a taken target name before writing anything.
+            if crosses && self.destination(file, issue.status.is_closed())?.is_some() {
+                moves.push(index);
             }
-            checked.push((file, issue, crosses));
         }
-        let replacements: Vec<_> = checked
+        let replacements: Vec<_> = changes
             .iter()
             .map(|(file, issue, _)| (*file, issue))
             .collect();
-        let written = self.replace_all(&replacements)?;
-        let paths: Vec<_> = replacements
-            .iter()
-            .map(|(file, _)| file.path.as_path())
-            .collect();
-        written
-            .into_iter()
-            .zip(&checked)
-            .map(|(written, (_, _, crosses))| {
-                if *crosses {
-                    self.place_after_write(&written, &paths)
-                } else {
-                    Ok(written)
-                }
-            })
-            .collect()
+        self.replace_and_place(&replacements, &moves)
     }
 }
 
