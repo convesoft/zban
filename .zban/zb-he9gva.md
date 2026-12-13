@@ -1,6 +1,6 @@
 ---
 title: Name the same cycle or descendant in a relation error on every run
-status: todo
+status: in-progress
 type: bug
 created_at: 2026-12-01T12:03:37Z
 ---
@@ -12,7 +12,7 @@ Found by the architecture audit after milestone zb-ybvth5, at 54b2b94. A bug tha
 ## Tasks
 
 - [ ] Build the graph of `check_cycles` and the child map of `check_blocked_by_ancestor` in listing order
-- [ ] Add a test with two equal candidates that fails if the order is not fixed
+- [x] Add a test with two equal candidates that fails if the order is not fixed
 
 ## Done when
 
