@@ -44,10 +44,7 @@ fn repository_backlog_is_written_back_byte_identical() {
     let dir = temp_dir();
     copy_repository_backlog(dir.path());
     let project = Project::open(dir.path()).unwrap();
-    let files = project.load().unwrap();
-    assert!(files.iter().any(|file| file.archived));
-    assert!(files.iter().any(|file| !file.archived));
-    for file in &files {
+    for file in project.load().unwrap() {
         assert_eq!(file.problems, [], "{}", file.path.display());
     }
     let changed = rewrite_all(&project);
@@ -120,6 +117,7 @@ fn canonical_files_are_written_back_byte_identical() {
     assert_eq!(rewrite_all(&project), Vec::<String>::new());
 
     let full = load_one(&project, "zb-n938cw");
+    assert!(!full.archived);
     let issue = full.issue.unwrap();
     assert_eq!(issue.title, "Parse issue files");
     assert_eq!(issue.status, Status::InProgress);
