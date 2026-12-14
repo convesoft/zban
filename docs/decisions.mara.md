@@ -186,9 +186,13 @@ replacement and path handling have tests there. Pin the build toolchain separate
 from the minimum Rust version.
 
 Include crate and standard library notices in both archive formats, plus musl and
-libunwind notices on Linux. Use the toolchain's notices instead of maintaining a
-second dependency inventory. Rust 1.100.0 omits `addr2line`, `adler2`, `miniz_oxide`,
-and `object` and lists a different `memchr` version.
+libunwind notices on Linux. Copy the pinned toolchain's `COPYRIGHT-library.html`
+unchanged so each build ships the file supplied with its Rust version.
+
+Rust 1.100.0 and 1.100.1 supply the same file. It omits `addr2line`, `adler2`,
+`miniz_oxide` and `object` and lists `memchr` 2.8.0 where the standard library
+uses 2.8.3. Recheck these entries when changing the pin. Remove this caveat
+once the pinned file covers them.
 
 ---
 
