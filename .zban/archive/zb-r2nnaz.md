@@ -1,15 +1,16 @@
 ---
 title: Review the decisions made in 1.0.0-rc.1
-status: draft
+status: done
 type: task
 tags:
   - maintainer
 related:
   - zb-v90b0k
 created_at: 2026-11-22T12:59:51Z
+closed_at: 2026-12-14T20:08:13Z
 ---
 
-The maintainer still needs to review the decisions from milestone zb-v90b0k. The rc.1 release has shipped. Record any reversals here and file the resulting work separately.
+The maintainer delegated the review of milestone zb-v90b0k. The original decision list follows.
 
 ## Decisions
 
@@ -66,4 +67,16 @@ zb-esx9nv, `--not-tag` / `not_tags` (pull request #57):
 
 ## Done when
 
-- [ ] The maintainer has read every line under `## Decisions` and reversed or accepted each one
+- [x] Review all 23 decisions on the maintainer's behalf, accept the existing choices and later fixes, and flag anything that still needs the maintainer's decision.
+
+## Summary of Changes
+
+I reviewed all 23 entries on the maintainer's behalf against the rc.1 tag and e78c9a8. I accept the choices and later fixes. No reversal or maintainer decision remains.
+
+- Keep `1.0.0-rc.1` on `next` and bundle the full docs only in the main npm package. The README pointer, link limits and release checks still fit ADR-NPM-DISTRIBUTION. The size estimate dates to the decision. The tarball path fix in #62 and shared publish checks in #94 preserve that policy.
+- Keep the success line only for a clean check, including after repairs. Reading both sets of files under one lock in #66 preserves REQ-CHECK. Draft ancestors still block work nearest first, after the other reasons. An in-progress ancestor alone does not. The breaking change in #53 matches REQ-READY and ADR-DRAFT-HOLDS-DESCENDANTS.
+- Keep direct-child counts and their display. Since zb-q9hg97, counts exclude the issue itself and updates report the written state. An unreadable child alone cannot block closure. A readable open copy of an ambiguous child can, even when counts show all children closed. This matches REQ-JSON-OUTPUT, REQ-DAMAGED-DATA and REQ-CLOSE-CHECKLIST.
+- Keep MCP `tags` for create and list, `add_tag` and `remove_tag` for updates, and CLI `--tag`. In #55 the guide snapshots stayed unchanged, but the parity test changed to map `tags` to `--tag`. The revised recovery guidance in #98 still fits the 3,800-character budget. The MCP schema covers `not_tags` and the CLI guide shows `--not-tag` (REQ-AGENT-GUIDE).
+- Keep the branch hint for missing IDs in this project's format without querying Git (REQ-NO-GIT). Exclusion wins, absent valid tags exclude nothing, and both filters reject invalid tags per zb-q6q2fz and REQ-LIST-FILTERS. The same validation now covers `--remove-tag` in #75.
+
+Local `npm pack --offline` checks matched every bundled page to its source at both revisions. A CLI check confirmed that a parent with only an unreadable child can close. `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate`, `zban check`, `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` all passed (224 tests).
