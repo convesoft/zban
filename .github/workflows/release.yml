@@ -49,7 +49,7 @@ env:
 jobs:
   prepare:
     name: Prepare release metadata and main npm package
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
@@ -76,7 +76,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -161,13 +161,13 @@ jobs:
           # the first target is the runner's own. Linux builds natively on each
           # architecture. macOS runners are scarce, so one Apple silicon runner
           # builds both macOS targets, cross-compiling for x86_64.
-          - os: ubuntu-24.04
+          - os: blacksmith-4vcpu-ubuntu-2404
             targets: [x86_64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-x64
-          - os: ubuntu-24.04-arm
+          - os: blacksmith-4vcpu-ubuntu-2404-arm
             targets: [aarch64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-arm64
-          - os: macos-15
+          - os: blacksmith-6vcpu-macos-15
             targets: [aarch64-apple-darwin, x86_64-apple-darwin]
             native_npm_pkg: convesoft-zban-darwin-arm64
     runs-on: ${{ matrix.os }}
@@ -434,6 +434,7 @@ jobs:
     name: Publish to npm and create GitHub Release
     needs: [prepare, build]
     if: github.event_name == 'workflow_dispatch'
+    # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
