@@ -18,9 +18,9 @@ env:
 jobs:
   lint:
     name: Format and clippy
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       # Installs the toolchain that rust-toolchain.toml pins (ADR-RUST-BINARY).
       - run: rustup toolchain install
       - run: cargo fmt --all -- --check
@@ -33,7 +33,7 @@ jobs:
       matrix:
         # Linux on x86_64 and macOS on aarch64, the platforms of ADR-RUST-BINARY.
         # macOS uses the image that release.yml builds on.
-        os: [ubuntu-latest, macos-15]
+        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -44,9 +44,9 @@ jobs:
     # Tests with the oldest Rust that Cargo.toml declares as `rust-version`,
     # which overrides the pin of rust-toolchain.toml (ADR-RUST-BINARY).
     name: Test (minimum Rust version)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - name: Install the rust-version of Cargo.toml
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')
@@ -56,9 +56,9 @@ jobs:
 
   docs:
     name: Docs validation
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
