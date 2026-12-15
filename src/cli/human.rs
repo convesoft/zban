@@ -29,15 +29,16 @@ pub fn changed(verb: &str, issue: &IssueView) -> String {
     format!("{verb} {}: {}\n", issue.id, issue.title)
 }
 
-/// One line per issue: ID, status, priority, type, title, checklist
-/// progress, child progress and the age of the handoff note.
+/// One row per issue, followed by its search excerpt when present.
 // @mara implements REQ-CLOSE-CHECKLIST
+// @mara implements REQ-LIST-FILTERS
 pub fn list(issues: &[ListedIssue]) -> String {
     if issues.is_empty() {
         return "No issues.\n".to_owned();
     }
     let mut text = String::new();
-    for ListedIssue { issue, handoff_at } in issues {
+    for listed in issues {
+        let issue = &listed.issue;
         let _ = write!(
             text,
             "{}  {:<11}  {:<8}  {:<7}  {}",
@@ -61,10 +62,13 @@ pub fn list(issues: &[ListedIssue]) -> String {
                 issue.child_counts.closed, issue.child_counts.total
             );
         }
-        if let Some(written_at) = handoff_at {
+        if let Some(written_at) = &listed.handoff_at {
             let _ = write!(text, "  handoff {}", age(written_at));
         }
         text.push('\n');
+        if let Some(excerpt) = &listed.excerpt {
+            let _ = writeln!(text, "  {}", excerpt.text);
+        }
     }
     text
 }

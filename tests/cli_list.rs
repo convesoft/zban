@@ -11,6 +11,59 @@ use common::{
 use serde_json::{Value, json};
 
 // @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-JSON-OUTPUT
+#[test]
+fn list_excerpts_show_the_first_matching_body_line() {
+    let (_dir, root) = project(&[
+        (
+            open(A),
+            issue(
+                "Read files",
+                "todo",
+                "task",
+                "",
+                1,
+                "Notes\n\t\n  İstanbul café 🦀  \nAnother café\n",
+            ),
+        ),
+        (
+            archived(F),
+            issue("Café fix", "done", "task", "", 2, "Old café\n"),
+        ),
+    ]);
+    let row = stdout(&zban(&root, &["list"]));
+    assert_eq!(row.lines().count(), 1);
+    assert!(row.starts_with(A));
+    for args in [
+        &["list"][..],
+        &["list", "--search", ""],
+        &["list", "--search", "READ"],
+        &["list", "--search", "\t"],
+    ] {
+        assert_eq!(stdout(&zban(&root, args)), row);
+        let result = ok(&root, args);
+        assert_eq!(result["issues"][0]["id"], A);
+        assert!(result["issues"][0].get("excerpt").is_none());
+    }
+
+    let args = ["list", "--search", "CAFÉ"];
+    assert_eq!(
+        stdout(&zban(&root, &args)),
+        format!("{row}  İstanbul café 🦀\n")
+    );
+    let result = ok(&root, &["list", "--search", "CAFÉ", "--all"]);
+    assert_eq!(common::ids(&result), [A, F]);
+    assert_eq!(
+        result["issues"][0]["excerpt"],
+        json!({"field": "body", "line": 3, "text": "İstanbul café 🦀"})
+    );
+    assert_eq!(
+        result["issues"][1]["excerpt"],
+        json!({"field": "body", "line": 1, "text": "Old café"})
+    );
+}
+
+// @mara verifies REQ-LIST-FILTERS
 #[test]
 fn list_filters_select_issues_in_listing_order() {
     let (_dir, root) = fixture();
