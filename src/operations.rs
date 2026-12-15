@@ -62,14 +62,30 @@ pub struct IssueView {
     pub not_ready: Vec<NotReady>,
 }
 
-/// An issue as `list` returns it: an [`IssueView`] with the time of its
-/// handoff note (`REQ-HANDOFF`).
+/// An [`IssueView`] with the handoff time (`REQ-HANDOFF`) and any body match.
+// @mara implements REQ-JSON-OUTPUT
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedIssue {
     #[serde(flatten)]
     pub issue: IssueView,
     /// `None` without a note or for a note whose heading has no time.
     pub handoff_at: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<MatchExcerpt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MatchExcerpt {
+    pub field: MatchField,
+    /// One-based line number in the issue body.
+    pub line: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MatchField {
+    Body,
 }
 
 /// An issue as `show` returns it: an [`IssueView`] with the body, the
@@ -255,7 +271,11 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
         .as_deref()
         .map(|parent| named(project.prefix(), parent))
         .transpose()?;
-    let search = request.search.as_deref().map(str::to_lowercase);
+    let search = request
+        .search
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     let files = project.load()?;
     let graph = Graph::new(&files);
     // Resolve the parent as `show` does (`REQ-LIST-FILTERS`).
@@ -268,17 +288,12 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
         } else {
             statuses.contains(&issue.status)
         };
-        // The search lowercases the title and the body, so it runs last.
         status
             && (parent.is_none() || issue.parent == parent)
             && (types.is_empty() || types.contains(&issue.issue_type))
             && (priorities.is_empty() || priorities.contains(&issue.priority))
             && (request.tags.is_empty() || issue.tags.iter().any(|t| request.tags.contains(t)))
             && !issue.tags.iter().any(|t| request.not_tags.contains(t))
-            && search.as_ref().is_none_or(|text| {
-                issue.title.to_lowercase().contains(text)
-                    || issue.body.to_lowercase().contains(text)
-            })
     };
     // Readiness is decided before the view, with its scans of the body, is
     // built.
@@ -287,10 +302,20 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
         .into_iter()
         .filter(|found| matches(found.issue))
         .filter_map(|found| {
+            let excerpt = search
+                .as_deref()
+                .and_then(|text| body_excerpt(&found.issue.body, text));
+            if let Some(text) = &search
+                && excerpt.is_none()
+                && !found.issue.title.to_lowercase().contains(text)
+            {
+                return None;
+            }
             let not_ready = graph.not_ready(found.id, found.issue);
             (!request.ready || not_ready.is_empty()).then(|| ListedIssue {
                 issue: IssueView::with_reasons(&graph, found, not_ready),
                 handoff_at: Handoff::of(&found.issue.body).and_then(|note| note.written_at),
+                excerpt: excerpt.filter(|hit| !hit.text.is_empty()),
             })
         })
         .collect();
@@ -298,6 +323,63 @@ pub fn list(project: &Project, request: &ListRequest) -> Result<Issues<ListedIss
         issues,
         warnings: warnings(&files, &graph),
     })
+}
+
+// @mara implements REQ-LIST-FILTERS
+fn body_excerpt(body: &str, search: &str) -> Option<MatchExcerpt> {
+    let mut lines = body.split('\n').enumerate();
+    let (index, line, offset) = if search.contains('\n') {
+        // A literal search can span lines. Show the line where it starts.
+        let lower = body.to_lowercase();
+        let (before, _) = lower.split_once(search)?;
+        let (index, line) = lines.nth(before.matches('\n').count())?;
+        (index, line, before.rsplit('\n').next()?.chars().count())
+    } else {
+        lines.find_map(|(index, line)| {
+            let lower = line.to_lowercase();
+            let (before, _) = lower.split_once(search)?;
+            Some((index, line, before.chars().count()))
+        })?
+    };
+    Some(MatchExcerpt {
+        field: MatchField::Body,
+        line: index + 1,
+        text: excerpt_text(line, offset, search.split('\n').next()?.chars().count()),
+    })
+}
+
+fn excerpt_text(line: &str, offset: usize, length: usize) -> String {
+    const LIMIT: usize = 140;
+    let trimmed = line.trim();
+    let size = trimmed.chars().count();
+    if size <= LIMIT {
+        return trimmed.to_owned();
+    }
+
+    // Each lowercase character maps back to its source, even when one
+    // character expands to several (İ becomes i followed by a dot).
+    let mut positions = line
+        .chars()
+        .enumerate()
+        .flat_map(|(i, c)| c.to_lowercase().map(move |_| i));
+    let first = positions
+        .nth(offset)
+        .unwrap_or_else(|| line.chars().count());
+    let last = positions
+        .take(length.saturating_sub(1))
+        .last()
+        .unwrap_or(first);
+    let margin = line.chars().take_while(|c| c.is_whitespace()).count();
+    let center = first.midpoint(last + 1).saturating_sub(margin);
+    let start = center.saturating_sub(LIMIT / 2).min(size - LIMIT);
+    let mut window: Vec<_> = trimmed.chars().skip(start).take(LIMIT).collect();
+    if start > 0 {
+        window[0] = '…';
+    }
+    if start + LIMIT < size {
+        window[LIMIT - 1] = '…';
+    }
+    window.into_iter().collect()
 }
 
 /// Shows the named issues in the order requested.
@@ -737,6 +819,37 @@ fn distinct<T: PartialEq>(values: Vec<T>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // @mara verifies REQ-LIST-FILTERS
+    #[test]
+    fn excerpts_center_the_match_in_the_original_line() {
+        let text = |line: &str| body_excerpt(line, "café").unwrap().text;
+        let tail = "🦀".repeat(200);
+        let head = "İ".repeat(200);
+        assert_eq!(
+            text(&format!("CAFÉ{tail}")),
+            format!("CAFÉ{}…", "🦀".repeat(135))
+        );
+        assert_eq!(
+            text(&format!("  {head}CaFé{tail}  ")),
+            format!("…{}CaFé{}…", "İ".repeat(67), "🦀".repeat(67))
+        );
+        assert_eq!(
+            text(&format!("{head}Café")),
+            format!("…{}Café", "İ".repeat(135))
+        );
+        let exact = format!("Café{}", "界".repeat(136));
+        assert_eq!(text(&exact), exact);
+    }
+
+    // @mara verifies REQ-LIST-FILTERS
+    #[test]
+    fn a_multiline_search_shows_where_the_match_starts() {
+        let body = "first\nnot here\nİstanbul first\nsecond\n";
+        let excerpt = body_excerpt(body, "first\nsecond").unwrap();
+        assert_eq!(excerpt.line, 3);
+        assert_eq!(excerpt.text, "İstanbul first");
+    }
 
     #[test]
     fn replacements_need_exactly_one_occurrence() {

@@ -67,11 +67,17 @@ within each group. They are `status`, `epic`, `blocked_by:<id>`,
 | Command | Result |
 | --- | --- |
 | `init` | `path`, `prefix`, and `enclosing`, which is null outside another project |
-| `list` | Issues with `handoff_at` and no body |
+| `list` | Issues with `handoff_at`, an optional `excerpt`, and no full body |
 | `show` | Issues with `body`, `handoff`, `children`, `blocks`, `related_from`, and `discovered` |
 | `create`, `update`, `delete` | The issue after the change, or before removal for `delete` |
 | `check` | `findings` with `severity`, `code`, `path`, and `message` |
 | `prime` | `guide`, which is null outside a project |
+
+When the first matching body line has visible text, `list --search` includes
+an `excerpt` object such as
+`{"field": "body", "line": 3, "text": "Read the frontmatter."}`.
+`line` counts from 1 in the body, including blank lines. `text` preserves
+the original case.
 
 `handoff` holds `written_at` and `text`, or is null without a note. An
 undated note has a null time. Without intervening writes, a mutation and
@@ -113,7 +119,9 @@ relations, and closing rules. The first fault wins.
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 
 Except for `mcp`, `--json` writes one document to stdout with the documented
-[JSON fields](#json-results). Failures return a stable code and nonzero exit status.
+[JSON fields](#json-results). Omit `excerpt` for absent or empty searches,
+title-only matches, and blank first matching lines.
+Failures return a stable code and nonzero exit status.
 Usage errors exit 2. Operation failures and checks with errors exit 1.
 
 ---
@@ -133,7 +141,14 @@ List open issues by default. Include closed issues with `--all` or a closed stat
 Combine filters by intersection and repeated values by union. Exclude every issue
 with any excluded tag. Reject invalid vocabulary and tags. Resolve the parent as
 `show` does and match direct children only. Search titles and bodies
-case-insensitively.
+case-insensitively. An empty search matches every issue.
+
+For a nonempty search, show the line where the first body match starts,
+even when the title also matches. Trim surrounding whitespace. If the line
+is then empty, keep the issue and omit the excerpt. Center the excerpt on
+the match and limit it to 140 Unicode scalar values, including
+`…` at each truncated end. In human output, print one row per issue and
+indent the excerpt, when present, by two spaces on the next line.
 
 ---
 

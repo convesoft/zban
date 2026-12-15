@@ -62,6 +62,52 @@ fn the_tool_list_matches_the_design() {
 }
 
 // @mara verifies REQ-SURFACE-PARITY
+// @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-MCP-STDIO
+#[test]
+fn list_issues_returns_the_same_search_excerpts_as_the_cli() {
+    let mut s = Surfaces::new();
+    for (args, input) in [
+        (&["list"][..], json!({})),
+        (&["list", "--search", ""], json!({"search": ""})),
+        (
+            &["list", "--search", "blocked"],
+            json!({"search": "blocked"}),
+        ),
+    ] {
+        let (_, result) = s.both(args, "list_issues", input);
+        let issues = result["issues"].as_array().unwrap();
+        assert!(!issues.is_empty());
+        assert!(issues.iter().all(|issue| issue.get("excerpt").is_none()));
+    }
+    let (_, result) = s.both(
+        &["list", "--search", "STEP"],
+        "list_issues",
+        json!({"search": "STEP"}),
+    );
+    assert_eq!(ids(&result), [B]);
+    assert_eq!(
+        result["issues"][0]["excerpt"],
+        json!({"field": "body", "line": 1, "text": "- [ ] Step"})
+    );
+    let body = format!("Notes\n{}İzmir", "界".repeat(160));
+    s.both(
+        &["create", "Old task", "--status", "done", "--body", &body],
+        "create_issue",
+        json!({"title": "Old task", "status": "done", "body": body}),
+    );
+    let (_, archived) = s.both(
+        &["list", "--all", "--search", "İZMIR"],
+        "list_issues",
+        json!({"all": true, "search": "İZMIR"}),
+    );
+    assert_eq!(
+        archived["issues"][0]["excerpt"],
+        json!({"field": "body", "line": 2, "text": format!("…{}İzmir", "界".repeat(134))})
+    );
+}
+
+// @mara verifies REQ-SURFACE-PARITY
 // @mara verifies ADR-CLI-AND-MCP
 #[test]
 fn a_create_block_ready_update_close_check_flow_matches_the_cli() {

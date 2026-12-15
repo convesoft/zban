@@ -54,7 +54,12 @@ for `--tag` and `not_tags` for `--not-tag`.
 | `zban list --status todo --status in-progress --ready` | `list_issues {"status": ["todo", "in-progress"], "ready": true}` |
 | `zban list --tag cli --tag storage` | `list_issues {"tags": ["cli", "storage"]}` |
 | `zban list --ready --not-tag maintainer` | `list_issues {"ready": true, "not_tags": ["maintainer"]}` |
+| `zban list --all --search frontmatter` | `list_issues {"all": true, "search": "frontmatter"}` |
 | `zban update zb-n938cw --add-tag cli --no-parent` | `update_issue {"id": "zb-n938cw", "add_tag": ["cli"], "no_parent": true}` |
+
+For a nonempty `search`, `list_issues` returns the first body match as an
+[`excerpt`](cli.mara.md#json-results) in both structured content and text.
+Title-only matches and blank first matching lines omit `excerpt`.
 
 Use `title` for creation, `ids` for show, and `id` for update and deletion.
 Initialize a new project with `zban init` in the shell. A check with
