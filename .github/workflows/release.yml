@@ -1,7 +1,5 @@
-# Tests zban, builds the release binaries (ADR-RUST-BINARY), packs the npm
-# packages (ADR-NPM-DISTRIBUTION) and publishes a release on workflow_dispatch
-# (dry_run defaults to true). Pull requests that touch release inputs only test,
-# build, pack and run the local smoke tests.
+# Build and smoke-test all four targets on manual dispatch. The default dry
+# run previews the npm packages and release notes without publishing or tagging.
 name: Release
 
 on:
@@ -17,31 +15,13 @@ on:
         required: false
         default: true
         type: boolean
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - rust-toolchain.toml
-      - Cargo.toml
-      - Cargo.lock
-      - about.toml
-      - about.hbs
-      - about-musl.txt
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - nx.json
-      - npm/**
-      - scripts/package-npm.mjs
-      - README.md
-      - LICENSE-MIT
-      - LICENSE-APACHE
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -49,7 +29,7 @@ env:
 jobs:
   prepare:
     name: Prepare release metadata and main npm package
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
@@ -58,7 +38,6 @@ jobs:
       dist_tag: ${{ steps.meta.outputs.dist_tag }}
     steps:
       - name: Check branch and inputs
-        if: github.event_name == 'workflow_dispatch'
         env:
           GITHUB_REF: ${{ github.ref }}
           DIST_TAG: ${{ inputs.dist_tag }}
@@ -76,7 +55,7 @@ jobs:
             exit 1
           fi
 
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -90,8 +69,7 @@ jobs:
       - name: Read and validate version from Cargo.toml
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
+          DIST_TAG: ${{ inputs.dist_tag }}
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
@@ -103,15 +81,13 @@ jobs:
           fi
           tag="v$version"
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-              echo "::error::Git tag $tag already exists. Bump Cargo.toml with pnpm nx release version first."
-              exit 1
-            fi
-            if npm view "@convesoft/zban@$version" version > /dev/null 2>&1; then
-              echo "::error::@convesoft/zban@$version is already published on npm."
-              exit 1
-            fi
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error::Git tag $tag already exists. Bump Cargo.toml with pnpm nx release version first."
+            exit 1
+          fi
+          if npm view "@convesoft/zban@$version" version > /dev/null 2>&1; then
+            echo "::error::@convesoft/zban@$version is already published on npm."
+            exit 1
           fi
 
           {
@@ -123,31 +99,12 @@ jobs:
 
       # @mara enforces ADR-NPM-DISTRIBUTION
       - name: Pack main npm package (@convesoft/zban)
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/dist"
-          pkg_dir=$(node scripts/package-npm.mjs main "$RUNNER_TEMP/npm-stage")
-          npm pack "$pkg_dir" --pack-destination "$RUNNER_TEMP/dist"
-          tarball="$RUNNER_TEMP/dist/convesoft-zban-$VERSION.tgz"
-          test -f "$tarball"
-          # The package also holds every file of docs/, as it is (ADR-NPM-DISTRIBUTION).
-          # Listing every entry that is not a directory makes a page that npm pack
-          # leaves out, such as a symlink, fail this step by name.
-          listing=$(tar -tzf "$tarball")
-          mapfile -t docs < <(find docs ! -type d | LC_ALL=C sort)
-          for required in package/package.json package/bin/zban.cjs package/README.md package/LICENSE-MIT package/LICENSE-APACHE package/docs/index.mara.md "${docs[@]/#/package/}"; do
-            if ! grep -Fxq -- "$required" <<< "$listing"; then
-              echo "::error::$required is missing from @convesoft/zban"
-              exit 1
-            fi
-          done
+        run: bash scripts/pack-npm-main.sh
 
       - uses: actions/upload-artifact@v7
         with:
           name: zban-npm-main
-          path: ${{ runner.temp }}/dist/convesoft-zban-*.tgz
+          path: ${{ runner.temp }}/dist/convesoft-zban-${{ steps.meta.outputs.version }}.tgz
           if-no-files-found: error
 
   build:
@@ -161,10 +118,10 @@ jobs:
           # the first target is the runner's own. Linux builds natively on each
           # architecture. macOS runners are scarce, so one Apple silicon runner
           # builds both macOS targets, cross-compiling for x86_64.
-          - os: blacksmith-4vcpu-ubuntu-2404
+          - os: ubuntu-24.04
             targets: [x86_64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-x64
-          - os: blacksmith-4vcpu-ubuntu-2404-arm
+          - os: ubuntu-24.04-arm
             targets: [aarch64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-arm64
           - os: blacksmith-6vcpu-macos-15

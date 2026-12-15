@@ -18,9 +18,9 @@ env:
 jobs:
   lint:
     name: Format and clippy
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
       # Installs the toolchain that rust-toolchain.toml pins (ADR-RUST-BINARY).
       - run: rustup toolchain install
       - run: cargo fmt --all -- --check
@@ -34,7 +34,7 @@ jobs:
         # main requires the check names built from os, independent of the runner.
         include:
           - os: ubuntu-latest
-            runner: blacksmith-4vcpu-ubuntu-2604
+            runner: ubuntu-latest
           - os: macos-15
             runner: blacksmith-6vcpu-macos-15
     runs-on: ${{ matrix.runner }}
@@ -47,9 +47,9 @@ jobs:
     # Tests with the oldest Rust that Cargo.toml declares as `rust-version`,
     # which overrides the pin of rust-toolchain.toml (ADR-RUST-BINARY).
     name: Test (minimum Rust version)
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
       - name: Install the rust-version of Cargo.toml
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')
@@ -59,9 +59,9 @@ jobs:
 
   docs:
     name: Docs validation
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -71,3 +71,6 @@ jobs:
       - run: pnpm mara --no-daemon code add rust
       - run: pnpm mara --no-daemon schema validate
       - run: pnpm mara --no-daemon project validate
+      # @mara enforces ADR-NPM-DISTRIBUTION
+      - name: Check the contents of @convesoft/zban
+        run: bash scripts/pack-npm-main.sh

@@ -213,6 +213,11 @@ platform packages. A download hook would fail with install scripts disabled. Kee
 version. Publish platform packages first with trusted publishing. Do not store a
 registry token.
 
+On pull requests and pushes to `main`, pack the dispatcher and check that it
+includes the CLI launcher, licenses, README and every file in `docs/`. Reserve
+the four native builds and installation tests for the manually dispatched
+release workflow. A dry run checks the release commit before publication.
+
 ---
 
 <a id="01M779N7PPXZEFMF6M942DMS6H"></a>
