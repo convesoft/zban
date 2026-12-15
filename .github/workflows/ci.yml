@@ -31,10 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux on x86_64 and macOS on aarch64, the platforms of ADR-RUST-BINARY.
-        # macOS uses the image that release.yml builds on.
-        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-15]
-    runs-on: ${{ matrix.os }}
+        # main requires the check names built from os, independent of the runner.
+        include:
+          - os: ubuntu-latest
+            runner: blacksmith-4vcpu-ubuntu-2604
+          - os: macos-15
+            runner: blacksmith-6vcpu-macos-15
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install

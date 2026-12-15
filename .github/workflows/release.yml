@@ -434,7 +434,8 @@ jobs:
     name: Publish to npm and create GitHub Release
     needs: [prepare, build]
     if: github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # npm trusted publishing requires a GitHub-hosted runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
       name: npm
@@ -452,7 +453,7 @@ jobs:
         zban-darwin-arm64
         zban-darwin-x64
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
