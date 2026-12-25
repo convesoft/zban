@@ -128,10 +128,9 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 
 - You may push your issue branch and open its pull request without asking.
 - Enable squash auto-merge, also without asking, only when the review has cleared
-  the current head and its `Docs validation` job has passed. The branch rules of
-  `main` do not require that job, so auto-merge does not wait for it.
-- Disable auto-merge before you push another commit. The new head must meet both
-  conditions again.
+  the current head. GitHub then merges it once the required checks pass.
+- Disable auto-merge before you push another commit. The new head needs its own
+  review.
 
 Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
 only. Sensitive paths, where any change gets `thermo-nuclear-review`:
