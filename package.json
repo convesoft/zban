@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "check": "cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings",
+    "check:assumptions": "zban check && mara --no-daemon schema validate && mara --no-daemon project validate"
+  },
   "devDependencies": {
     "@convesoft/mara": "0.4.1-rc.3",
     "@convesoft/nx-rust": "1.0.0-rc.3",
