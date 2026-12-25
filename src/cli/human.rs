@@ -191,3 +191,30 @@ pub fn findings(findings: &[Finding]) -> String {
     }
     text
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @mara verifies REQ-HANDOFF
+    #[test]
+    fn age_counts_whole_units() {
+        const MINUTE: u64 = 60;
+        const HOUR: u64 = 60 * MINUTE;
+        const DAY: u64 = 24 * HOUR;
+        // Each time lies well inside its unit, because the clock moves on
+        // between taking the time and computing its age.
+        for (seconds, expected) in [
+            (15, "just now"),
+            (MINUTE + 15, "1 minute ago"),
+            (5 * MINUTE + 15, "5 minutes ago"),
+            (HOUR + 20 * MINUTE, "1 hour ago"),
+            (5 * HOUR + 20 * MINUTE, "5 hours ago"),
+            (DAY + 8 * HOUR, "1 day ago"),
+            (5 * DAY + 8 * HOUR, "5 days ago"),
+        ] {
+            let time = Timestamp::from_unix(Timestamp::now().unix() - seconds);
+            assert_eq!(age(&time), expected, "{seconds} seconds");
+        }
+    }
+}

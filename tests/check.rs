@@ -281,6 +281,17 @@ fn corpus() -> Vec<Case> {
                     issue("todo", "parent: zb-dddddd\nblocked_by:\n  - zb-dddddd\n"),
                 ),
                 (".zban/zb-dddddd.md", issue("todo", "")),
+                // J, K and M form a loop of three: J's parent is K, K is
+                // blocked by M and M by J.
+                (".zban/zb-jjjjjj.md", issue("todo", "parent: zb-kkkkkk\n")),
+                (
+                    ".zban/zb-kkkkkk.md",
+                    issue("todo", "blocked_by:\n  - zb-mmmmmm\n"),
+                ),
+                (
+                    ".zban/zb-mmmmmm.md",
+                    issue("todo", "blocked_by:\n  - zb-jjjjjj\n"),
+                ),
                 // P and Q are each other's parent.
                 (".zban/zb-pppppp.md", issue("todo", "parent: zb-qqqqqq\n")),
                 (".zban/zb-qqqqqq.md", issue("todo", "parent: zb-pppppp\n")),
@@ -298,6 +309,9 @@ fn corpus() -> Vec<Case> {
                 (".zban/zb-aaaaaa.md", "error", "cycle"),
                 (".zban/zb-bbbbbb.md", "error", "cycle"),
                 (".zban/zb-cccccc.md", "error", "cycle"),
+                (".zban/zb-jjjjjj.md", "error", "cycle"),
+                (".zban/zb-kkkkkk.md", "error", "cycle"),
+                (".zban/zb-mmmmmm.md", "error", "cycle"),
                 (".zban/zb-pppppp.md", "error", "cycle"),
                 (".zban/zb-qqqqqq.md", "error", "cycle"),
                 (".zban/zb-xxxxxx.md", "error", "cycle"),
