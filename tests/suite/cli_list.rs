@@ -1,10 +1,8 @@
 //! Listing, its filters and `child_counts`, through the real
 //! `zban` binary.
 
-mod common;
-
-use common::cli::{A, B, C, D, E, F, G, fixture};
-use common::{
+use crate::common::cli::{A, B, C, D, E, F, G, fixture};
+use crate::common::{
     archived, error_code, issue, listed, ok, open, project, run_json, snapshot, stdout,
     write_files, zban,
 };
@@ -52,7 +50,7 @@ fn list_excerpts_show_the_first_matching_body_line() {
         format!("{row}  İstanbul café 🦀\n")
     );
     let result = ok(&root, &["list", "--search", "CAFÉ", "--all"]);
-    assert_eq!(common::ids(&result), [A, F]);
+    assert_eq!(crate::common::ids(&result), [A, F]);
     assert_eq!(
         result["issues"][0]["excerpt"],
         json!({"field": "body", "line": 3, "text": "İstanbul café 🦀"})

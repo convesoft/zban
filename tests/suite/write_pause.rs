@@ -6,13 +6,11 @@
 
 #![cfg(debug_assertions)]
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use common::{Running, file_text, names, project, stdout, temp_dir, zban};
+use crate::common::{Running, file_text, names, project, stdout, temp_dir, zban};
 use serde_json::Value;
 
 fn successful_json(output: Output) -> Value {
@@ -37,7 +35,10 @@ fn library_writes_ignore_an_inherited_pause() {
     let dir = temp_dir();
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
-        .args(["--exact", "library_writes_ignore_an_inherited_pause"])
+        .args([
+            "--exact",
+            "write_pause::library_writes_ignore_an_inherited_pause",
+        ])
         .env("ZBAN_TEST_LIBRARY_ROOT", dir.path());
     let output = Running::spawn(&mut child, Some(&dir.path().join("missing"))).finish();
     assert!(output.status.success(), "{output:?}");

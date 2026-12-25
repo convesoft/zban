@@ -1,6 +1,7 @@
 //! Helpers shared by the integration tests.
 
-#![allow(dead_code)]
+// The tests that pause a write exist only in debug builds.
+#![cfg_attr(not(debug_assertions), allow(dead_code))]
 
 use std::collections::BTreeMap;
 use std::fs;

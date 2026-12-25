@@ -1,13 +1,11 @@
 //! The command-line contract, through the real `zban` binary.
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::cli::{A, B, C, D, E, fixture};
-use common::{
+use crate::common::cli::{A, B, C, D, E, fixture};
+use crate::common::{
     archived, document, error_code, ids, issue, keys, ok, open, project, read, run_json_with,
     stderr, stdout, temp_dir, write_files, zban,
 };

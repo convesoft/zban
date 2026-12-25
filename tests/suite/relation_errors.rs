@@ -1,10 +1,8 @@
 //! Relation errors through the CLI and MCP.
 
-mod common;
-
-use common::cli::{A, B, C, D, E};
-use common::mcp::Client;
-use common::{error_of, file_text, open, project, run_json};
+use crate::common::cli::{A, B, C, D, E};
+use crate::common::mcp::Client;
+use crate::common::{error_of, file_text, open, project, run_json};
 use serde_json::json;
 
 // @mara verifies REQ-RELATIONS

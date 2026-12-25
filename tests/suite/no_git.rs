@@ -1,11 +1,9 @@
 //! zban works without Git and confines writes to `.zban/`.
 
-mod common;
-
 use std::fs;
 use std::path::Path;
 
-use common::{ok, snapshot, stdout, temp_dir, write_files, zban};
+use crate::common::{ok, snapshot, stdout, temp_dir, write_files, zban};
 
 fn id(value: &serde_json::Value) -> String {
     value["id"].as_str().unwrap().to_owned()

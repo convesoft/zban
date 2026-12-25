@@ -1,10 +1,8 @@
 //! Project discovery, initialization, and issue file selection.
 
-mod common;
-
 use std::fs;
 
-use common::{stderr, stdout, temp_dir, write_files, zban};
+use crate::common::{stderr, stdout, temp_dir, write_files, zban};
 use zban::{ErrorCode, ProblemCode, Project};
 
 const VALID: &str =

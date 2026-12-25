@@ -1,13 +1,11 @@
 //! Errors, exit statuses and damaged issue files, through the
 //! real `zban` binary.
 
-mod common;
-
 use std::fs;
 use std::path::Path;
 
-use common::cli::{A, B, C, D, E, G, fixture};
-use common::{
+use crate::common::cli::{A, B, C, D, E, G, fixture};
+use crate::common::{
     archived, document, empty_project, error_code, error_of, ids, issue, keys, ok, open, project,
     racing_updates, run_json, run_json_with, snapshot, stderr, stdout, temp_dir, write_files, zban,
     zban_with_input,

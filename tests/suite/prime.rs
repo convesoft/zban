@@ -1,15 +1,13 @@
 //! The agent guide that `zban prime` prints and that
 //! `zban mcp` sends as its instructions, through the real `zban` binary.
 
-mod common;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::Output;
 
-use common::mcp::Client;
-use common::{empty_project, stderr, stdout, temp_dir, write_files, zban};
+use crate::common::mcp::Client;
+use crate::common::{empty_project, stderr, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use zban::{IssueType, NotReady, Priority, Status};
 

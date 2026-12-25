@@ -1,11 +1,9 @@
 //! Closing and reopening through the CLI, including archive visibility.
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{
+use crate::common::{
     archived, ids, issue, listed, ok, open, project, read, run_json, shown, snapshot, stdout, zban,
 };
 use serde_json::{Value, json};

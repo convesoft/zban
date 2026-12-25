@@ -1,11 +1,9 @@
 //! Closing, archiving and reopening through the core library.
 
-mod common;
-
 use std::fs;
 use std::path::PathBuf;
 
-use common::{file_text, library_project, write_files};
+use crate::common::{file_text, library_project, write_files};
 use zban::{Checklist, ErrorCode, Id, Issue, IssueFile, Project, Status, Timestamp};
 
 fn load(project: &Project) -> Vec<IssueFile> {

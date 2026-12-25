@@ -1,12 +1,10 @@
 //! Relations and readiness through the core library.
 
-mod common;
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use common::{CONFIG, id, library_project, load_one, open, temp_dir, write_files};
+use crate::common::{CONFIG, id, library_project, load_one, open, temp_dir, write_files};
 use tempfile::TempDir;
 use zban::operations::{self, ListRequest};
 use zban::{ErrorCode, Graph, Id, Issue, IssueFile, IssueRef, Project, Status, Timestamp};
@@ -41,7 +39,7 @@ const UNKNOWN: &str = "zb-000000";
 /// Header text of a hand-written issue created `second` seconds into 2026.
 /// The fixture holds no closed issue made with it, so none gets `closed_at`.
 fn issue(title: &str, status: &str, kind: &str, relations: &str, second: u32) -> String {
-    common::issue(title, status, kind, relations, second, "")
+    crate::common::issue(title, status, kind, relations, second, "")
 }
 
 fn fixture() -> (TempDir, Project) {

@@ -6,10 +6,8 @@
 //! the MCP server. The tools refuse to write a self-reference, so the fixture
 //! files are hand-written.
 
-mod common;
-
-use common::mcp::Client;
-use common::{ok, project};
+use crate::common::mcp::Client;
+use crate::common::{ok, project};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

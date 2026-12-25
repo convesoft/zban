@@ -1,12 +1,10 @@
 //! CLI and MCP errors, including unsupported tool parameters.
 
-mod common;
-
 use std::fs;
 use std::path::Path;
 
-use common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
-use common::{snapshot, stdout, temp_dir, zban};
+use crate::common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
+use crate::common::{snapshot, stdout, temp_dir, zban};
 use serde_json::{Value, json};
 
 // @mara verifies REQ-SURFACE-PARITY

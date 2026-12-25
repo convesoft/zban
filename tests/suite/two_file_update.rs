@@ -9,13 +9,11 @@
 
 #![cfg(debug_assertions)]
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use common::{Running, names, stdout, temp_dir, zban};
+use crate::common::{Running, names, stdout, temp_dir, zban};
 use serde_json::Value;
 
 fn with_json(output: Output) -> (Output, Value) {
