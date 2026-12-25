@@ -137,9 +137,9 @@ append a summary, and close the issue.
 ## Simultaneous changes
 
 On `conflict`, show the issue again before retrying. zban checks for changed
-bytes before replacing or moving files. Where supported, a short directory lock lets
-readers share a snapshot and serializes competing zban writes. Editors and
-Git can change files without taking that lock. On file systems without
+bytes before replacing, moving or deleting files. Where supported, a short
+directory lock lets readers share a snapshot and serializes competing zban writes.
+Editors and Git can change files without taking that lock. On file systems without
 hard links, a competing program can create a file after zban checks
 that the name is free.
 
@@ -205,7 +205,7 @@ is atomic. An interrupted write leaves the old or the complete new file.
 
 <a id="01M76XFGSJMTW8EQ1TN4W3KV1F"></a>
 
-### Detect stale writes before replacing or moving files
+### Detect stale writes before replacing, moving or deleting files
 
 | Type | Requirement |
 | --- | --- |
@@ -219,9 +219,10 @@ Compare every file in an update before replacing any. A mismatch fails the batch
 another. Creation must reject a taken name. See
 [Simultaneous changes](#simultaneous-changes) for limits.
 
-Before moving an issue, compare its bytes with those last read or written.
-Leave a changed source in place. If the source changed or vanished and the
-destination is free, `check --fix` reports `conflict`.
+Before moving or deleting an issue, compare its bytes with those last read or
+written. Leave a changed file in place. A stale deletion fails with `conflict`.
+If the source of a move changed or vanished and the destination is free,
+`check --fix` reports `conflict`.
 
 ---
 
