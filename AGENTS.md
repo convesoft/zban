@@ -125,8 +125,10 @@ description on a single line. GitHub wraps the squash commit body itself, and
 manual line breaks leave it ragged.
 
 Default hand-in: a pull request to `main` that merges by squash auto-merge. You
-may push your issue branch, open its pull request and, once the review clears
-it, enable squash auto-merge without asking.
+may push your issue branch, open its pull request and enable squash auto-merge
+without asking, once the review clears it and its `Docs validation` job passes.
+The branch rules of `main` do not require that job, so auto-merge does not wait
+for it.
 
 Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
 only. Sensitive paths, where any change gets `thermo-nuclear-review`:
