@@ -24,3 +24,5 @@ On 2026-12-25 `cargo mutants -j 4` ran into mutants that allocate without end. s
 - Checks run: `cargo test --locked` (234 tests), `pnpm run check` and `pnpm run check:assumptions`, all passing.
 
 - After review: the command finds the host target itself, so the cap also applies on ARM64 Linux, and it creates its output directory. The skip rule of `.berth.toml` no longer names `--version` and `-V`, which let `cargo install <crate> --version <x>` and `cargo mutants -V` bypass the queue. The new command, limited to the runaway mutant, passed in 25 s.
+
+- After a second review: the command also sets `CARGO_BUILD_TARGET` to the host, so a different default target cannot bypass the cap. It caught the runaway mutant with `CARGO_BUILD_TARGET` preset to the musl target.
