@@ -137,7 +137,7 @@ jobs:
       # Installs the toolchain that rust-toolchain.toml pins, with the targets
       # of this entry (ADR-RUST-BINARY).
       - run: rustup toolchain install
-      - run: rustup target add $TARGETS
+      - run: for target in $TARGETS; do rustup target add "$target"; done
       - uses: actions/setup-node@v7
         with:
           node-version: 26
