@@ -586,6 +586,38 @@ fn existing_cycles_do_not_block_unrelated_changes() {
 
 // @mara verifies REQ-RELATIONS
 #[test]
+fn existing_blockers_on_ancestors_do_not_block_unrelated_changes() {
+    let (_dir, project) = fixture();
+    // G is below H, which is below K. A merge can leave G blocked by K, which
+    // an update would refuse, so the file is written by hand.
+    let blocked = issue(
+        "G",
+        "todo",
+        "task",
+        &format!("parent: {H}\nblocked_by:\n  - {K}\n"),
+        7,
+    );
+    fs::write(project.dir().join(format!("{G}.md")), blocked).unwrap();
+
+    // G itself: a new title, and a new blocker elsewhere in the tree.
+    check_update(&project, G, |issue| issue.title = "Renamed".into()).unwrap();
+    check_update(&project, G, |issue| issue.blocked_by.push(id(C))).unwrap();
+    // Its ancestors: a new blocker on the parent H, and a new parent for K,
+    // which checks every issue below K again.
+    check_update(&project, H, |issue| issue.blocked_by.push(id(C))).unwrap();
+    check_update(&project, K, |issue| issue.parent = Some(id(E))).unwrap();
+
+    // Another blocker on an ancestor is still refused.
+    let error = check_update(&project, G, |issue| issue.blocked_by.push(id(H))).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Cycle);
+    assert!(
+        error.message.contains(&format!("blocked by {H}")),
+        "{error}"
+    );
+}
+
+// @mara verifies REQ-RELATIONS
+#[test]
 fn deleting_a_referenced_issue_is_refused() {
     let (_dir, project) = fixture();
     let before = snapshot(&project);
