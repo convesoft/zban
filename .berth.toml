@@ -7,7 +7,7 @@ skip = [
 # Debug builds, tests and checks of zban are short, so they run without a slot
 # instead of waiting behind other projects' builds and benchmarks.
 shared = [
-  "cargo * {--release,-r,-qr,-vr,-vvr,-rq,-rv,-rvv}",
+  "cargo * {--release,-r*,-q*r*,-v*r*}",
   "cargo * {--profile,--cargo-profile} {release,bench}",
   "cargo * {--profile,--cargo-profile}={release,bench}",
   "cargo {doc,d,mutants,install}",
