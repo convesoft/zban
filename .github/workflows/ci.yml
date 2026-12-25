@@ -68,6 +68,13 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Spares required checks from download outages. `code add` fetches what is
+      # missing and replaces files that do not match .mara/config.toml.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/mara
+          key: mara-grammars-${{ runner.os }}-${{ hashFiles('.mara/config.toml', 'pnpm-lock.yaml') }}
+          restore-keys: mara-grammars-${{ runner.os }}-
       - run: pnpm mara --no-daemon code add rust
       - run: pnpm mara --no-daemon code add yaml
       - run: pnpm mara --no-daemon schema validate
