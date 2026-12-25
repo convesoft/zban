@@ -72,12 +72,14 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   `prlimit` needs Linux:
 
   ```sh
-  out=$(mktemp -d "$TMPDIR/agent.XXXXXXXX")
-  host=$(rustc --print host-tuple)
-  runner="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<< "$host")_RUNNER"
-  env CARGO_BUILD_JOBS=4 CARGO_BUILD_TARGET="$host" \
-    "$runner=prlimit --data=300000000 --core=0" \
+  (
+    out=$(mktemp -d "$TMPDIR/agent.XXXXXXXX")
+    host=$(rustc --print host-tuple)
+    name=$(printf '%s' "$host" | tr 'a-z-' 'A-Z_')
+    export CARGO_BUILD_JOBS=4 CARGO_BUILD_TARGET="$host"
+    export "CARGO_TARGET_${name}_RUNNER=prlimit --data=300000000 --core=0"
     cargo mutants -j 2 --timeout 40 -o "$out" -f src/markdown.rs
+  )
   ```
 
 ## Working on an issue
