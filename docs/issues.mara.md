@@ -131,8 +131,9 @@ cancelled one gets `## Reasons for Cancelling`. An unfinished issue can carry a
 [handoff note](agents.mara.md#handoffs) for the next session.
 
 Task lines start with `-`, `*`, or `+` followed by `[ ]`, `[x]`, or `[X]`.
-Fenced examples do not count. A single update can check the final task,
-append a summary, and close the issue.
+Fenced examples do not count. In a list item, indent the whole block, both fences
+included, like the text of the item, or its examples may count. A single update can
+check the final task, append a summary, and close the issue.
 
 ## Simultaneous changes
 
