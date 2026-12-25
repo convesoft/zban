@@ -55,10 +55,11 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 ///
 /// A fence line is indented by at most three columns more than its margin:
 /// the content column of the innermost list item holding it, or column 0.
-/// The fence lines belong to the block. A block ends at a closing fence
-/// line or at the end of the text. Lines inside a block neither start nor
-/// end list items, and list items end at the first line that is neither
-/// blank nor indented to their content, lazy continuation lines included.
+/// The fence lines belong to the block. A list item ends at the first line
+/// that is neither blank nor indented to its content. A block ends at a
+/// closing fence line, at the end of the text, or with the list item that
+/// holds it: that line is outside the block and may open another one, as in
+/// CommonMark. Unlike there, a lazy continuation line ends its list item.
 // @mara implements REQ-CLOSE-CHECKLIST
 // @mara implements REQ-HANDOFF
 #[derive(Default)]
@@ -74,7 +75,9 @@ impl Fences {
     /// Whether `line`, the next line, belongs to a fenced code block.
     fn fenced(&mut self, line: &str) -> bool {
         let (mut column, mut text) = indented(0, line);
-        if let Some((marker, len, margin)) = self.open {
+        if let Some((marker, len, margin)) = self.open
+            && (text.is_empty() || column >= margin)
+        {
             if column <= margin + 3
                 && let Some((closing, closing_len, info)) = fence(text)
                 && closing == marker
@@ -85,6 +88,7 @@ impl Fences {
             }
             return true;
         }
+        self.open = None;
         if text.is_empty() {
             return false;
         }
@@ -284,14 +288,15 @@ mod tests {
     #[test]
     fn closing_fences_keep_the_margin_of_the_opening_one() {
         for (body, expected) in [
-            // Inside a block, lines start and end no list items.
-            ("- a\n  ```\nb\n  ```\n     ```\nin\n", &["- a"][..]),
+            // A line indented less than the margin ends the item and the
+            // block, and may open another. Inside a block, lines start no
+            // list items.
+            ("- a\n  ```\nb\n  ```\n     ```\nin\n", &["- a", "b"][..]),
             ("```\n- a\n```\n     ```\nout\n", &["     ```", "out"]),
-            // A closing fence may be indented less than the opening one.
-            (
-                "- a\n  - b\n    ```\n    in\n```\nout\n",
-                &["- a", "  - b", "out"],
-            ),
+            // Indented less than the margin, a fence opens a new block.
+            ("- a\n  - b\n    ```\n    in\n```\nin\n", &["- a", "  - b"]),
+            // Within the margin, a closing fence may be indented less than
+            // the opening one.
             ("```\n    ```\nin\n   ```\nout\n", &["out"]),
         ] {
             assert_eq!(outside(body), expected, "{body:?}");
