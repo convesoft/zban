@@ -9,7 +9,7 @@ use std::process::Command;
 use common::cli::{A, B, C, D, E, fixture};
 use common::{
     archived, document, error_code, ids, issue, keys, ok, open, project, read, run_json_with,
-    stderr, stdout, temp_dir, zban,
+    stderr, stdout, temp_dir, write_files, zban,
 };
 use serde_json::Value;
 
@@ -577,6 +577,23 @@ fn human_output_is_text() {
     assert!(text.contains("\nRead the FRONTMATTER.\n"));
     assert!(text.contains(&format!("\n\n{E}: Storage epic\n")));
     assert!(text.contains("ready: no (epic)\n"));
+    assert!(text.contains("\nchild_counts: 1/3 closed\n"), "{text}");
+
+    // One blank line separates issues, whether or not a body ends its line.
+    let unended = "zb-hhhhhh";
+    let content = issue("No newline", "todo", "task", "", 8, "Last line");
+    write_files(&root, &[(open(unended).as_str(), content.as_str())]);
+    let text = stdout(&zban(&root, &["show", A, unended, D]));
+    assert!(
+        text.contains(&format!("\n- [ ] two\n\n{unended}: No newline\n")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("\nLast line\n\n{D}: Write files\n")),
+        "{text}"
+    );
+    // Only A of these three has children.
+    assert_eq!(text.matches("child_counts: ").count(), 1, "{text}");
 
     let output = zban(&root, &["create", "Human"]);
     assert!(stdout(&output).starts_with("Created zb-"));
