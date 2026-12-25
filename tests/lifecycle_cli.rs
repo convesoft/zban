@@ -229,6 +229,26 @@ fn creating_done_with_an_unchecked_item_fails_and_cannot_be_forced() {
     assert_eq!(closed["checklist"], json!({"checked": 1, "total": 2}));
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
+#[test]
+fn a_task_after_an_unclosed_block_in_a_list_item_blocks_done() {
+    let (_dir, root) = fixture();
+    let body = "- Run this:\n  ```sh\n  make\n\n- [ ] Test the result\n";
+    let created = ok(&root, &["create", "Build it", "--body", body]);
+    let id = created["id"].as_str().unwrap();
+    let before = files(&root);
+
+    let error = fails(&root, &["update", id, "-s", "done"]);
+    assert_eq!(error["code"], "unchecked_items");
+    assert_eq!(files(&root), before);
+
+    let check = ["--replace-old", "- [ ] Test", "--replace-new", "- [x] Test"];
+    ok(&root, &[&["update", id][..], &check].concat());
+    let done = ok(&root, &["update", id, "-s", "done"]);
+    assert_eq!(done["checklist"], json!({"checked": 1, "total": 1}));
+    assert_eq!(done["path"], reported(&root, &archived(id)));
+}
+
 // @mara verifies REQ-AUTO-ARCHIVE
 #[test]
 fn archived_issues_appear_everywhere_but_the_default_listing() {

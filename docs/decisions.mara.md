@@ -233,7 +233,8 @@ release workflow. A dry run checks the release commit before publication.
 Use `clap` for arguments, `serde` and `serde_json` for JSON, `saphyr-parser` for YAML
 events, `petgraph` for relations, and `getrandom` for IDs. Use `rmcp` and `tokio` for
 MCP. Handwritten protocol parsers would need ongoing compatibility work. Keep
-`tempfile` test-only. Record a decision before adding a runtime dependency.
+`tempfile` and `pulldown-cmark` test-only. Record a decision before adding a runtime
+dependency.
 
 ---
 

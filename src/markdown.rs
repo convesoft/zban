@@ -31,6 +31,24 @@ pub(crate) fn lines_outside_fences(body: &str) -> impl Iterator<Item = (usize, &
     lines(body).filter(move |(_, line)| !fences.fenced(line))
 }
 
+/// The lines of `body` that can hold tasks. Whether a list item, and so a
+/// block in it, has ended can be misjudged without parsing all of Markdown.
+/// So that no real task is missed, a line is left out only if it lies in a
+/// fenced code block both when blocks end with their list item and when they
+/// run on to a closing fence.
+// @mara implements REQ-CLOSE-CHECKLIST
+pub(crate) fn task_lines(body: &str) -> impl Iterator<Item = &str> {
+    let mut running_on = Fences::default();
+    let mut ending = Fences {
+        end_with_item: true,
+        ..Fences::default()
+    };
+    lines(body)
+        .map(|(_, line)| line)
+        // `&` rather than `&&`: both must see every line.
+        .filter(move |line| !(running_on.fenced(line) & ending.fenced(line)))
+}
+
 /// Whether `text` ends inside a fenced code block that it does not close.
 pub(crate) fn ends_in_fence(text: &str) -> bool {
     let mut fences = Fences::default();
@@ -56,9 +74,11 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// A fence line is indented by at most three columns more than its margin:
 /// the content column of the innermost list item holding it, or column 0.
 /// The fence lines belong to the block. A block ends at a closing fence
-/// line or at the end of the text. Lines inside a block neither start nor
-/// end list items, and list items end at the first line that is neither
-/// blank nor indented to their content, lazy continuation lines included.
+/// line, at the end of the text or, with `end_with_item`, before the first
+/// nonblank line indented less than its margin. Lines inside a block neither
+/// start nor end list items, and list items end at the first line that is
+/// neither blank nor indented to their content, lazy continuation lines
+/// included.
 // @mara implements REQ-CLOSE-CHECKLIST
 // @mara implements REQ-HANDOFF
 #[derive(Default)]
@@ -68,13 +88,17 @@ struct Fences {
     items: Vec<usize>,
     /// The character, the length and the margin of the open fence.
     open: Option<(u8, usize, usize)>,
+    /// Whether a block also ends with the list item that holds it.
+    end_with_item: bool,
 }
 
 impl Fences {
     /// Whether `line`, the next line, belongs to a fenced code block.
     fn fenced(&mut self, line: &str) -> bool {
         let (mut column, mut text) = indented(0, line);
-        if let Some((marker, len, margin)) = self.open {
+        if let Some((marker, len, margin)) = self.open
+            && (!self.end_with_item || text.is_empty() || column >= margin)
+        {
             if column <= margin + 3
                 && let Some((closing, closing_len, info)) = fence(text)
                 && closing == marker
@@ -85,6 +109,7 @@ impl Fences {
             }
             return true;
         }
+        self.open = None;
         if text.is_empty() {
             return false;
         }
@@ -186,6 +211,8 @@ pub(crate) fn task_item(line: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+
     use super::*;
 
     fn outside(body: &str) -> Vec<&str> {
@@ -293,6 +320,118 @@ mod tests {
             ("```\n    ```\nin\n   ```\nout\n", &["out"]),
         ] {
             assert_eq!(outside(body), expected, "{body:?}");
+        }
+    }
+
+    // @mara verifies REQ-CLOSE-CHECKLIST
+    #[test]
+    fn task_lines_leave_out_only_what_both_readings_leave_out() {
+        for (body, expected) in [
+            // The block ends with its list item.
+            ("- a\n  ```\n  in\n\n- b\n", &["- a", "- b"][..]),
+            // The dedented closing fence ends the block, too.
+            ("- a\n  ~~~\n  in\n~~~\n- b\n", &["- a", "- b"]),
+            // Lines that only look like the start of a list item holding
+            // the block: a thematic break, a paragraph line that no ordered
+            // item interrupts, and an empty item that a blank line ends.
+            ("- - -\n  ~~~\n~~~\n- b\n", &["- - -", "- b"]),
+            ("a\n2. b\n   ~~~\n~~~\n- b\n", &["a", "2. b", "- b"]),
+            ("-\n\n  ~~~\n~~~\n- b\n", &["-", "", "- b"]),
+            // Both readings agree.
+            ("- a\n  ```\n  - in\n  ```\n- b\n", &["- a", "- b"]),
+            ("```\n- in\n", &[]),
+        ] {
+            assert_eq!(task_lines(body).collect::<Vec<_>>(), expected, "{body:?}");
+        }
+    }
+
+    /// The numbers of the nonblank lines of `body` outside fenced code
+    /// blocks, according to `pulldown-cmark`.
+    fn outside_by_commonmark(body: &str) -> Vec<usize> {
+        let mut fenced = vec![false; body.lines().count()];
+        for (event, range) in Parser::new(body).into_offset_iter() {
+            if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) = event {
+                let first = body[..range.start].matches('\n').count();
+                let len = body[range].lines().count();
+                fenced[first..first + len].fill(true);
+            }
+        }
+        let lines = body.lines().zip(fenced).enumerate();
+        lines
+            .filter(|(_, (line, fenced))| !fenced && !line.trim().is_empty())
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// A short body of list items, fences and headings from a fixed sequence.
+    ///
+    /// Left out, because the scanner does not follow them: lazy paragraph
+    /// continuation, ordered items that cannot interrupt a paragraph, thematic
+    /// breaks like `- - -`, block quotes, HTML blocks, and a blank line right
+    /// after an empty list item. So text is a heading, which no line
+    /// continues, and a blank line follows the lines that only look like list
+    /// items.
+    fn generated_body(next: &mut impl FnMut(usize) -> usize) -> String {
+        const INDENTS: [&str; 14] = [
+            "", "", "", " ", "  ", "  ", "   ", "    ", "     ", "      ", "\t", " \t", "\t ",
+            "\t\t",
+        ];
+        const MARKERS: [&str; 6] = ["-", "*", "+", "1.", "10)", "123456789."];
+        const GAPS: [&str; 8] = [" ", " ", "  ", "   ", "    ", "     ", "\t", " \t"];
+        const TEXTS: [&str; 8] = ["```", "```", "```sh", "````", "~~~", "# a", "# a", ""];
+        const NOT_ITEMS: [&str; 4] = ["1234567890. a", ". a", ") a", "-a"];
+
+        let mut body = String::new();
+        let mut after_empty_item = false;
+        for _ in 0..2 + next(7) {
+            body += INDENTS[next(INDENTS.len())];
+            if next(8) == 0 {
+                body += NOT_ITEMS[next(NOT_ITEMS.len())];
+                body += "\n\n";
+                after_empty_item = false;
+                continue;
+            }
+            let markers = [0, 0, 0, 1, 1, 2][next(6)];
+            for _ in 0..markers {
+                body += MARKERS[next(MARKERS.len())];
+                body += GAPS[next(GAPS.len())];
+            }
+            let text = TEXTS[next(TEXTS.len())];
+            body += if text.is_empty() && after_empty_item {
+                "# a"
+            } else {
+                text
+            };
+            body += "\n";
+            after_empty_item = markers > 0 && text.is_empty();
+        }
+        body
+    }
+
+    // @mara verifies REQ-CLOSE-CHECKLIST
+    #[test]
+    fn blocks_that_end_with_their_item_agree_with_commonmark() {
+        // SplitMix64 with a fixed seed.
+        let mut state = 7_u64;
+        let mut next = |bound: usize| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((z ^ (z >> 31)) % bound as u64) as usize
+        };
+        for _ in 0..5000 {
+            let body = generated_body(&mut next);
+            let mut fences = Fences {
+                end_with_item: true,
+                ..Fences::default()
+            };
+            let ours: Vec<_> = (0..)
+                .zip(body.lines())
+                .filter(|(_, line)| !fences.fenced(line) && !line.trim().is_empty())
+                .map(|(number, _)| number)
+                .collect();
+            assert_eq!(ours, outside_by_commonmark(&body), "{body:?}");
         }
     }
 
