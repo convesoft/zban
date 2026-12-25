@@ -66,6 +66,16 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   in a scratch copy and confirm that the intended test fails. Start from
   `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT` and `ADR-WRITE-LOCK`.
 
+- Cap each test process when you run `cargo mutants`. Some mutants of the parsers
+  allocate without end, and uncapped runs have been killed for lack of memory. With a
+  cap, such a mutant fails its test. Pass `-f <file>` for the files in question:
+
+  ```sh
+  CARGO_BUILD_JOBS=4 \
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="prlimit --data=300000000 --core=0" \
+    cargo mutants -j 2 --timeout 40 -o "$SCRATCH" -f src/markdown.rs
+  ```
+
 ## Working on an issue
 
 - Read the Mara items an issue cites before writing code.

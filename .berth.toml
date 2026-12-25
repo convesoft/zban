@@ -7,6 +7,7 @@ skip = [
 shared = [
   "cargo {build,b,check,c,clippy,test,t,doc,d,rustc,run,r}",
   "cargo nextest run",
+  "cargo {mutants,install}",
   "pnpm check",
   "nx {build,test,lint,check,run-many,affected}",
   "nx *:{build,test,lint,check}",
