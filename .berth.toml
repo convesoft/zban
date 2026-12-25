@@ -1,5 +1,5 @@
 skip = [
-  "* {--help,-h,--version,-V}",
+  "* {--help,-h}",
   "nx {show,graph,watch,format:check}",
   "nx {--watch,--watch=true}",
 ]

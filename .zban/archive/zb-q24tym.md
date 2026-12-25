@@ -22,3 +22,5 @@ On 2026-12-25 `cargo mutants -j 4` ran into mutants that allocate without end. s
 - Ruled out: a memory limit on the whole run. In the 4 GB scope, the kernel killed test processes and the run did not finish.
 - Ruled out: a `runner` in `.cargo/config.toml`. It would cap every test run, also outside mutation testing.
 - Checks run: `cargo test --locked` (234 tests), `pnpm run check` and `pnpm run check:assumptions`, all passing.
+
+- After review: the command finds the host target itself, so the cap also applies on ARM64 Linux, and it creates its output directory. The skip rule of `.berth.toml` no longer names `--version` and `-V`, which let `cargo install <crate> --version <x>` and `cargo mutants -V` bypass the queue. The new command, limited to the runaway mutant, passed in 25 s.
