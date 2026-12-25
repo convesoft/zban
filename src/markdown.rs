@@ -186,6 +186,8 @@ pub(crate) fn task_item(line: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+
     use super::*;
 
     fn outside(body: &str) -> Vec<&str> {
@@ -293,6 +295,89 @@ mod tests {
             ("```\n    ```\nin\n   ```\nout\n", &["out"]),
         ] {
             assert_eq!(outside(body), expected, "{body:?}");
+        }
+    }
+
+    /// The numbers of the nonblank lines of `body` outside fenced code
+    /// blocks, according to `pulldown-cmark`.
+    fn outside_by_commonmark(body: &str) -> Vec<usize> {
+        let mut fenced = vec![false; body.lines().count()];
+        for (event, range) in Parser::new(body).into_offset_iter() {
+            if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) = event {
+                let first = body[..range.start].matches('\n').count();
+                let len = body[range].lines().count();
+                fenced[first..first + len].fill(true);
+            }
+        }
+        let lines = body.lines().zip(fenced).enumerate();
+        lines
+            .filter(|(_, (line, fenced))| !fenced && !line.trim().is_empty())
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// A short body of list items, fences and headings from a fixed sequence.
+    ///
+    /// Left out, because the scanner does not follow them: lazy paragraph
+    /// continuation, block quotes, HTML blocks, and a blank line right after
+    /// an empty list item. So text is a heading, which no line continues, and
+    /// a blank line follows the lines that only look like list items.
+    fn generated_body(next: &mut impl FnMut(usize) -> usize) -> String {
+        const INDENTS: [&str; 14] = [
+            "", "", "", " ", "  ", "  ", "   ", "    ", "     ", "      ", "\t", " \t", "\t ",
+            "\t\t",
+        ];
+        const MARKERS: [&str; 6] = ["-", "*", "+", "1.", "10)", "123456789."];
+        const GAPS: [&str; 8] = [" ", " ", "  ", "   ", "    ", "     ", "\t", " \t"];
+        const TEXTS: [&str; 8] = ["```", "```", "```sh", "````", "~~~", "# a", "# a", ""];
+        const NOT_ITEMS: [&str; 4] = ["1234567890. a", ". a", ") a", "-a"];
+
+        let mut body = String::new();
+        let mut after_empty_item = false;
+        for _ in 0..2 + next(7) {
+            body += INDENTS[next(INDENTS.len())];
+            if next(8) == 0 {
+                body += NOT_ITEMS[next(NOT_ITEMS.len())];
+                body += "\n\n";
+                after_empty_item = false;
+                continue;
+            }
+            let markers = [0, 0, 0, 1, 1, 2][next(6)];
+            for _ in 0..markers {
+                body += MARKERS[next(MARKERS.len())];
+                body += GAPS[next(GAPS.len())];
+            }
+            let text = TEXTS[next(TEXTS.len())];
+            body += if text.is_empty() && after_empty_item {
+                "# a"
+            } else {
+                text
+            };
+            body += "\n";
+            after_empty_item = markers > 0 && text.is_empty();
+        }
+        body
+    }
+
+    // @mara verifies REQ-CLOSE-CHECKLIST
+    #[test]
+    fn fenced_lines_agree_with_commonmark() {
+        // SplitMix64 with a fixed seed.
+        let mut state = 7_u64;
+        let mut next = |bound: usize| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((z ^ (z >> 31)) % bound as u64) as usize
+        };
+        for _ in 0..5000 {
+            let body = generated_body(&mut next);
+            let ours: Vec<_> = lines_outside_fences(&body)
+                .filter(|(_, line)| !line.trim().is_empty())
+                .map(|(at, _)| body[..at].matches('\n').count())
+                .collect();
+            assert_eq!(ours, outside_by_commonmark(&body), "{body:?}");
         }
     }
 
