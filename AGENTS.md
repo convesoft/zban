@@ -29,6 +29,27 @@ items before changing behaviour. Keep `.zban/` issues to task steps, notes,
 and results. Cite IDs such as `REQ-READY` instead of copying the contract.
 Change the schema and rules in `.mara/` only when the task calls for it.
 
+## Commands
+
+Run these from the repository root. [t3.json](t3.json) registers them for skills.
+Add or change one with `/set-up-project-commands`. Durations are from a 32-thread
+machine, first with an empty build directory, then after an edit to `src/lib.rs`.
+
+| Name | Tools and environment | Duration | Tests run | Report format and path if any |
+| --- | --- | --- | --- | --- |
+| `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 228 | None. Results go to the terminal. |
+| `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
+| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
+
+- Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
+  file with `cargo test --locked --test <name>`, such as `--test relations`.
+- In a fresh checkout, run `rustup toolchain install` and
+  `pnpm install --frozen-lockfile`. On a new machine, also run
+  `pnpm mara --no-daemon code add rust` and the same with `yaml`.
+- Mara needs Node 26.1.0 or later and Linux on x64 or
+  arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
+  `check:assumptions` in a Linux environment that meets this.
+
 ## Working on an issue
 
 - Read the Mara items an issue cites before writing code.
@@ -100,9 +121,8 @@ pnpm mara --no-daemon project validate
   zban starts no external processes (`REQ-NO-GIT`).
 - Use the crates named in `ADR-DEPENDENCIES`. Adding another runtime dependency
   needs a recorded decision first.
-- Before reporting work as done, run `cargo fmt --all -- --check`,
-  `cargo clippy --all-targets -- -D warnings` and `cargo test`. Report which
-  checks ran.
+- Before reporting work as done, run `test`, `check` and `check:assumptions` from
+  [Commands](#commands). Report which checks ran.
 - Test the observable behaviour in each cited requirement. Prefer the real
   binary or MCP protocol over mocks. Link each test to the item it checks.
 - Temporary files: never hard-code `/tmp`. Use `$TMPDIR` when it is writable and
