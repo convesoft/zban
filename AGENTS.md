@@ -39,13 +39,16 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 | --- | --- | --- | --- | --- |
 | `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 228 | None. Results go to the terminal. |
 | `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
-| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, Node 26 and pnpm. | 1 s | None | None |
+| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
 
 - Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
   file with `cargo test --locked --test <name>`, such as `--test relations`.
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
   `pnpm mara --no-daemon code add rust` and the same with `yaml`.
+- Mara needs Node 26.1.0 or later and Linux on x64 or
+  arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
+  `check:assumptions` in a Linux environment that meets this.
 
 ## Working on an issue
 
