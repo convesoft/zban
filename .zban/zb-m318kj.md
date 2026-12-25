@@ -7,7 +7,7 @@ discovered_from: zb-yfsv2w
 created_at: 2026-12-25T16:28:53Z
 ---
 
-CI runs neither actionlint nor a vulnerability scan of the dependencies, such as cargo-audit. The release fixes #37 and #62 were in code that pull requests do not exercise, so a static check of the workflows is the only one that could run before a release.
+CI runs neither actionlint nor a vulnerability scan of the dependencies, such as cargo-audit. The release fixes #37 and #62 were in code that pull requests do not exercise. The release dry run caught the fault behind #62, and actionlint passes that broken workflow, so linting complements the dry run and does not replace it.
 
 actionlint reported nothing on the current workflows except the unknown label `blacksmith-6vcpu-macos-15`, which needs its configuration file.
 
