@@ -344,6 +344,10 @@ Count checked and total tasks outside fenced code blocks. Check the final body b
 setting `done`. Reject unchecked tasks for `done` and open children for either closed
 status unless an update forces the change. Leave children unchanged.
 
+Fenced code blocks follow CommonMark: a block in a list item also ends with that item,
+at the first nonblank line indented less than the item's content. As a simplification,
+a paragraph line indented less than its list item ends the item too.
+
 ---
 
 <a id="01M764FJ3ZKD4N35SRK3JR3Y3B"></a>
