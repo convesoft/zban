@@ -37,7 +37,7 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 
 | Name | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 228 | None. Results go to the terminal. |
+| `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 229 | None. Results go to the terminal. |
 | `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
 | `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
 
@@ -49,6 +49,22 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
   `check:assumptions` in a Linux environment that meets this.
+
+## Verification
+
+- Every `verifies` marker in `src/` and `tests/` is on a test that `test` runs. For
+  changed paths, list the linked ones with
+  `pnpm mara --no-daemon query view affected-tests --input path=<path> --limit 100`.
+  Repeat with `--cursor` while the output names one.
+- The tests drive the real binary and MCP server. No separate driver is needed.
+- CI on a pull request checks the contents of the main npm package. The checks in
+  `release.yml` run only there: on `main` or `release/*`, for a version without a tag
+  or npm release. For a change to that workflow, `scripts/package-npm.mjs` or `npm/`,
+  report that they have not run. They run in the dry run before the next release,
+  which skips publishing and the smoke test of the public registry.
+- After changing a guard in `src/store.rs` against lost or partial writes, disable it
+  in a scratch copy and confirm that the intended test fails. Start from
+  `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT` and `ADR-WRITE-LOCK`.
 
 ## Working on an issue
 

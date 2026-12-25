@@ -624,6 +624,7 @@ impl Project {
     /// another issue names it in a relation, and with `conflict` if the file
     /// changes while it is checked.
     // @mara implements REQ-RELATIONS
+    // @mara implements REQ-NO-LOST-UPDATES
     pub(crate) fn delete<'a>(&self, graph: &Graph<'a>, id: &Id) -> Result<&'a IssueFile> {
         let file = graph.resolve(id)?.file;
         let referrers = graph.referrers(id);
@@ -1036,6 +1037,28 @@ mod tests {
             error.message.contains("do not repeat the command"),
             "{error}"
         );
+    }
+
+    // @mara verifies REQ-NO-LOST-UPDATES
+    #[test]
+    fn a_stale_delete_keeps_the_changed_issue() {
+        let (_dir, project) = temp_project();
+        let file = project
+            .create(&Issue::new("Delete", Timestamp::now()))
+            .unwrap();
+        let id = file.id.clone().unwrap();
+        let stale = project.load().unwrap();
+        let mut changed = file.bytes.clone();
+        changed.extend_from_slice(b"\nA note from another writer.\n");
+        fs::write(&file.path, &changed).unwrap();
+
+        let error = project.delete(&Graph::new(&stale), &id).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(fs::read(&file.path).unwrap(), changed);
+
+        let current = project.load().unwrap();
+        project.delete(&Graph::new(&current), &id).unwrap();
+        assert!(!file.path.exists());
     }
 
     // @mara verifies REQ-AUTO-ARCHIVE
