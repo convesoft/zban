@@ -128,7 +128,8 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge. You
 may push your issue branch, open its pull request and enable squash auto-merge
 without asking, once the review clears it and its `Docs validation` job passes.
 The branch rules of `main` do not require that job, so auto-merge does not wait
-for it.
+for it. Disable auto-merge before you push another commit, and enable it again
+only when the new head meets both conditions.
 
 Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
 only. Sensitive paths, where any change gets `thermo-nuclear-review`:
