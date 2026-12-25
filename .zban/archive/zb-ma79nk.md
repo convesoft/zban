@@ -10,13 +10,13 @@ Check that the tests behind zban's most consequential promise, not losing or cor
 
 ## Done when
 
-- [x] Each data-safety guard in `src/store.rs` was disabled in turn and the result recorded.
+- [x] The guards in `src/store.rs` listed in the summary were disabled in turn and the results recorded.
 - [x] REQ-NO-LOST-UPDATES covers deletion, linked to the check in the code and to a test that fails without it.
 - [x] AGENTS.md has a Verification section.
 
 ## Summary of Changes
 
-Disabled 13 guards in `src/store.rs` one at a time in scratch copies and ran the full suite on each. The unmodified control passed 228 tests. Ten faults failed tests: the byte comparison before a replacement and before a move, both locks, the read-back before a write, the atomic rename, the directory sync, both name checks on creation and the check of a taken destination.
+Disabled 14 guards in `src/store.rs` one at a time in scratch copies and ran the full suite on each. The unmodified control passed 228 tests. Eleven faults failed tests: the refusal of a batch that names one file twice, the byte comparison before a replacement and before a move, both locks, the read-back before a write, the atomic rename, the directory sync, both name checks on creation and the check of a taken destination.
 
 Three faults passed all tests. The byte comparison in `delete` now has a test, `a_stale_delete_keeps_the_changed_issue`, and the maintainer confirmed the promise, so REQ-NO-LOST-UPDATES covers deletion. The behaviour did not change. The test fails without the comparison and also when every deletion is refused. The other two, kept permissions and the content sync, are in zb-83qazn.
 

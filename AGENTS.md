@@ -54,10 +54,14 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 
 - Every `verifies` marker in `src/` and `tests/` is on a test that `test` runs. For
   changed paths, list the linked ones with
-  `pnpm mara --no-daemon query view affected-tests --input path=<path>`.
+  `pnpm mara --no-daemon query view affected-tests --input path=<path> --limit 100`.
+  Repeat with `--cursor` while the output names one.
 - The tests drive the real binary and MCP server. No separate driver is needed.
-- The checks linked from `release.yml` run only in that workflow. After changing it,
-  `scripts/package-npm.mjs` or `npm/`, ask the maintainer to dispatch a dry run.
+- CI on a pull request checks the contents of the main npm package. The checks in
+  `release.yml` run only there: on `main` or `release/*`, for a version without a tag
+  or npm release. For a change to that workflow, `scripts/package-npm.mjs` or `npm/`,
+  report that they have not run. They run in the dry run before the next release,
+  which skips publishing and the smoke test of the public registry.
 - After changing a guard in `src/store.rs` against lost or partial writes, disable it
   in a scratch copy and confirm that the intended test fails. Start from
   `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT` and `ADR-WRITE-LOCK`.
