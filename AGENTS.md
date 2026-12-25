@@ -45,6 +45,7 @@ Change the schema and rules in `.mara/` only when the task calls for it.
   an ID yourself.
 - Keep one issue per pull request. File newly discovered work separately
   with `--discovered-from`.
+- Before closing an issue, record the approaches you tried and ruled out.
 
 ## Mara
 
@@ -74,6 +75,8 @@ in Rust and `#` in workflows. Register other file families in `.mara/config.toml
   rule, lint, or static CI check.
 - `// @mara verifies REQ-READY` identifies a behavioural test.
 
+Never strip `@mara` comments.
+
 An accepted requirement needs an accepted basis and an automated check.
 `Enforcement: structural` requires `enforces`. `Enforcement: behavioral` accepts
 `verifies` or `enforces`. Omit enforcement on pure scope and tradeoff decisions.
@@ -102,6 +105,10 @@ pnpm mara --no-daemon project validate
   checks ran.
 - Test the observable behaviour in each cited requirement. Prefer the real
   binary or MCP protocol over mocks. Link each test to the item it checks.
+- Temporary files: never hard-code `/tmp`. Use `$TMPDIR` when it is writable and
+  disk-backed, otherwise `$HOME/.tmp` with mode `0700`. Create scratch directories
+  with `mktemp -d "$TMPDIR/agent.XXXXXXXX"`, prefer `$XDG_RUNTIME_DIR` for Unix
+  sockets and remove your own files when done.
 
 ## Commits
 
@@ -116,3 +123,26 @@ tick only the checks you actually ran, link follow-up issues under known
 limitations, and complete the `Refs:` footer. Write each paragraph of the
 description on a single line. GitHub wraps the squash commit body itself, and
 manual line breaks leave it ragged.
+
+Default hand-in: a pull request to `main` that merges by squash auto-merge. You
+may push your issue branch, open its pull request and, once the review clears
+it, enable squash auto-merge without asking.
+
+Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
+only. Sensitive paths, where any change gets `thermo-nuclear-review`:
+`.github/workflows/`, `scripts/`, `npm/` and `src/store.rs`.
+
+## Delegation
+
+Defaults for the children that this project's threads start, under the names
+`orchestrator_capabilities` lists. A model or reasoning level named in the
+request overrides them. Keep three different models in the reviewer, second
+opinion and fallback rows, and different vendors in the first two.
+
+| Child | Provider and model | Reasoning level |
+| --- | --- | --- |
+| Worker | Claude `claude-opus-5-6` | `medium` |
+| Reviewer | Codex `gpt-6.3-astra` | `high` |
+| Explorer (read-only) | Claude `claude-sonnet-5-6` | `low` |
+| Second opinion or judge | Antigravity `gemini-4-neon` | `high` |
+| Fallback | Claude `claude-fable-5-2` | `medium` |
