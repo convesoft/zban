@@ -1,7 +1,7 @@
 //! A minimal MCP client for the integration tests. It starts the real
 //! `zban mcp` and speaks the MCP stdio transport to it: JSON-RPC messages,
 //! one per line, after the `initialize` handshake. It also holds the fixture
-//! of the parity tests in `tests/mcp.rs`, which compare both surfaces.
+//! of the parity tests in `tests/suite/mcp.rs`, which compare both surfaces.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};

@@ -1,8 +1,6 @@
 //! Simultaneous changes to one issue, through the real
 //! binary.
 
-mod common;
-
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Running, stdout, temp_dir, zban};
+use crate::common::{Running, stdout, temp_dir, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

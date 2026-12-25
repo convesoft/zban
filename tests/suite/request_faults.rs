@@ -1,11 +1,9 @@
 //! CLI and MCP report the same first fault and leave all files untouched.
 
-mod common;
-
 use std::fs;
 
-use common::mcp::Client;
-use common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
+use crate::common::mcp::Client;
+use crate::common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 
 /// An open task with an unchecked task item, which `done` refuses.

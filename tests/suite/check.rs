@@ -1,13 +1,11 @@
 //! Reporting and repairing inconsistencies through the real
 //! `zban` binary, with one broken project for each `REQ-CHECK` code.
 
-mod common;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{
+use crate::common::{
     check_json, copy_repository_backlog, file_text, files, project, stderr, stdout, temp_dir, zban,
 };
 use serde_json::{Value, json};

@@ -1,13 +1,11 @@
 //! Writing, replacing, removing and reading handoff notes
 //! through the real `zban` binary.
 
-mod common;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::mcp::Client;
-use common::{
+use crate::common::mcp::Client;
+use crate::common::{
     ok, run_json_with, shown, snapshot, stderr, stdout, write_files, zban, zban_with_input,
 };
 use serde_json::{Value, json};
@@ -25,7 +23,7 @@ const HEADER: &str = "---\ntitle: Parse files\nstatus: in-progress\ntype: task\n
 /// A project whose issue A has `body`, in a directory that lasts as long as
 /// the returned [`TempDir`], and its root.
 fn project(body: &str) -> (TempDir, PathBuf) {
-    common::project(&[(".zban/zb-aaaaaa.md", format!("{HEADER}\n{body}"))])
+    crate::common::project(&[(".zban/zb-aaaaaa.md", format!("{HEADER}\n{body}"))])
 }
 
 fn read(root: &Path) -> String {
@@ -403,7 +401,7 @@ fn prime_and_the_mcp_instructions_carry_no_handoff_notes() {
     let marker = "Unique handoff marker 7f3a";
     let (_dir, root) = project("Intro.\n");
     // Compared with the output before the note, not with the snapshots in
-    // `tests/snapshots/`, which only `tests/prime.rs` reads and writes.
+    // `tests/snapshots/`, which only `tests/suite/prime.rs` reads and writes.
     let outputs = |root: &Path| {
         let prime = zban(root, &["prime"]);
         assert!(prime.status.success());

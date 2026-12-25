@@ -1,12 +1,10 @@
 //! Random IDs and collision checks in the active and archived backlog.
 
-mod common;
-
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
 
-use common::{stderr, temp_dir, zban};
+use crate::common::{stderr, temp_dir, zban};
 use zban::id::{ALPHABET, RANDOM_LEN};
 use zban::{Id, Issue, Prefix, Project, Status, Timestamp};
 

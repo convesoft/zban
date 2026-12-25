@@ -1,11 +1,9 @@
 //! Exercise the tag syntax at every CLI and MCP input, including removals.
 
-mod common;
-
 use std::path::Path;
 
-use common::mcp::Client;
-use common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
+use crate::common::mcp::Client;
+use crate::common::{CONFIG, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 
 /// Tags the rule accepts: words of ASCII lowercase letters and ASCII digits

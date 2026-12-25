@@ -42,7 +42,9 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 | `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
 
 - Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
-  file with `cargo test --locked --test <name>`, such as `--test relations`.
+  file with `cargo test --locked --test suite <name>::`, such as `relations::`. Add a
+  test file as a module of `tests/suite/main.rs`. A file directly under `tests/`
+  becomes another binary to link.
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
   `pnpm mara --no-daemon code add rust` and the same with `yaml`.

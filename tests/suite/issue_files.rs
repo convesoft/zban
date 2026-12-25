@@ -1,12 +1,10 @@
 //! Issue files round-trip through the core library.
 
-mod common;
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use common::{
+use crate::common::{
     CONFIG, Running, copy_repository_backlog, id, json_error_code, library_project, load_one,
     racing_updates, stderr, temp_dir, zban,
 };

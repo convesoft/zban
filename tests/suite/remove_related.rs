@@ -2,14 +2,12 @@
 //! with `unreadable` or `ambiguous_id` (`REQ-DAMAGED-DATA`), while a link
 //! stored on the readable side is removed, and a link to an unknown issue is
 //! a no-op. For hand-written self-links, this file covers MCP and
-//! `tests/two_file_update.rs` covers the CLI.
-
-mod common;
+//! `tests/suite/two_file_update.rs` covers the CLI.
 
 use std::path::PathBuf;
 
-use common::mcp::Client;
-use common::{CONFIG, project, shown, snapshot, stderr, temp_dir, write_files, zban};
+use crate::common::mcp::Client;
+use crate::common::{CONFIG, project, shown, snapshot, stderr, temp_dir, write_files, zban};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

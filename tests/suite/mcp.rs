@@ -1,13 +1,11 @@
 //! An MCP client talks to the real `zban mcp` over
 //! stdio, and its tool results equal the command line's JSON output.
 
-mod common;
-
 use std::fs;
 use std::path::Path;
 
-use common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
-use common::{ids, snapshot, temp_dir, write_files};
+use crate::common::mcp::{A, B, Client, E, Surfaces, error_code, fixture};
+use crate::common::{ids, snapshot, temp_dir, write_files};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

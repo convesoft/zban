@@ -3,11 +3,9 @@
 //! temporary files that real interrupted writes leave behind, through the
 //! real binary.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 
-use common::{CONFIG, check_json, files, temp_dir, write_files};
+use crate::common::{CONFIG, check_json, files, temp_dir, write_files};
 use serde_json::{Value, json};
 
 /// The findings of a check document as `(path, severity, code)`, in order.
