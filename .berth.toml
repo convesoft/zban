@@ -4,11 +4,13 @@ skip = [
   "nx {--watch,--watch=true}",
 ]
 
+# Debug builds, tests and checks of zban are short, so they run without a slot
+# instead of waiting behind other projects' builds and benchmarks.
 shared = [
-  "cargo {build,b,check,c,clippy,test,t,doc,d,rustc,run,r}",
-  "cargo nextest run",
-  "cargo {mutants,install}",
-  "pnpm check",
+  "cargo * {--release,-r*,-q*r*,-v*r*}",
+  "cargo * {--profile,--cargo-profile} {release,bench}",
+  "cargo * {--profile,--cargo-profile}={release,bench}",
+  "cargo {doc,d,mutants,install}",
   "nx {build,test,lint,check,run-many,affected}",
   "nx *:{build,test,lint,check}",
   "nx *:{build,test,lint,check}:*",

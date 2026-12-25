@@ -46,6 +46,9 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   matches anywhere in a name, so add `-- --skip lifecycle_cli::` for `cli::`. Add a
   test file as a module of `tests/suite/main.rs`. A file directly under `tests/`
   becomes another binary to link.
+- Where Berth queues builds, run debug builds, tests and checks without the `berth`
+  prefix. `.berth.toml` exempts them because they take seconds and the queue can take
+  minutes. Release builds, `cargo mutants`, `cargo install` and benchmarks still queue.
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
   `pnpm mara --no-daemon code add rust` and the same with `yaml`.
