@@ -149,7 +149,7 @@ CI and the release builds use, and `rustup toolchain install` in the checkout
 installs it. The pin moves only in a pull request of its own. The checks
 include a test run with the oldest supported Rust, the `rust-version` in
 `Cargo.toml`, which CI runs too, and Mara documentation validation (after
-`pnpm install` and `pnpm mara code add rust`):
+`pnpm install`, `pnpm mara code add rust` and `pnpm mara code add yaml`):
 
 ```sh
 cargo fmt --all -- --check
