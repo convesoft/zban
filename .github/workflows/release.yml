@@ -251,7 +251,8 @@ jobs:
           "$zban" list | grep -F "Pause check"
       # Writes the licenses of the crates compiled into zban for each target,
       # from about.toml and about.hbs, into the directory its archive is packed
-      # from. cargo-about is not cached: a release should not ship notices
+      # from. cargo-about is its project's release binary, checked against a
+      # pinned SHA-256. It is not cached: a release should not ship notices
       # written by a binary restored from a cache. Beside it goes the notices
       # file of the Rust standard library from the pinned toolchain, and the
       # musl targets append the notices of musl and libunwind (ADR-RUST-BINARY).
@@ -259,7 +260,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo install --locked cargo-about --version 0.9.3 --features cli
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)
+              host=x86_64-unknown-linux-musl
+              sum=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+              ;;
+            Linux-ARM64)
+              host=aarch64-unknown-linux-musl
+              sum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e
+              ;;
+            macOS-ARM64)
+              host=aarch64-apple-darwin
+              sum=45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
+              ;;
+            *)
+              echo "::error::No pinned cargo-about for $RUNNER_OS-$RUNNER_ARCH"
+              exit 1
+              ;;
+          esac
+          name="cargo-about-0.9.3-$host"
+          archive="$RUNNER_TEMP/$name.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$name.tar.gz"
+          echo "$sum  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/$name:$PATH"
           sysroot=$(rustc --print sysroot)
           for target in $TARGETS; do
             mkdir -p "$RUNNER_TEMP/zban-$target"
