@@ -31,6 +31,24 @@ pub(crate) fn lines_outside_fences(body: &str) -> impl Iterator<Item = (usize, &
     lines(body).filter(move |(_, line)| !fences.fenced(line))
 }
 
+/// The lines of `body` that can hold tasks. Whether a list item, and so a
+/// block in it, has ended can be misjudged without parsing all of Markdown.
+/// So that no real task is missed, a line is left out only if it lies in a
+/// fenced code block both when blocks end with their list item and when they
+/// run on to a closing fence.
+// @mara implements REQ-CLOSE-CHECKLIST
+pub(crate) fn task_lines(body: &str) -> impl Iterator<Item = &str> {
+    let mut running_on = Fences::default();
+    let mut ending = Fences {
+        end_with_item: true,
+        ..Fences::default()
+    };
+    lines(body)
+        .map(|(_, line)| line)
+        // `&` rather than `&&`: both must see every line.
+        .filter(move |line| !(running_on.fenced(line) & ending.fenced(line)))
+}
+
 /// Whether `text` ends inside a fenced code block that it does not close.
 pub(crate) fn ends_in_fence(text: &str) -> bool {
     let mut fences = Fences::default();
@@ -55,11 +73,12 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 ///
 /// A fence line is indented by at most three columns more than its margin:
 /// the content column of the innermost list item holding it, or column 0.
-/// The fence lines belong to the block. A list item ends at the first line
-/// that is neither blank nor indented to its content. A block ends at a
-/// closing fence line, at the end of the text, or with the list item that
-/// holds it: that line is outside the block and may open another one, as in
-/// CommonMark. Unlike there, a lazy continuation line ends its list item.
+/// The fence lines belong to the block. A block ends at a closing fence
+/// line, at the end of the text or, with `end_with_item`, before the first
+/// nonblank line indented less than its margin. Lines inside a block neither
+/// start nor end list items, and list items end at the first line that is
+/// neither blank nor indented to their content, lazy continuation lines
+/// included.
 // @mara implements REQ-CLOSE-CHECKLIST
 // @mara implements REQ-HANDOFF
 #[derive(Default)]
@@ -69,6 +88,8 @@ struct Fences {
     items: Vec<usize>,
     /// The character, the length and the margin of the open fence.
     open: Option<(u8, usize, usize)>,
+    /// Whether a block also ends with the list item that holds it.
+    end_with_item: bool,
 }
 
 impl Fences {
@@ -76,7 +97,7 @@ impl Fences {
     fn fenced(&mut self, line: &str) -> bool {
         let (mut column, mut text) = indented(0, line);
         if let Some((marker, len, margin)) = self.open
-            && (text.is_empty() || column >= margin)
+            && (!self.end_with_item || text.is_empty() || column >= margin)
         {
             if column <= margin + 3
                 && let Some((closing, closing_len, info)) = fence(text)
@@ -288,18 +309,39 @@ mod tests {
     #[test]
     fn closing_fences_keep_the_margin_of_the_opening_one() {
         for (body, expected) in [
-            // A line indented less than the margin ends the item and the
-            // block, and may open another. Inside a block, lines start no
-            // list items.
-            ("- a\n  ```\nb\n  ```\n     ```\nin\n", &["- a", "b"][..]),
+            // Inside a block, lines start and end no list items.
+            ("- a\n  ```\nb\n  ```\n     ```\nin\n", &["- a"][..]),
             ("```\n- a\n```\n     ```\nout\n", &["     ```", "out"]),
-            // Indented less than the margin, a fence opens a new block.
-            ("- a\n  - b\n    ```\n    in\n```\nin\n", &["- a", "  - b"]),
-            // Within the margin, a closing fence may be indented less than
-            // the opening one.
+            // A closing fence may be indented less than the opening one.
+            (
+                "- a\n  - b\n    ```\n    in\n```\nout\n",
+                &["- a", "  - b", "out"],
+            ),
             ("```\n    ```\nin\n   ```\nout\n", &["out"]),
         ] {
             assert_eq!(outside(body), expected, "{body:?}");
+        }
+    }
+
+    // @mara verifies REQ-CLOSE-CHECKLIST
+    #[test]
+    fn task_lines_leave_out_only_what_both_readings_leave_out() {
+        for (body, expected) in [
+            // The block ends with its list item.
+            ("- a\n  ```\n  in\n\n- b\n", &["- a", "- b"][..]),
+            // The dedented closing fence ends the block, too.
+            ("- a\n  ~~~\n  in\n~~~\n- b\n", &["- a", "- b"]),
+            // Lines that only look like the start of a list item holding
+            // the block: a thematic break, a paragraph line that no ordered
+            // item interrupts, and an empty item that a blank line ends.
+            ("- - -\n  ~~~\n~~~\n- b\n", &["- - -", "- b"]),
+            ("a\n2. b\n   ~~~\n~~~\n- b\n", &["a", "2. b", "- b"]),
+            ("-\n\n  ~~~\n~~~\n- b\n", &["-", "", "- b"]),
+            // Both readings agree.
+            ("- a\n  ```\n  - in\n  ```\n- b\n", &["- a", "- b"]),
+            ("```\n- in\n", &[]),
+        ] {
+            assert_eq!(task_lines(body).collect::<Vec<_>>(), expected, "{body:?}");
         }
     }
 
@@ -324,9 +366,11 @@ mod tests {
     /// A short body of list items, fences and headings from a fixed sequence.
     ///
     /// Left out, because the scanner does not follow them: lazy paragraph
-    /// continuation, block quotes, HTML blocks, and a blank line right after
-    /// an empty list item. So text is a heading, which no line continues, and
-    /// a blank line follows the lines that only look like list items.
+    /// continuation, ordered items that cannot interrupt a paragraph, thematic
+    /// breaks like `- - -`, block quotes, HTML blocks, and a blank line right
+    /// after an empty list item. So text is a heading, which no line
+    /// continues, and a blank line follows the lines that only look like list
+    /// items.
     fn generated_body(next: &mut impl FnMut(usize) -> usize) -> String {
         const INDENTS: [&str; 14] = [
             "", "", "", " ", "  ", "  ", "   ", "    ", "     ", "      ", "\t", " \t", "\t ",
@@ -366,7 +410,7 @@ mod tests {
 
     // @mara verifies REQ-CLOSE-CHECKLIST
     #[test]
-    fn fenced_lines_agree_with_commonmark() {
+    fn blocks_that_end_with_their_item_agree_with_commonmark() {
         // SplitMix64 with a fixed seed.
         let mut state = 7_u64;
         let mut next = |bound: usize| {
@@ -378,9 +422,14 @@ mod tests {
         };
         for _ in 0..5000 {
             let body = generated_body(&mut next);
-            let ours: Vec<_> = lines_outside_fences(&body)
-                .filter(|(_, line)| !line.trim().is_empty())
-                .map(|(at, _)| body[..at].matches('\n').count())
+            let mut fences = Fences {
+                end_with_item: true,
+                ..Fences::default()
+            };
+            let ours: Vec<_> = (0..)
+                .zip(body.lines())
+                .filter(|(_, line)| !fences.fenced(line) && !line.trim().is_empty())
+                .map(|(number, _)| number)
                 .collect();
             assert_eq!(ours, outside_by_commonmark(&body), "{body:?}");
         }

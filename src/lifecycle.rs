@@ -19,8 +19,7 @@ pub struct Checklist {
 impl Checklist {
     pub fn of(body: &str) -> Self {
         let mut checklist = Self::default();
-        let lines = markdown::lines_outside_fences(body);
-        for checked in lines.filter_map(|(_, line)| markdown::task_item(line)) {
+        for checked in markdown::task_lines(body).filter_map(markdown::task_item) {
             checklist.total += 1;
             checklist.checked += usize::from(checked);
         }

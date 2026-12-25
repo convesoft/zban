@@ -268,28 +268,6 @@ fn a_body_with_an_unclosed_fence_refuses_the_note() {
 
 // @mara verifies REQ-HANDOFF
 #[test]
-fn a_handoff_heading_after_an_unclosed_block_in_a_list_item_is_found() {
-    let before_note = "- Run this:\n  ```sh\n  make\n\n";
-    let body = format!("{before_note}## Handoff (2026-02-02T00:00:00Z)\n\nOld\n");
-    let (_dir, root) = project(&body);
-    assert_eq!(
-        shown(&root, A)["handoff"],
-        json!({"written_at": "2026-02-02T00:00:00Z", "text": "Old\n"})
-    );
-
-    // The note is replaced in place rather than appended a second time.
-    let before = Timestamp::now();
-    ok(&root, &["update", A, "--handoff", "New"]);
-    let text = read(&root);
-    let time = written_at(&text, &before);
-    assert_eq!(
-        text,
-        format!("{HEADER}\n{before_note}## Handoff ({time})\n\nNew\n")
-    );
-}
-
-// @mara verifies REQ-HANDOFF
-#[test]
 fn a_handoff_heading_after_an_indented_fence_line_is_found() {
     let before_note = "\
 - Example in a list item:
