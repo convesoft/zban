@@ -69,6 +69,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm mara --no-daemon code add rust
+      - run: pnpm mara --no-daemon code add yaml
       - run: pnpm mara --no-daemon schema validate
       - run: pnpm mara --no-daemon project validate
       # @mara enforces ADR-NPM-DISTRIBUTION
