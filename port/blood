@@ -22,7 +22,8 @@ if [ "${1:-}" = --share ]; then
   case $previous in warm.????????) rm -rf "${cache:?}/$previous" ;; esac
   # The stores of deleted worktrees.
   for old in "$cache"/checkouts/*/; do
-    [ -e "$(cat "$old/checkout")" ] || rm -rf "$old"
+    # Without a name, a first run is just creating it.
+    [ ! -s "$old/checkout" ] || [ -e "$(cat "$old/checkout")" ] || rm -rf "$old"
   done
   exit
 fi

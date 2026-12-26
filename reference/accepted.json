@@ -1,278 +1,278 @@
 {
   "create/body-crlf": {
-    "actual": "b16469b3e7b2d7cd",
+    "actual": "32d3e00518758762",
     "reason": "Not ported yet."
   },
   "create/body-leading-newlines": {
-    "actual": "193d2294e2fce6a7",
+    "actual": "507ee402eb173320",
     "reason": "Not ported yet."
   },
   "create/body-looks-like-header": {
-    "actual": "171cf09daf5b5cac",
+    "actual": "bd8c2ed5211e13d7",
     "reason": "Not ported yet."
   },
   "create/body-not-utf8": {
-    "actual": "b16469b3e7b2d7cd",
+    "actual": "32d3e00518758762",
     "reason": "Not ported yet."
   },
   "create/body-stdin": {
-    "actual": "b16469b3e7b2d7cd",
+    "actual": "32d3e00518758762",
     "reason": "Not ported yet."
   },
   "create/closed": {
-    "actual": "3ffd1abc996cb685",
+    "actual": "e04064c4708eef09",
     "reason": "Not ported yet."
   },
   "create/closed-parent": {
-    "actual": "52009ee1d23aa576",
+    "actual": "90bf9a3cd1f4b43f",
     "reason": "Not ported yet."
   },
   "create/directory-option": {
-    "actual": "f5f247050cf295fc",
+    "actual": "d6c619aae2070df5",
     "reason": "Not ported yet."
   },
   "create/duplicate-values": {
-    "actual": "5bcc957861d00024",
+    "actual": "596aec28c8ebd56c",
     "reason": "Not ported yet."
   },
   "create/every-option": {
-    "actual": "05fc20adcd11fc15",
+    "actual": "e64af235dce8c50f",
     "reason": "Not ported yet."
   },
   "create/several": {
-    "actual": "3e321836c73d77a8",
+    "actual": "adb8a267f57b3fbf",
     "reason": "Not ported yet."
   },
   "create/subdirectory": {
-    "actual": "1c22e959499012c1",
+    "actual": "d5e10720c7feb19f",
     "reason": "Not ported yet."
   },
   "create/title-at": {
-    "actual": "3e321836c73d77a8",
+    "actual": "06745eaed1550784",
     "reason": "Not ported yet."
   },
   "create/title-backslash": {
-    "actual": "3e321836c73d77a8",
+    "actual": "3487caaf473594e9",
     "reason": "Not ported yet."
   },
   "create/title-bang": {
-    "actual": "3e321836c73d77a8",
+    "actual": "f9726c2e6335a990",
     "reason": "Not ported yet."
   },
   "create/title-bom": {
-    "actual": "3e321836c73d77a8",
+    "actual": "cfdebb029233e302",
     "reason": "Not ported yet."
   },
   "create/title-bool": {
-    "actual": "3e321836c73d77a8",
+    "actual": "7a3af7a5250edae5",
     "reason": "Not ported yet."
   },
   "create/title-bracket": {
-    "actual": "3e321836c73d77a8",
+    "actual": "22322ad1ec1bd04c",
     "reason": "Not ported yet."
   },
   "create/title-colon": {
-    "actual": "3e321836c73d77a8",
+    "actual": "1950e50315deda70",
     "reason": "Not ported yet."
   },
   "create/title-comma": {
-    "actual": "3e321836c73d77a8",
+    "actual": "d7e831f84b96e13b",
     "reason": "Not ported yet."
   },
   "create/title-date": {
-    "actual": "3e321836c73d77a8",
+    "actual": "9812d4645cef5feb",
     "reason": "Not ported yet."
   },
   "create/title-del": {
-    "actual": "3e321836c73d77a8",
+    "actual": "65352aecb675c545",
     "reason": "Not ported yet."
   },
   "create/title-emoji": {
-    "actual": "3e321836c73d77a8",
+    "actual": "7b93c3ae92fedcc9",
     "reason": "Not ported yet."
   },
   "create/title-empty": {
-    "actual": "ae3a84193e640b29",
+    "actual": "844f329f3b55bb3a",
     "reason": "Not ported yet."
   },
   "create/title-float": {
-    "actual": "3e321836c73d77a8",
+    "actual": "1dfa2c393493f305",
     "reason": "Not ported yet."
   },
   "create/title-hash": {
-    "actual": "3e321836c73d77a8",
+    "actual": "2c023cfae8653564",
     "reason": "Not ported yet."
   },
   "create/title-leading-dash": {
-    "actual": "3e321836c73d77a8",
+    "actual": "8302370782f46efb",
     "reason": "Not ported yet."
   },
   "create/title-line-separator": {
-    "actual": "3e321836c73d77a8",
+    "actual": "ef0c7221b5b77e1d",
     "reason": "Not ported yet."
   },
   "create/title-long": {
-    "actual": "3e321836c73d77a8",
+    "actual": "1acfd3966730571c",
     "reason": "Not ported yet."
   },
   "create/title-nel": {
-    "actual": "3e321836c73d77a8",
+    "actual": "3c2fff219c034a6e",
     "reason": "Not ported yet."
   },
   "create/title-newline": {
-    "actual": "9f6e85767db5b369",
+    "actual": "a164608cb293e01b",
     "reason": "Not ported yet."
   },
   "create/title-null": {
-    "actual": "3e321836c73d77a8",
+    "actual": "b377630ce77113af",
     "reason": "Not ported yet."
   },
   "create/title-number": {
-    "actual": "3e321836c73d77a8",
+    "actual": "43e1cd674cb56b7f",
     "reason": "Not ported yet."
   },
   "create/title-octal": {
-    "actual": "3e321836c73d77a8",
+    "actual": "f91f282085cf916e",
     "reason": "Not ported yet."
   },
   "create/title-percent": {
-    "actual": "3e321836c73d77a8",
+    "actual": "41bd9440870c87ec",
     "reason": "Not ported yet."
   },
   "create/title-question": {
-    "actual": "3e321836c73d77a8",
+    "actual": "b8b9b9b409e2aaa6",
     "reason": "Not ported yet."
   },
   "create/title-quote": {
-    "actual": "3e321836c73d77a8",
+    "actual": "ef4b7f1b64936ce6",
     "reason": "Not ported yet."
   },
   "create/title-spaces": {
-    "actual": "3e321836c73d77a8",
+    "actual": "a9b5b7bf1c72c1c2",
     "reason": "Not ported yet."
   },
   "create/title-star": {
-    "actual": "3e321836c73d77a8",
+    "actual": "391d1cec3f7f021a",
     "reason": "Not ported yet."
   },
   "create/title-tab": {
-    "actual": "3e321836c73d77a8",
+    "actual": "c6e60c4cadd30f2f",
     "reason": "Not ported yet."
   },
   "create/title-trailing-colon": {
-    "actual": "3e321836c73d77a8",
+    "actual": "9c0b2e8ed52038a0",
     "reason": "Not ported yet."
   },
   "create/title-yes": {
-    "actual": "3e321836c73d77a8",
+    "actual": "6c9a207fb57fd9d6",
     "reason": "Not ported yet."
   },
   "create/title/json": {
-    "actual": "c83678cbf257059e",
+    "actual": "878646717be38f6a",
     "reason": "Not ported yet."
   },
   "create/title/text": {
-    "actual": "5f960460fd1a95f0",
+    "actual": "40bf1d8453f8465e",
     "reason": "Not ported yet."
   },
   "create/unchecked": {
-    "actual": "5559c14579d94290",
+    "actual": "cd7ae0563fcd539b",
     "reason": "Not ported yet."
   },
   "create/uppercase-ids": {
-    "actual": "68011e68f00881d4",
+    "actual": "ce35f401f2277762",
     "reason": "Not ported yet."
   },
   "delete/archived": {
-    "actual": "597e0aea89d012c6",
+    "actual": "497bf0405ae10e27",
     "reason": "Not ported yet."
   },
   "delete/free/json": {
-    "actual": "76bbd9d421e7e2d3",
+    "actual": "0b1ccd887c1ec5dd",
     "reason": "Not ported yet."
   },
   "delete/free/text": {
-    "actual": "58940ee792b4ead4",
+    "actual": "6705a6068c864133",
     "reason": "Not ported yet."
   },
   "delete/referenced/json": {
-    "actual": "08e5ed93a9ef4a2f",
+    "actual": "7458424e9238b439",
     "reason": "Not ported yet."
   },
   "delete/referenced/text": {
-    "actual": "bf04ebd603393ce5",
+    "actual": "af0ff902f988d43d",
     "reason": "Not ported yet."
   },
   "file/anchor": {
-    "actual": "578db9713b56ba4b",
+    "actual": "2004cc950887ac43",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/bad-escape": {
-    "actual": "ae4a5d53e9bbbb70",
+    "actual": "c9b72c2af29ef9a4",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/bad-indent": {
-    "actual": "4a1dfd4c7613d375",
+    "actual": "26fcc09de99d05b7",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/bad-mapping": {
-    "actual": "67c697ab02a86e8b",
+    "actual": "696a00375cffa47e",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/conflict-markers": {
-    "actual": "dd68485a25f15cf0",
+    "actual": "628640ae208d54d4",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/duplicate-key": {
-    "actual": "47de869d3c6a5c44",
+    "actual": "a28b07358de9e927",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/flow-tags": {
-    "actual": "bead33a81cdcd45c",
+    "actual": "b434511a947f3a87",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/folded": {
-    "actual": "7598be0ac68f34da",
+    "actual": "c9f6b6a037503d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/literal": {
-    "actual": "e7886754674bfabd",
+    "actual": "97410d163b0fae58",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/multiline-plain": {
-    "actual": "501a2b97339423d6",
+    "actual": "2d53dbf96c9a4745",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/scalar-header": {
-    "actual": "17fa93950cba6a41",
+    "actual": "1fb6fdce080c9534",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/sequence-header": {
-    "actual": "defc499565b1d697",
+    "actual": "1f23b52d14535c53",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/tab-indent": {
-    "actual": "0209b585a6e87554",
+    "actual": "e9ac9b3397fb41c7",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/tagged": {
-    "actual": "e1cdf08bf106f913",
+    "actual": "201265950694fe04",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/two-documents": {
-    "actual": "fa695af37ae68548",
+    "actual": "7339a045442e423b",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/unclosed-flow": {
-    "actual": "9e3d4ff5b7f4269e",
+    "actual": "93a1e074972d066b",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/unclosed-quote": {
-    "actual": "85f351d497513198",
+    "actual": "bacdb38266b433ac",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "file/undefined-alias": {
-    "actual": "a14adc15929b683d",
+    "actual": "1e38af06a8bd2d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "init/bad-prefix/json": {
@@ -292,15 +292,15 @@
     "reason": "Not ported yet."
   },
   "init/exists/json": {
-    "actual": "3a170d526b2fb241",
+    "actual": "3df41d23dd5168ff",
     "reason": "Not ported yet."
   },
   "init/exists/text": {
-    "actual": "7a727bb12e326a70",
+    "actual": "74efeac15d864ca2",
     "reason": "Not ported yet."
   },
   "init/inside-project": {
-    "actual": "c956287c58c79aa0",
+    "actual": "fe6627d46ac3ad64",
     "reason": "Not ported yet."
   },
   "init/prefix/json": {
@@ -316,495 +316,495 @@
     "reason": "Not ported yet."
   },
   "invalid/parent-malformed/json": {
-    "actual": "332f952b610d1099",
+    "actual": "f60044b91cc68a73",
     "reason": "Not ported yet."
   },
   "invalid/parent-malformed/text": {
-    "actual": "91c415998ffa7480",
+    "actual": "6a322dffd4d3ccae",
     "reason": "Not ported yet."
   },
   "invalid/parent-unknown/json": {
-    "actual": "f719f45fbe5ef4b3",
+    "actual": "60ad4f4d1b315ca3",
     "reason": "Not ported yet."
   },
   "invalid/parent-unknown/text": {
-    "actual": "ce6a347e195ef16d",
+    "actual": "3870e2351a18a8c8",
     "reason": "Not ported yet."
   },
   "invalid/priority/json": {
-    "actual": "0b233886366c72dd",
+    "actual": "0be828dcd1101a81",
     "reason": "Not ported yet."
   },
   "invalid/priority/text": {
-    "actual": "4e61b33130af0ec3",
+    "actual": "039b867678a93329",
     "reason": "Not ported yet."
   },
   "invalid/reference-other-prefix": {
-    "actual": "1f29ff007ae8ce25",
+    "actual": "7991002ddc83dd3a",
     "reason": "Not ported yet."
   },
   "invalid/status/json": {
-    "actual": "7c87f7afb3ce585f",
+    "actual": "5368f1ca86344a9c",
     "reason": "Not ported yet."
   },
   "invalid/status/text": {
-    "actual": "dc920bf492fff5c2",
+    "actual": "4f633e5f93b70380",
     "reason": "Not ported yet."
   },
   "invalid/tag/json": {
-    "actual": "07bae85bafe52e7d",
+    "actual": "3848e7b38e16231f",
     "reason": "Not ported yet."
   },
   "invalid/tag/text": {
-    "actual": "f353ea3c05fc2d11",
+    "actual": "e64dbc82201eb6fe",
     "reason": "Not ported yet."
   },
   "invalid/type/json": {
-    "actual": "4cfa615f93c3c562",
+    "actual": "4e807cb798e22315",
     "reason": "Not ported yet."
   },
   "invalid/type/text": {
-    "actual": "74e69feb36790b56",
+    "actual": "5818d11ba7a55b83",
     "reason": "Not ported yet."
   },
   "list/nearest-project": {
-    "actual": "1f06e90d2c939f1f",
+    "actual": "92a88293193fcdee",
     "reason": "Not ported yet."
   },
   "mcp/create": {
-    "actual": "3e321836c73d77a8",
+    "actual": "a04f5f93880aa8f9",
     "reason": "Not ported yet."
   },
   "mcp/create-large-body": {
-    "actual": "3e321836c73d77a8",
+    "actual": "a04f5f93880aa8f9",
     "reason": "Not ported yet."
   },
   "mcp/delete-and-check": {
-    "actual": "1414319ffd98e382",
+    "actual": "383a82154437c226",
     "reason": "Not ported yet."
   },
   "mcp/directory-argument": {
-    "actual": "cd659be92a990eae",
+    "actual": "dae11988b138d934",
     "reason": "Not ported yet."
   },
   "mcp/directory-option": {
-    "actual": "de83d3e5088c907b",
+    "actual": "7d6fc2fdf809f2b2",
     "reason": "Not ported yet."
   },
   "mcp/end-of-input": {
-    "actual": "588bf49550d88abb",
-    "reason": "Not ported yet."
+    "actual": "80c71472fda43a5e",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/list": {
-    "actual": "3cc96bff7d2a0694",
+    "actual": "b02dc1174541329d",
     "reason": "Not ported yet."
   },
   "mcp/odd-client-response": {
-    "actual": "4fe24c1141953417",
-    "reason": "Not ported yet."
+    "actual": "9add73d870fb3ed4",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-duplicate-key": {
-    "actual": "db107a60c265092b",
-    "reason": "Not ported yet."
+    "actual": "b0c4290cd809a452",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-empty-lists": {
-    "actual": "5652917fa29f5322",
-    "reason": "Not ported yet."
+    "actual": "b15b9e157e1d9905",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-malformed-line": {
-    "actual": "7dcb31f87f4d8c86",
-    "reason": "Not ported yet."
+    "actual": "899c870195f5309b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-meta-null": {
-    "actual": "ed52e02244cdab92",
-    "reason": "Not ported yet."
+    "actual": "ee56162efc49d48c",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-null-arguments": {
-    "actual": "ed52e02244cdab92",
-    "reason": "Not ported yet."
+    "actual": "ee56162efc49d48c",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-too-long-message": {
-    "actual": "23b6c7ef5bb90f63",
-    "reason": "Not ported yet."
+    "actual": "e60a01fde3287e81",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/outside-project": {
     "actual": "75881f1c295867cc",
     "reason": "Not ported yet."
   },
   "mcp/protocol-2024-11-05": {
-    "actual": "119596b743ab7424",
-    "reason": "Not ported yet."
+    "actual": "766f1ee0e407c51b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/protocol-2025-03-26": {
-    "actual": "119596b743ab7424",
-    "reason": "Not ported yet."
+    "actual": "766f1ee0e407c51b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/tools": {
-    "actual": "6f738913b89cc787",
+    "actual": "87eb8f94eed2edab",
     "reason": "Not ported yet."
   },
   "project/config-comments": {
-    "actual": "3db43bddbe3f6191",
+    "actual": "6f1c3e2c63052cd1",
     "reason": "Not ported yet."
   },
   "project/config-empty": {
-    "actual": "4ff8885460ceeca6",
+    "actual": "cf1b655f297c452d",
     "reason": "Not ported yet."
   },
   "project/config-hex-version": {
-    "actual": "098103a969c34273",
+    "actual": "4c12dded28651763",
     "reason": "Not ported yet."
   },
   "project/config-literal": {
-    "actual": "2003d36eb510f0d5",
+    "actual": "a9c39c2e7ae7b397",
     "reason": "Not ported yet."
   },
   "project/config-missing": {
-    "actual": "63f77ffe7976a458",
+    "actual": "afc2a3f0c83b1f56",
     "reason": "Not ported yet."
   },
   "project/config-prefix": {
-    "actual": "330829e5172725ba",
+    "actual": "21bb06986de3b94f",
     "reason": "Not ported yet."
   },
   "project/config-syntax": {
-    "actual": "8cffcf1e3c8c318b",
+    "actual": "858f3b4f4dd23d6c",
     "reason": "Not ported yet."
   },
   "project/config-unknown-key": {
-    "actual": "5a5b942011171bc7",
+    "actual": "a6f0a70d209e2ce7",
     "reason": "Not ported yet."
   },
   "project/config-version": {
-    "actual": "22c8de504c69f17a",
+    "actual": "0448b90fd1fdf673",
     "reason": "Not ported yet."
   },
   "project/cycle": {
-    "actual": "af4653fab7d59e3b",
+    "actual": "0f6a88787206610e",
     "reason": "Not ported yet."
   },
   "project/dangling-reference": {
-    "actual": "6dda5bc515503f3c",
+    "actual": "e2ff79c8bbe96e2f",
     "reason": "Not ported yet."
   },
   "project/directory-named-issue": {
-    "actual": "66bc0d58687bbd88",
+    "actual": "588d58ae804373e4",
     "reason": "Not ported yet."
   },
   "project/duplicate-id": {
-    "actual": "8af649f627e8f2bd",
+    "actual": "cd3ffe7bf3a5296c",
     "reason": "Not ported yet."
   },
   "project/misplaced": {
-    "actual": "a4fda26a5aa8c2fe",
+    "actual": "939fd430d3eed5c9",
     "reason": "Not ported yet."
   },
   "project/odd-names": {
-    "actual": "b63a787808458a51",
+    "actual": "9325723acd36574b",
     "reason": "Not ported yet."
   },
   "project/open-under-closed": {
-    "actual": "7c08d7b52d36993f",
+    "actual": "de2868ce023b0c4a",
     "reason": "Not ported yet."
   },
   "project/parent-cycle": {
-    "actual": "c031b3a764f23d81",
+    "actual": "ca4167f4d52796a0",
     "reason": "Not ported yet."
   },
   "project/related-both": {
-    "actual": "82347fa63c93c524",
+    "actual": "c3e4e118357381c0",
     "reason": "Not ported yet."
   },
   "project/symlinks": {
-    "actual": "ca3db5b921754699",
+    "actual": "9e3a871e7ba6ddca",
     "reason": "Not ported yet."
   },
   "project/temporary-file": {
-    "actual": "6a845df0c8bebb4e",
+    "actual": "9f9e995001493486",
     "reason": "Not ported yet."
   },
   "project/zban-is-file": {
-    "actual": "accefbfeb2b7e339",
+    "actual": "8bec4f9218b7714d",
     "reason": "Not ported yet."
   },
   "wording/file/anchor": {
-    "actual": "578db9713b56ba4b",
+    "actual": "2004cc950887ac43",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/bad-escape": {
-    "actual": "ae4a5d53e9bbbb70",
+    "actual": "c9b72c2af29ef9a4",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/bad-indent": {
-    "actual": "4a1dfd4c7613d375",
+    "actual": "26fcc09de99d05b7",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/bad-mapping": {
-    "actual": "67c697ab02a86e8b",
+    "actual": "696a00375cffa47e",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/conflict-markers": {
-    "actual": "dd68485a25f15cf0",
+    "actual": "628640ae208d54d4",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/duplicate-key": {
-    "actual": "47de869d3c6a5c44",
+    "actual": "a28b07358de9e927",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/flow-tags": {
-    "actual": "bead33a81cdcd45c",
+    "actual": "b434511a947f3a87",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/folded": {
-    "actual": "7598be0ac68f34da",
+    "actual": "c9f6b6a037503d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/literal": {
-    "actual": "e7886754674bfabd",
+    "actual": "97410d163b0fae58",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/multiline-plain": {
-    "actual": "501a2b97339423d6",
+    "actual": "2d53dbf96c9a4745",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/scalar-header": {
-    "actual": "17fa93950cba6a41",
+    "actual": "1fb6fdce080c9534",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/sequence-header": {
-    "actual": "defc499565b1d697",
+    "actual": "1f23b52d14535c53",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/tab-indent": {
-    "actual": "0209b585a6e87554",
+    "actual": "e9ac9b3397fb41c7",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/tagged": {
-    "actual": "e1cdf08bf106f913",
+    "actual": "201265950694fe04",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/two-documents": {
-    "actual": "fa695af37ae68548",
+    "actual": "7339a045442e423b",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/unclosed-flow": {
-    "actual": "9e3d4ff5b7f4269e",
+    "actual": "93a1e074972d066b",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/unclosed-quote": {
-    "actual": "85f351d497513198",
+    "actual": "bacdb38266b433ac",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/file/undefined-alias": {
-    "actual": "a14adc15929b683d",
+    "actual": "1e38af06a8bd2d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/mcp/odd-client-response": {
-    "actual": "93a9e19d6eb16b74",
-    "reason": "Not ported yet."
+    "actual": "1b7d0681d2d5ed3d",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-duplicate-key": {
-    "actual": "0745b30f199e95bf",
-    "reason": "Not ported yet."
+    "actual": "176f55f526ca9142",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-empty-lists": {
-    "actual": "432b0e57967f8f4c",
-    "reason": "Not ported yet."
+    "actual": "6ce357611859f610",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-malformed-line": {
-    "actual": "e168b8dbe2bee875",
-    "reason": "Not ported yet."
+    "actual": "16465eb05055c6b0",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-meta-null": {
-    "actual": "8930967d80caabb3",
-    "reason": "Not ported yet."
+    "actual": "1e937fee8c7ef6d7",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-null-arguments": {
-    "actual": "f93e0e20e72c3cea",
-    "reason": "Not ported yet."
+    "actual": "7a740b2cbf81228e",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-too-long-message": {
-    "actual": "76fc2426ebb1ab47",
-    "reason": "Not ported yet."
+    "actual": "37193c21af385288",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/update-string-for-list": {
-    "actual": "18cbb9d704b5e6d0",
+    "actual": "a7c1085896e77b89",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-argument": {
-    "actual": "5ae87a3133063be4",
+    "actual": "c0143d3e988706ab",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-method": {
-    "actual": "de36e8ed2c974cab",
+    "actual": "3fe11f941d220b3e",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-tool": {
-    "actual": "5e901c9deefaf872",
+    "actual": "ccd66befb8423293",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-wrong-type": {
-    "actual": "7db7436cac7031da",
+    "actual": "5c80a50bfc479743",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/project/config-comments": {
-    "actual": "a7a2ca2be03887f9",
+    "actual": "e249b18fe7c0ebdb",
     "reason": "Not ported yet."
   },
   "wording/project/config-empty": {
-    "actual": "17a34eac02b185bb",
+    "actual": "c5caa9bd3c8ed2c9",
     "reason": "Not ported yet."
   },
   "wording/project/config-hex-version": {
-    "actual": "bf3882e14ee1b9c6",
+    "actual": "d4c0f06c6ae8ff4b",
     "reason": "Not ported yet."
   },
   "wording/project/config-literal": {
-    "actual": "2fc30c823598edfb",
+    "actual": "1fb1588658d761f5",
     "reason": "Not ported yet."
   },
   "wording/project/config-missing": {
-    "actual": "a6337de2f4e7fe71",
+    "actual": "9f76a34bf2152655",
     "reason": "Not ported yet."
   },
   "wording/project/config-prefix": {
-    "actual": "b4b252787887854a",
+    "actual": "e5431a3de142a3b7",
     "reason": "Not ported yet."
   },
   "wording/project/config-syntax": {
-    "actual": "28ef451d8d2474fe",
+    "actual": "63c085e5e9677448",
     "reason": "Not ported yet."
   },
   "wording/project/config-unknown-key": {
-    "actual": "653a35c1a629281e",
+    "actual": "8d40f97fc1fd0a04",
     "reason": "Not ported yet."
   },
   "wording/project/config-version": {
-    "actual": "242a32e2ef37781e",
+    "actual": "96b2f176d9c2f1ed",
     "reason": "Not ported yet."
   },
   "wording/project/cycle": {
-    "actual": "64f01e7767d5880d",
+    "actual": "c9d527115d1e7239",
     "reason": "Not ported yet."
   },
   "wording/project/dangling-reference": {
-    "actual": "3048416b054ded11",
+    "actual": "afe02287c45ef64d",
     "reason": "Not ported yet."
   },
   "wording/project/directory-named-issue": {
-    "actual": "d8911eb138cbd081",
+    "actual": "ea5496dd5776dc61",
     "reason": "Not ported yet."
   },
   "wording/project/duplicate-id": {
-    "actual": "c979d31c0a51ef89",
+    "actual": "311d2d784b1e8703",
     "reason": "Not ported yet."
   },
   "wording/project/misplaced": {
-    "actual": "f8bd986e3b7698e5",
+    "actual": "c2618a52c510bb6f",
     "reason": "Not ported yet."
   },
   "wording/project/odd-names": {
-    "actual": "d3ca7d87b93d293b",
+    "actual": "5fecd33e3b171cf1",
     "reason": "Not ported yet."
   },
   "wording/project/open-under-closed": {
-    "actual": "aa5edf55281fc031",
+    "actual": "9a03210212b8d3ee",
     "reason": "Not ported yet."
   },
   "wording/project/parent-cycle": {
-    "actual": "7279f57d7e089d1d",
+    "actual": "7f5b3e9484c0957b",
     "reason": "Not ported yet."
   },
   "wording/project/related-both": {
-    "actual": "92745e18b1b8a219",
+    "actual": "cf889abd29f1d319",
     "reason": "Not ported yet."
   },
   "wording/project/symlinks": {
-    "actual": "d1932b9b0181d408",
+    "actual": "dd2fa090aa1bd811",
     "reason": "Not ported yet."
   },
   "wording/project/temporary-file": {
-    "actual": "81b642b6c0b1f9fd",
+    "actual": "f396d80eeaa24975",
     "reason": "Not ported yet."
   },
   "wording/project/zban-is-file": {
-    "actual": "8d23bfdf350c60fd",
+    "actual": "af502f955c7835fe",
     "reason": "Not ported yet."
   },
   "wording/usage/abbreviated-option": {
-    "actual": "df99eafe236dc916",
-    "reason": "Other wording of a usage error."
+    "actual": "2865549a42d3bc19",
+    "reason": "Not ported yet."
   },
   "wording/usage/dash-title/json": {
-    "actual": "045320d56f8f75aa",
-    "reason": "Other wording of a usage error."
+    "actual": "f53e518b9d79a829",
+    "reason": "Not ported yet."
   },
   "wording/usage/dash-title/text": {
-    "actual": "81cbec1227e466d6",
-    "reason": "Other wording of a usage error."
+    "actual": "6fb2a686ce66cf44",
+    "reason": "Not ported yet."
   },
   "wording/usage/extra-argument/text": {
-    "actual": "41045a84f48f0a4c",
-    "reason": "Other wording of a usage error."
+    "actual": "95c70e035367218a",
+    "reason": "Not ported yet."
   },
   "wording/usage/flag-value/json": {
-    "actual": "a250809bed3ddf6d",
-    "reason": "Other wording of a usage error."
+    "actual": "09c57a3ced5a3811",
+    "reason": "Not ported yet."
   },
   "wording/usage/flag-value/text": {
-    "actual": "f5fb5e1ba8287b4b",
-    "reason": "Other wording of a usage error."
+    "actual": "231cdfdbd7b6a8b2",
+    "reason": "Not ported yet."
   },
   "wording/usage/json-after-separator": {
-    "actual": "25dd4af01a281c27",
-    "reason": "Other wording of a usage error."
+    "actual": "f0f6c0395334c5ce",
+    "reason": "Not ported yet."
   },
   "wording/usage/missing-id/text": {
-    "actual": "fd084b85dbea1686",
-    "reason": "Other wording of a usage error."
+    "actual": "8f86a22e59951b98",
+    "reason": "Not ported yet."
   },
   "wording/usage/missing-title/text": {
-    "actual": "6cb804230f8f40a9",
-    "reason": "Other wording of a usage error."
+    "actual": "b42a20b530a30759",
+    "reason": "Not ported yet."
   },
   "wording/usage/missing-value/json": {
-    "actual": "445c2ba0b5fcea0c",
-    "reason": "Other wording of a usage error."
+    "actual": "b59e3f980da7e7cd",
+    "reason": "Not ported yet."
   },
   "wording/usage/missing-value/text": {
-    "actual": "08ee72bf828c5b77",
-    "reason": "Other wording of a usage error."
+    "actual": "16ca6cd6c4efb27a",
+    "reason": "Not ported yet."
   },
   "wording/usage/no-command/json": {
-    "actual": "576d9f1839d45f3b",
-    "reason": "Other wording of a usage error."
+    "actual": "5d35ae0b92e68e1c",
+    "reason": "Not ported yet."
   },
   "wording/usage/parent-conflict/json": {
-    "actual": "92d240756b372854",
-    "reason": "Other wording of a usage error."
+    "actual": "ed2ce29c1613aa5b",
+    "reason": "Not ported yet."
   },
   "wording/usage/parent-conflict/text": {
-    "actual": "4e65d75bb5f14f0a",
-    "reason": "Other wording of a usage error."
+    "actual": "8049d4f264e0c806",
+    "reason": "Not ported yet."
   },
   "wording/usage/repeated-option/json": {
-    "actual": "508de8c4852757a0",
-    "reason": "Other wording of a usage error."
+    "actual": "4517724d678e5471",
+    "reason": "Not ported yet."
   },
   "wording/usage/repeated-option/text": {
-    "actual": "62ca7b3a7a6592db",
-    "reason": "Other wording of a usage error."
+    "actual": "99a673e3e57e8b77",
+    "reason": "Not ported yet."
   },
   "wording/usage/replace-old-alone/text": {
-    "actual": "0840b862ce625681",
-    "reason": "Other wording of a usage error."
+    "actual": "879f39eeb29e3a7f",
+    "reason": "Not ported yet."
   },
   "wording/usage/unknown-command/text": {
-    "actual": "5ca2e7a29470e4d0",
-    "reason": "Other wording of a usage error."
+    "actual": "6ff1456a2ad01065",
+    "reason": "Not ported yet."
   },
   "wording/usage/unknown-option/text": {
-    "actual": "f2496837dcc66bc0",
-    "reason": "Other wording of a usage error."
+    "actual": "9799de4e3239f602",
+    "reason": "Not ported yet."
   }
 }

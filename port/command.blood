@@ -169,10 +169,11 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
             arguments.command = arg
             continue
         }
-        if arg == "--help" || arg == "-h" {
+        // `-h` may have more letters after it, such as `-hV`.
+        if arg == "--help" || arg.starts_with("-h") {
             return Arguments { command: "--help", operands: [arguments.command.clone()] }
         }
-        if arguments.command.is_empty() && (arg == "--version" || arg == "-V") {
+        if arguments.command.is_empty() && (arg == "--version" || arg.starts_with("-V")) {
             arguments.command = "--version"
             return arguments
         }

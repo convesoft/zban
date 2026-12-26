@@ -133,7 +133,8 @@ pub fn list_issues(graph: Graph, wanted: ValidList) -> Listing fails { Error } {
         issues.push(ListedIssue {
             issue: IssueView.new(graph, id, issue, path, not_ready)
             handoff_at: if Handoff.of(issue.body) is .Some(note) { note.written_at.clone() } else { .None }
-            excerpt
+            // A match in a blank line has nothing to show.
+            excerpt: if excerpt is .Some(hit) && !hit.text.is_empty() { .Some(hit.clone()) } else { .None }
         })
     }
     Listing { issues, warnings: warnings(graph) }
@@ -201,7 +202,7 @@ pub fn warnings(graph: Graph) -> Vec<Warning> {
 priv const EXCERPT_LIMIT: u64 = 140
 
 /// Where `search`, a text in lower case, first occurs in `body`. A search over several lines gives
-/// the line on which the match starts.
+/// the line on which the match starts. The text is empty when that line is blank.
 pub fn body_excerpt(body: str, search: str) -> Option<MatchExcerpt> {
     // Changing the case keeps every line break, so lines and characters can be counted here.
     let lower = lower_case(body)
@@ -217,7 +218,6 @@ pub fn body_excerpt(body: str, search: str) -> Option<MatchExcerpt> {
     let line = body.split("\n")[number].clone()
     let length = char_count(search[0..search.find("\n") ?? search.len()])
     let text = excerpt_text(line, char_count(lower[line_start..found]), length)
-    if text.is_empty() { return .None }
     .Some(MatchExcerpt { field: "body", line: number + 1, text })
 }
 

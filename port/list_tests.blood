@@ -26,8 +26,14 @@ test "a multiline search shows where the match starts" {
     let excerpt = body_excerpt("first\nnot here\nİstanbul first\nsecond\n", "first\nsecond")
     assert excerpt == .Some(MatchExcerpt { field: "body", line: 3, text: "İstanbul first" })
     assert body_excerpt("a\n\nb", "\n\n") == .Some(MatchExcerpt { field: "body", line: 1, text: "a" })
-    // The match starts at the end of a blank line, which has nothing to show.
-    assert body_excerpt("\n\nb", "\n\n").is_none()
+}
+
+test "a match in a blank line lists the issue without an excerpt" {
+    let graph = read_graph("zb", [raw_issue("zb-aaaaaa", "todo", "", "one\n\ntwo\n"), raw_issue("zb-bbbbbb", "todo", "", "two\n")])
+    let request = ListRequest { search: .Some("\ntwo") }
+    let found = list_issues(graph, request.check("zb")?)?
+    assert found.issues.len() == 1
+    assert found.issues[0].issue.id == "zb-aaaaaa" && found.issues[0].excerpt.is_none()
 }
 
 test "a search ignores case in every script" {

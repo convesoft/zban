@@ -62,7 +62,7 @@ priv fn findings(project: Project, graph: Graph, temporary: Vec<str>) -> Vec<Fin
     for relation in graph.problems() { found.push(Finding.new(graph.files[relation.file].raw.path, relation.problem)) }
     // A stable sort keeps the order of findings with the same path and code.
     found.sort_by { a, b =>
-        let by_path = compare_paths(a.path, b.path)
+        let by_path = a.path.cmp(b.path)
         if by_path is .Equal { a.code.cmp(b.code) } else { by_path }
     }
     found

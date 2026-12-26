@@ -257,8 +257,11 @@ function loosen(step) {
   if (step.stderr) step.stderr = '<wording>';
 }
 
-/** Runs all steps of `test` with one executable, in a project of its own. */
-async function observe(file, base, test) {
+/**
+ * Runs all steps of `test` with one executable, in a project of its own. With `mayFail`, a step
+ * that cannot run ends the case, and what came before it still counts.
+ */
+async function observe(file, base, test, mayFail) {
   const root = fs.mkdtempSync(path.join(base, 'case-'));
   write(root, test.files);
   const generated = [];
@@ -266,11 +269,17 @@ async function observe(file, base, test) {
   const steps = [];
   for (const step of test.steps) {
     const cwd = path.join(root, step.cwd ?? '.');
-    steps.push(
-      step.mcp
-        ? await runSession(file, cwd, step, generated)
-        : runCommand(file, cwd, step, generated),
-    );
+    try {
+      steps.push(
+        step.mcp
+          ? await runSession(file, cwd, step, generated)
+          : runCommand(file, cwd, step, generated),
+      );
+    } catch (error) {
+      if (!mayFail) throw error;
+      steps.push({ failed: error.message.replaceAll(file, 'zban') });
+      break;
+    }
     // Generated IDs decide the names, and so the order, of the files.
     steps.push({ files: snapshot(root, normalize) });
   }
@@ -293,6 +302,8 @@ function explain({ id, expected, actual }) {
 }
 
 async function main() {
+  // The modes of files are part of the results.
+  process.umask(0o022);
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -341,7 +352,7 @@ async function main() {
         const index = next++;
         const test = selected[index];
         const expected = await observe(reference, base, test);
-        const actual = await observe(candidate, base, test).catch((error) => `failed: ${error.message}`);
+        const actual = await observe(candidate, base, test, true).catch((error) => `failed: ${error.message}`);
         rows[index] = { id: test.id, expected, actual };
       }
     };

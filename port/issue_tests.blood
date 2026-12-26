@@ -93,7 +93,10 @@ priv fn tally(cases: str) -> Tally needs { std.test.Asserts } fails { std.json.B
             let rust = issue_of(fields)?
             keeps_more = issue.unknown != rust.unknown
             if keeps_more {
-assert issue.unknown.len() == rust.unknown.len()
+                // The unknown keys of these cases follow each other, and nothing between them is lost.
+                let kept = std.text.join(issue.unknown, "")
+                assert row.text.contains("$kept---\n") || row.text.contains("${kept}status:")
+                assert issue.unknown.len() == rust.unknown.len()
                 for i in 0..rust.unknown.len() {
                     let lines = without_gaps(issue.unknown[i])
                     let known = without_gaps(rust.unknown[i])

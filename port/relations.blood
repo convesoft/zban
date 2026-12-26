@@ -220,10 +220,12 @@ priv struct Edited {
 /// parent before it ends. It ends before a repeated ID, which only hand-edited data can contain.
 priv fn chain_above(graph: Graph, subject: str, issue: Issue, edited: Option<Edited>) -> Vec<str> {
     let chain: Vec<str> = []
+    // Searching the chain itself would be slow in a long one.
+    let seen: Set<str> = Set.new()
     let next = issue.parent.clone()
     while next is .Some(parent) {
         let above = parent.clone()
-        if above == subject || chain.contains(above) { break }
+        if above == subject || !seen.insert(above.clone()) { break }
         next = if edited is .Some(edit) && edit.id == above {
             edit.parent.clone()
         } else if graph.issue(above) is .Some(found) {
