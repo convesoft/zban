@@ -676,6 +676,7 @@ test "create reports a refused hard link" {
 test "OS errors read as Rust prints them" {
     assert os_error(std.sys.io_of(std.os.ENOENT, "").kind) == "No such file or directory (os error 2)"
     assert os_error(std.sys.io_of(std.os.ENOTEMPTY, "").kind) == "Directory not empty (os error ${std.os.ENOTEMPTY})"
+    assert std.sys.io_of(std.os.EPERM, "").kind == .NotPermitted
     assert os_error(std.sys.io_of(std.os.EPERM, "").kind) == "Operation not permitted (os error 1)"
     assert os_error(std.sys.io_of(std.os.EROFS, "").kind) == "Read-only file system (os error 30)"
 }

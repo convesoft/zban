@@ -42,7 +42,7 @@ Accept the protocol behaviour of `mcp`, which differs from the Rust version: it 
 
 Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps differently, so that searches keep their results (REQ-LIST-FILTERS).
 
-Read issue headers with a strict parser of about 160 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as `- item` lines or `[a, b]`. The lines below an unknown key are kept as text (REQ-PRESERVE-CONTENT). Anything else is refused with its line number. All 776 different headers of the existing projects read the same, so no issue file has to change.
+Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. All lines below an unknown key are kept as text up to the next key, and not checked (REQ-PRESERVE-CONTENT). Anything else is refused with its line number. All 776 different headers of the existing projects read the same, so no issue file has to change.
 
 Call no C function directly. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs.
 
