@@ -1,12 +1,12 @@
 //! Issue files round-trip through the core library.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::common::{
-    CONFIG, Running, copy_repository_backlog, id, json_error_code, library_project, load_one,
-    racing_updates, stderr, temp_dir, zban,
+    CONFIG, Running, copy_repository_backlog, empty_project, id, json_error_code, library_project,
+    load_one, ok, racing_updates, shown, stderr, temp_dir, zban, zban_bin,
 };
 use zban::{
     ErrorCode, Id, Issue, IssueType, Prefix, Priority, ProblemCode, Project, Status, Timestamp,
@@ -764,14 +764,13 @@ fn concurrent_change_fails_with_conflict_and_survives() {
 // @mara verifies REQ-NO-LOST-UPDATES
 #[test]
 fn update_fails_with_conflict_when_another_run_replaced_the_file() {
-    let (_dir, project) = library_project(&[]);
-    let created = project
-        .create(&Issue::new("Raced", Timestamp::now()))
-        .unwrap();
-    let id = created.id.unwrap();
+    let (_dir, root) = empty_project();
+    let created = ok(&root, &["create", "Raced"]);
+    let id = created["id"].as_str().unwrap();
 
-    let runs = racing_updates(project.root(), id.as_str());
-    let body = load_one(&project, id.as_str()).issue.unwrap().body;
+    let runs = racing_updates(&root, id);
+    let issue = shown(&root, id);
+    let body = issue["body"].as_str().unwrap();
     let failed: Vec<_> = runs
         .iter()
         .filter(|(_, output)| json_error_code(output).as_deref() == Some("conflict"))
@@ -787,7 +786,7 @@ fn update_fails_with_conflict_when_another_run_replaced_the_file() {
             .any(|(line, output)| output.status.success() && body.contains(line.as_str())),
         "{body:?}"
     );
-    assert_no_temporary_files(&project.dir());
+    assert_no_temporary_files(&root.join(".zban"));
 }
 
 /// An update writes a new file and renames it over the issue, so the issue's
@@ -797,36 +796,35 @@ fn update_fails_with_conflict_when_another_run_replaced_the_file() {
 // @mara verifies REQ-PRESERVE-CONTENT
 #[test]
 fn update_renames_a_new_file_over_the_issue() {
-    let (_dir, project) = library_project(&[]);
-    let created = project
-        .create(&Issue::new("Original", Timestamp::now()))
-        .unwrap();
-    let id = created.id.unwrap();
-    let id = id.as_str();
-    let original = project.root().join("original.md");
+    let (_dir, root) = empty_project();
+    let created = ok(&root, &["create", "Original"]);
+    let id = created["id"].as_str().unwrap();
+    let original = root.join("original.md");
+    let path = || PathBuf::from(shown(&root, id)["path"].as_str().unwrap());
 
     for args in [
         &["update", id, "--title", "Renamed"][..],
         &["update", id, "--append", "More text."],
         &["update", id, "--status", "done"],
     ] {
-        let before = load_one(&project, id);
+        let before = path();
+        let bytes = fs::read(&before).unwrap();
         let _ = fs::remove_file(&original);
-        fs::hard_link(&before.path, &original).unwrap();
+        fs::hard_link(&before, &original).unwrap();
 
-        let output = zban(project.root(), args);
+        let output = zban(&root, args);
         assert!(output.status.success(), "{args:?}: {}", stderr(&output));
 
-        assert_ne!(load_one(&project, id).bytes, before.bytes, "{args:?}");
+        assert_ne!(fs::read(path()).unwrap(), bytes, "{args:?}");
         assert_eq!(
             fs::read_to_string(&original).unwrap(),
-            String::from_utf8_lossy(&before.bytes),
+            String::from_utf8_lossy(&bytes),
             "{args:?}"
         );
     }
-    assert_eq!(load_one(&project, id).issue.unwrap().status, Status::Done);
-    assert_no_temporary_files(&project.dir());
-    assert_no_temporary_files(&project.archive_dir());
+    assert_eq!(shown(&root, id)["status"], "done");
+    assert_no_temporary_files(&root.join(".zban"));
+    assert_no_temporary_files(&root.join(".zban/archive"));
 }
 
 // @mara verifies REQ-NO-LOST-UPDATES
@@ -868,11 +866,11 @@ fn init_that_cannot_write_its_configuration_leaves_no_zban() {
     // shell ignores the signal that such a write raises, and zban inherits
     // that.
     let mut command = Command::new("sh");
-    command.current_dir(root).stdin(Stdio::null()).args([
-        "-c",
-        r#"trap '' XFSZ; ulimit -f 0; exec "$0" --json init"#,
-        env!("CARGO_BIN_EXE_zban"),
-    ]);
+    command
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .args(["-c", r#"trap '' XFSZ; ulimit -f 0; exec "$0" --json init"#]);
+    command.arg(zban_bin());
     let output = Running::spawn(&mut command, None).finish();
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(json_error_code(&output).as_deref(), Some("io"));

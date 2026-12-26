@@ -4,11 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::common::{
-    archived, ids, issue, listed, ok, open, project, read, run_json, shown, snapshot, stdout, zban,
+    archived, assert_time_since, ids, issue, listed, ok, open, project, read, run_json, shown,
+    snapshot, stdout, unix_now, zban,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use zban::Timestamp;
 
 // The fixture of `fixture`: one letter repeated, named after the issue.
 const E: &str = "zb-eeeeee"; // epic, the parent of A
@@ -126,12 +126,10 @@ fn closing_and_reopening_follow_the_rules_and_move_the_file() {
     );
     assert_eq!(files(&root), before);
 
-    let start = Timestamp::now();
+    let start = unix_now();
     let closed = ok(&root, &["update", A, "-s", "done", "--force"]);
     let closed_at = closed["closed_at"].as_str().unwrap().to_owned();
-    assert!(
-        start.as_str() <= closed_at.as_str() && closed_at.as_str() <= Timestamp::now().as_str()
-    );
+    assert_time_since(&closed_at, start);
     assert_eq!(closed["status"], "done");
     assert_eq!(closed["path"], reported(&root, &archived(A)));
     assert!(!root.join(open(A)).exists());

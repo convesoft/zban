@@ -481,6 +481,14 @@ fn a_check_that_finds_errors_is_a_result() {
     assert!(s.mcp.join(".zban/archive/zb-cccccc.md").is_file());
 }
 
+/// The whole text of the instructions outside a project.
+const NOTE_OUTSIDE_A_PROJECT: &str = "\
+zban tracks issues as Markdown files in `.zban/` directories. No zban project
+was found where this server started, so pass `directory`, the absolute path
+of a directory inside the project, to every tool. Run `zban prime -C <dir>`
+to read the full zban workflow guide for that project.
+";
+
 // @mara verifies REQ-MCP-STDIO
 #[test]
 fn outside_a_project_every_tool_needs_a_directory() {
@@ -490,7 +498,7 @@ fn outside_a_project_every_tool_needs_a_directory() {
     fixture(project);
 
     let mut client = Client::start(outside.path(), &[]);
-    assert_eq!(client.instructions(), zban::guide::NOTE);
+    assert_eq!(client.instructions(), NOTE_OUTSIDE_A_PROJECT);
     for (tool, arguments) in [
         ("list_issues", json!({})),
         ("show_issues", json!({"ids": [A]})),
