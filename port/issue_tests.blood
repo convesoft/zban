@@ -1,0 +1,112 @@
+/// The issue file format against the Rust version's results in `testdata/issue_cases.json`.
+namespace zban
+
+@derive(std.Json)
+priv struct ProblemRow { code: str, message: str }
+
+@derive(std.Json)
+priv struct IssueRow {
+    title: str
+    status: str
+    r#type: str
+    priority: str
+    tags: Vec<str>
+    parent: Option<str>
+    blocked_by: Vec<str>
+    related: Vec<str>
+    discovered_from: Option<str>
+    created_at: str
+    closed_at: Option<str>
+    unknown: Vec<str>
+    body: str
+}
+
+@derive(std.Json)
+priv struct ParseRow {
+    prefix: str
+    text: str
+    problems: Vec<ProblemRow>
+    issue: Option<IssueRow>
+    rendered: Option<str>
+}
+
+@derive(std.Json)
+priv struct EncodeRow {
+    issue: IssueRow
+    rendered: str
+    encoded: Option<str>
+    error: Option<ProblemRow>
+}
+
+priv fn issue_of(row: IssueRow) -> Issue fails { Error } {
+    Issue {
+        title: row.title.clone()
+        status: Status.parse(row.status)?
+        issue_type: IssueType.parse(row.r#type)?
+        priority: Priority.parse(row.priority)?
+        tags: row.tags.clone()
+        parent: row.parent.clone()
+        blocked_by: row.blocked_by.clone()
+        related: row.related.clone()
+        discovered_from: row.discovered_from.clone()
+        created_at: row.created_at.clone()
+        closed_at: row.closed_at.clone()
+        unknown: row.unknown.clone()
+        body: row.body.clone()
+    }
+}
+
+/// Checks how every text in `cases` reads and is written back, and that there are `count`.
+priv fn check_parses(cases: str, count: u64) needs { std.test.Asserts } fails { std.json.Bad, Error } {
+    let rows = std.json.decode<Vec<ParseRow>>(cases)?
+    assert rows.len() == count
+    for row in rows {
+        let parsed = Issue.parse(row.prefix, row.text)
+        let problems = ""
+        for problem in parsed.problems { problems.push("${problem.code.as_str()}: ${problem.message}\n") }
+        let expected = ""
+        for problem in row.problems { expected.push("${problem.code}: ${problem.message}\n") }
+        std.test.assert_eq(row.text, problems, expected)
+        assert parsed.issue.is_some() == row.issue.is_some()
+        if parsed.issue is .Some(issue) && row.issue is .Some(fields) {
+            assert issue == issue_of(fields)?
+            assert row.rendered == .Some(issue.render())
+        }
+    }
+}
+
+test "headers read and render as in the Rust version" { check_parses(HEADERS_CASES, 571)? }
+
+test "files read and render as in the Rust version" { check_parses(FILES_CASES, 81)? }
+
+test "issues are encoded or refused as in the Rust version" {
+    let rows = std.json.decode<Vec<EncodeRow>>(ENCODES_CASES)?
+    assert rows.len() == 25
+    for row in rows {
+        let issue = issue_of(row.issue)?
+        assert issue.render() == row.rendered
+        match move try issue.encode("zb") {
+            .Ok(text) => {
+                std.test.assert_eq(issue.title, text, row.encoded ?? "refused")
+            }
+            .Err(error) => {
+                assert row.error is .Some(_)
+                if row.error is .Some(expected) {
+                    assert error.code.as_str() == expected.code
+                    assert error.message == expected.message
+                }
+            }
+        }
+    }
+}
+
+test "the order of a vocabulary is the documented one" {
+    assert Priority.Critical < Priority.High && Priority.Low < Priority.Deferred
+    assert Status.Draft < Status.Todo && Status.Done < Status.Cancelled
+}
+
+test "quoted text escapes what Rust escapes" {
+    assert debug_text("a\"b\\c'\t\n\r") == "\"a\\\"b\\\\c'\\t\\n\\r\""
+    assert debug_text("é✓😀") == "\"é✓😀\""
+    assert debug_text("\u{0}\u{7}\u{7f}\u{a0}\u{301}\u{200d}\u{feff}") == "\"\\0\\u{7}\\u{7f}\\u{a0}\\u{301}\\u{200d}\\u{feff}\""
+}

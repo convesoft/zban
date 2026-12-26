@@ -62,22 +62,450 @@ pub struct Parsed {
     pub problems: Vec<Problem>
 }
 
+/// The status as it is written in files.
+pub fn Status.as_str(status: Status) -> str {
+    match status {
+        .Draft => "draft"
+        .Todo => "todo"
+        .InProgress => "in-progress"
+        .Done => "done"
+        .Cancelled => "cancelled"
+    }
+}
+
+/// Whether the status is `done` or `cancelled`.
+pub fn Status.is_closed(status: Status) -> bool { status is .Done | .Cancelled }
+
+/// Fails with `invalid_value` for a word outside the fixed vocabulary (`REQ-FIXED-VOCABULARY`).
+pub fn Status.parse(word: str) -> Status fails { Error } {
+    let all: [Status; 5] = [.Draft, .Todo, .InProgress, .Done, .Cancelled]
+    for status in all {
+        if status.as_str() == word { return status }
+    }
+    fail unknown_word("status", word, "draft, todo, in-progress, done, cancelled")
+}
+
+pub fn IssueType.as_str(issue_type: IssueType) -> str {
+    match issue_type {
+        .Epic => "epic"
+        .Feature => "feature"
+        .Bug => "bug"
+        .Task => "task"
+    }
+}
+
+/// Fails with `invalid_value` for a word outside the fixed vocabulary.
+pub fn IssueType.parse(word: str) -> IssueType fails { Error } {
+    let all: [IssueType; 4] = [.Epic, .Feature, .Bug, .Task]
+    for issue_type in all {
+        if issue_type.as_str() == word { return issue_type }
+    }
+    fail unknown_word("type", word, "epic, feature, bug, task")
+}
+
+pub fn Priority.as_str(priority: Priority) -> str {
+    match priority {
+        .Critical => "critical"
+        .High => "high"
+        .Normal => "normal"
+        .Low => "low"
+        .Deferred => "deferred"
+    }
+}
+
+/// Fails with `invalid_value` for a word outside the fixed vocabulary.
+pub fn Priority.parse(word: str) -> Priority fails { Error } {
+    let all: [Priority; 5] = [.Critical, .High, .Normal, .Low, .Deferred]
+    for priority in all {
+        if priority.as_str() == word { return priority }
+    }
+    fail unknown_word("priority", word, "critical, high, normal, low, deferred")
+}
+
+priv fn unknown_word(what: str, word: str, words: str) -> Error {
+    Error.new(.InvalidValue, "invalid $what ${debug_text(word)}: use one of $words")
+}
+
+/// The code as it appears in findings and warnings.
+pub fn ProblemCode.as_str(code: ProblemCode) -> str {
+    match code {
+        .InvalidFilename => "invalid_filename"
+        .Unparseable => "unparseable"
+        .MissingField => "missing_field"
+        .InvalidValue => "invalid_value"
+        .UnknownKey => "unknown_key"
+        .InvalidConfig => "invalid_config"
+        .DuplicateId => "duplicate_id"
+        .InvalidReference => "invalid_reference"
+        .Cycle => "cycle"
+        .RelatedBothSides => "related_both_sides"
+        .OpenUnderClosed => "open_under_closed"
+        .Misplaced => "misplaced"
+        .TemporaryFile => "temporary_file"
+    }
+}
+
+/// Whether the problem is an error rather than a warning (`REQ-CHECK`).
+pub fn ProblemCode.is_error(code: ProblemCode) -> bool {
+    !(code is .UnknownKey | .RelatedBothSides | .OpenUnderClosed | .TemporaryFile)
+}
+
 /// Reads the text of an issue file in a project with ID prefix `prefix`.
 pub fn Issue.parse(prefix: str, text: str) -> Parsed {
-    let _ = prefix
-    let _ = text
-    Parsed { issue: .None, problems: [] }
+    let .Some(split) = split_file(text) else {
+        return unparseable("no frontmatter: the file must start with a `---` line and close the header with another")
+    }
+    // The header text starts on the line after the opening `---`.
+    let header = text[4..split.header_end].clone()
+    let entries = parse_header(header, 2) catch {
+        HeaderError { message } => return unparseable(message)
+    }
+    let reader = FieldReader { values: Map.new(), problems: [] }
+    let unknown: Vec<str> = []
+    for entry in move entries {
+        let Entry { key, value, text: kept } = move entry
+        if is_known_key(key) {
+            reader.values.insert(key, value)
+        } else {
+            reader.report(.UnknownKey, "unknown key `$key`")
+            unknown.push(kept)
+        }
+    }
+
+    let title = reader.required("title") { v => checked(v, try check_title(v)) }
+    let status = reader.required("status") { v => message_of(try Status.parse(v)) }
+    let issue_type = reader.required("type") { v => message_of(try IssueType.parse(v)) }
+    let priority = reader.optional("priority") { v => message_of(try Priority.parse(v)) }
+    let tags = reader.list("tags") { v => checked(v, try check_tag(v)) }
+    let parent = reader.optional("parent") { v => id_value(prefix, "parent", v) }
+    let blocked_by = reader.list("blocked_by") { v => id_value(prefix, "blocked_by", v) }
+    let related = reader.list("related") { v => id_value(prefix, "related", v) }
+    let discovered_from = reader.optional("discovered_from") { v => id_value(prefix, "discovered_from", v) }
+    let created_at = reader.required("created_at") { v => timestamp_value("created_at", v) }
+    let closed_at = reader.optional("closed_at") { v => timestamp_value("closed_at", v) }
+
+    if status is .Some(known) && closed_at is .Some(closing) {
+        if known.is_closed() && closing.is_none() {
+            reader.report(.MissingField, "missing key `closed_at`, required while the status is ${known.as_str()}")
+        } else if !known.is_closed() && closing.is_some() {
+            reader.report(.InvalidValue, "`closed_at` is set, but the status ${known.as_str()} is open")
+        }
+    }
+
+    let problems = std.mem.take(mut reader.problems)
+    for problem in problems {
+        if problem.code.is_error() { return Parsed { issue: .None, problems } }
+    }
+    // A field without a value reported an error above.
+    let .Some(title) = title else { return Parsed { issue: .None, problems } }
+    let .Some(status) = status else { return Parsed { issue: .None, problems } }
+    let .Some(issue_type) = issue_type else { return Parsed { issue: .None, problems } }
+    let .Some(created_at) = created_at else { return Parsed { issue: .None, problems } }
+    let issue = Issue {
+        title
+        status
+        issue_type
+        priority: (priority ?? .None) ?? .Normal
+        tags: tags ?? []
+        parent: parent ?? .None
+        blocked_by: blocked_by ?? []
+        related: related ?? []
+        discovered_from: discovered_from ?? .None
+        created_at
+        closed_at: closed_at ?? .None
+        unknown
+        body: text[split.body_start..].clone()
+    }
+    Parsed { issue: .Some(issue), problems }
+}
+
+/// Fails with `invalid_value` when the issue breaks a rule of `REQ-ONE-FILE` that the types do not
+/// enforce.
+pub fn Issue.validate(issue: Issue) fails { Error } {
+    check_title(issue.title)?
+    for tag in issue.tags { check_tag(tag)? }
+    check_distinct("tags", issue.tags)?
+    check_distinct("blocked_by", issue.blocked_by)?
+    check_distinct("related", issue.related)?
+    let status = issue.status.as_str()
+    if issue.status.is_closed() && issue.closed_at.is_none() {
+        fail Error.new(.InvalidValue, "closed_at is required while the status is $status")
+    }
+    if !issue.status.is_closed() && issue.closed_at.is_some() {
+        fail Error.new(.InvalidValue, "closed_at must be absent while the status is $status")
+    }
 }
 
 /// The issue file in canonical form.
 pub fn Issue.render(issue: Issue) -> str {
-    let _ = issue
-    ""
+    let text = "---\n"
+    push_field(mut text, "title", issue.title)
+    push_field(mut text, "status", issue.status.as_str())
+    push_field(mut text, "type", issue.issue_type.as_str())
+    if issue.priority != Priority.Normal { push_field(mut text, "priority", issue.priority.as_str()) }
+    push_list(mut text, "tags", issue.tags)
+    push_optional(mut text, "parent", issue.parent)
+    push_list(mut text, "blocked_by", issue.blocked_by)
+    push_list(mut text, "related", issue.related)
+    push_optional(mut text, "discovered_from", issue.discovered_from)
+    push_field(mut text, "created_at", issue.created_at)
+    push_optional(mut text, "closed_at", issue.closed_at)
+    for entry in issue.unknown {
+        text.push(entry)
+        if !entry.ends_with("\n") { text.push("\n") }
+    }
+    text.push("---\n")
+    if !issue.body.is_empty() {
+        text.push("\n")
+        text.push(issue.body)
+    }
+    text
 }
 
 /// The bytes to write for `issue`, once it is valid and reads back unchanged.
 pub fn Issue.encode(issue: Issue, prefix: str) -> str fails { Error } {
-    let _ = issue
-    let _ = prefix
-    fail Error.new(.Io, "not implemented")
+    issue.validate()?
+    let text = issue.render()
+    if Issue.parse(prefix, text).issue != .Some(issue.clone()) {
+        fail Error.new(.InvalidValue, "the issue does not read back unchanged; check its IDs and unknown header entries")
+    }
+    text
+}
+
+/// Fails with `invalid_value` for a title that is empty or spans several lines.
+pub fn check_title(title: str) fails { Error } {
+    if title.is_empty() || title.contains("\n") || title.contains("\r") {
+        fail Error.new(.InvalidValue, "`title` must be a non-empty single line")
+    }
+}
+
+/// Fails with `invalid_value` for a malformed tag.
+pub fn check_tag(tag: str) fails { Error } {
+    let valid = !tag.is_empty() && std.text.is_ascii_lower(tag.byte(0)) && !tag.ends_with("-")
+        && !tag.contains("--")
+    for i in 0..tag.len() {
+        let b = tag.byte(i)
+        valid = valid && (std.text.is_ascii_lower(b) || is_ascii_digit(b) || b == '-')
+    }
+    if !valid {
+        fail Error.new(.InvalidValue, "invalid tag ${debug_text(tag)}: use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter")
+    }
+}
+
+/// `text` in double quotes with the escapes of Rust's `{:?}`, which error messages use. Unlike in
+/// Rust, unassigned code points and 78 marks and signs of rare scripts are written as they are.
+pub fn debug_text(text: str) -> str {
+    let quoted = "\""
+    for c in text.chars() {
+        if c == '"' {
+            quoted.push("\\\"")
+        } else if c == '\\' {
+            quoted.push("\\\\")
+        } else if c == '\t' {
+            quoted.push("\\t")
+        } else if c == '\n' {
+            quoted.push("\\n")
+        } else if c == '\r' {
+            quoted.push("\\r")
+        } else if c == 0 {
+            quoted.push("\\0")
+        } else if is_invisible(c) {
+            quoted.push("\\u{")
+            push_lower_hex(mut quoted, c)
+            quoted.push("}")
+        } else {
+            quoted.push_scalar(c)
+        }
+    }
+    quoted.push("\"")
+    quoted
+}
+
+/// Whether `c` is a control, a combining mark, a format character, a space other than U+0020 or
+/// for private use.
+priv fn is_invisible(c: std.text.Char) -> bool {
+    if c >= 0x20 && c < 0x7f { return false }
+    // Hangul vowels and trailing consonants take no cell of their own but are letters.
+    if (c >= 0x1160 && c <= 0x11ff) || (c >= 0xd7b0 && c <= 0xd7ff) { return false }
+    std.text.char_width(c) == 0 || is_unicode_space(c) || c == 0xad || (c >= 0xe000 && c <= 0xf8ff)
+        || c >= 0xe0000
+}
+
+priv fn push_lower_hex(mut text: str, value: u32) {
+    let digits = "0123456789abcdef"
+    let shift: u32 = 28
+    while shift > 0 && value >> shift == 0 { shift -= 4 }
+    loop {
+        let at = ((value >> shift) & 15).to_u64()
+        text.push(digits[at..at + 1])
+        if shift == 0 { break }
+        shift -= 4
+    }
+}
+
+// Reading
+
+/// Byte offsets in an issue file. The header starts at byte 4.
+@derive(Copy)
+priv struct FileSplit { header_end: u64, body_start: u64 }
+
+/// Splits a file into header text and body. The blank line after the closing `---` belongs to
+/// neither.
+priv fn split_file(text: str) -> Option<FileSplit> {
+    if !text.starts_with("---\n") { return .None }
+    let start: u64 = 4
+    loop {
+        let end = text.find_from("\n", start) ?? text.len()
+        if text[start..end] == "---" {
+            let body_start = std.num.min(end + 1, text.len())
+            if body_start < text.len() && text.byte(body_start) == '\n' { body_start += 1 }
+            return .Some(FileSplit { header_end: start, body_start })
+        }
+        if end == text.len() { return .None }
+        start = end + 1
+    }
+}
+
+priv fn unparseable(message: str) -> Parsed {
+    Parsed { issue: .None, problems: [Problem { code: .Unparseable, message: message.clone() }] }
+}
+
+priv fn is_known_key(key: str) -> bool {
+    match key {
+        "title" | "status" | "type" | "priority" | "tags" | "parent" | "blocked_by" | "related"
+        | "discovered_from" | "created_at" | "closed_at" => true
+        _ => false
+    }
+}
+
+priv fn message_of<T>(move result: Result<T, Error>) -> Result<T, str> {
+    match move result {
+        .Ok(value) => .Ok(value)
+        .Err(error) => .Err(error.message)
+    }
+}
+
+/// `value` as an owned string when its check passed, and the check's message otherwise.
+priv fn checked(value: str, move check: Result<(), Error>) -> Result<str, str> {
+    match move check {
+        .Ok(_) => .Ok(value.clone())
+        .Err(error) => .Err(error.message)
+    }
+}
+
+priv fn id_value(prefix: str, key: str, value: str) -> Result<str, str> {
+    match move parse_id_input(prefix, value) {
+        .Some(id) => .Ok(id)
+        .None => .Err("`$key` holds ${debug_text(value)}, which is not an issue ID with prefix `$prefix`")
+    }
+}
+
+priv fn timestamp_value(key: str, value: str) -> Result<str, str> {
+    match move parse_timestamp(value) {
+        .Some(timestamp) => .Ok(timestamp)
+        .None => .Err("`$key` holds ${debug_text(value)}; use RFC 3339 in UTC to whole seconds, such as 2026-11-11T20:00:00Z")
+    }
+}
+
+priv fn check_distinct(key: str, items: Vec<str>) fails { Error } {
+    let seen: Set<str> = Set.new()
+    for item in items {
+        if !seen.insert(item.clone()) {
+            fail Error.new(.InvalidValue, "`$key` lists ${debug_text(item)} more than once")
+        }
+    }
+}
+
+/// Reads known header values, collecting a problem for each invalid one. Each accessor returns
+/// `.None` exactly when it recorded an error.
+priv struct FieldReader {
+    values: Map<str, Node>
+    problems: Vec<Problem>
+}
+
+priv fn FieldReader.report(mut r: FieldReader, code: ProblemCode, move message: str) {
+    r.problems.push(Problem { code, message })
+}
+
+/// The scalar text of a value. Plain scalars are taken as written, so a hand-written
+/// `title: 2027` reads as the title "2027".
+priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, node: Node, convert: str -> Result<T, str>) -> Option<T> {
+    let .Scalar { text, .. } = node else {
+        r.report(.InvalidValue, "`$key` must be a single value")
+        return .None
+    }
+    match move convert(text) {
+        .Ok(value) => .Some(value)
+        .Err(message) => {
+            r.report(.InvalidValue, message)
+            .None
+        }
+    }
+}
+
+/// The value of `key`. A null counts as absent.
+priv fn FieldReader.take(mut r: FieldReader, key: str) -> Option<Node> {
+    let .Some(node) = r.values.remove(key) else { return .None }
+    if node.is_null() { .None } else { .Some(node) }
+}
+
+priv fn FieldReader.required<T>(mut r: FieldReader, key: str, convert: str -> Result<T, str>) -> Option<T> {
+    let .Some(node) = r.take(key) else {
+        r.report(.MissingField, "missing key `$key`")
+        return .None
+    }
+    r.scalar(key, node, convert)
+}
+
+/// An optional value: `.Some(.None)` when absent, `.None` when invalid.
+priv fn FieldReader.optional<T>(mut r: FieldReader, key: str, convert: str -> Result<T, str>) -> Option<Option<T>> {
+    let .Some(node) = r.take(key) else { return .Some(.None) }
+    match move r.scalar(key, node, convert) {
+        .Some(value) => .Some(.Some(value))
+        .None => .None
+    }
+}
+
+priv fn FieldReader.list(mut r: FieldReader, key: str, convert: str -> Result<str, str>) -> Option<Vec<str>> {
+    let .Some(node) = r.take(key) else { return .Some([]) }
+    let .Sequence(items) = node else {
+        r.report(.InvalidValue, "`$key` must be a list")
+        return .None
+    }
+    let values: Vec<str> = []
+    for item in items {
+        if r.scalar(key, item, convert) is .Some(value) { values.push(value.clone()) }
+    }
+    if values.len() < items.len() { return .None }
+    check_distinct(key, values) catch {
+        Error { message, .. } => {
+            r.report(.InvalidValue, message)
+            return .None
+        }
+    }
+    .Some(values)
+}
+
+// Writing
+
+priv fn push_field(mut text: str, key: str, value: str) {
+    text.push(key)
+    text.push(": ")
+    text.push(scalar(value))
+    text.push("\n")
+}
+
+priv fn push_optional(mut text: str, key: str, value: Option<str>) {
+    if value is .Some(known) { push_field(mut text, key, known) }
+}
+
+priv fn push_list(mut text: str, key: str, items: Vec<str>) {
+    if items.is_empty() { return }
+    text.push(key)
+    text.push(":\n")
+    for item in items {
+        text.push("  - ")
+        text.push(scalar(item))
+        text.push("\n")
+    }
 }

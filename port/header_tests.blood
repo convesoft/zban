@@ -1,0 +1,66 @@
+/// Header entries and scalars. `issue_tests.blood` checks headers against the Rust version, which
+/// shows its private entries only for unknown keys.
+namespace zban
+
+@derive(std.Json)
+priv struct ScalarRow { value: str, scalar: str }
+
+test "scalars are written as in the Rust version" {
+    let rows = std.json.decode<Vec<ScalarRow>>(SCALARS_CASES)?
+    assert rows.len() == 166
+    for row in rows { std.test.assert_eq(row.value, scalar(row.value), row.scalar) }
+}
+
+test "written scalars read back unchanged" {
+    for row in std.json.decode<Vec<ScalarRow>>(SCALARS_CASES)? {
+        let entries = parse_header("title: ${scalar(row.value)}\n", 2)?
+        assert entries.len() == 1
+        let plain = scalar(row.value) == row.value
+        assert entries[0].value == Node.Scalar { text: row.value.clone(), plain }
+    }
+}
+
+test "entries hold their key, value and text" {
+    let header = "# leading comment\ntitle: 'Quoted' # trailing\nestimate:\n  low: 1\n# inside\n  high: 3\n\n# about tags\ntags: [a, b]\nnotes: |\n  text\n  # kept\n"
+    let entries = parse_header(header, 2)?
+    let expected: Vec<Entry> = [
+        Entry {
+            key: "title"
+            value: Node.Scalar { text: "Quoted", plain: false }
+            text: "title: 'Quoted' # trailing\n"
+        }
+        Entry { key: "estimate", value: Node.Mapping, text: "estimate:\n  low: 1\n# inside\n  high: 3\n" }
+        Entry {
+            key: "tags"
+            value: Node.Sequence([
+                Node.Scalar { text: "a", plain: true }
+                Node.Scalar { text: "b", plain: true }
+            ])
+            text: "tags: [a, b]\n"
+        }
+        Entry {
+            key: "notes"
+            value: Node.Scalar { text: "text\n# kept\n", plain: false }
+            text: "notes: |\n  text\n  # kept\n"
+        }
+    ]
+    assert entries == expected
+}
+
+test "entries written back read as the same entries" {
+    let header = "  kept: |+\n    text\n\n\n  folded: >\n    a\n    # b\n\n  # comment\n  flow: [\n    a,\n    ]  # c\n  last: |\n    l\n"
+    let entries = parse_header(header, 2)?
+    let rewritten = ""
+    for entry in entries { rewritten.push(entry.text) }
+    assert rewritten == "kept: |+\n  text\n\n\nfolded: >\n  a\n  # b\n\nflow: [\n  a,\n  ]  # c\nlast: |\n  l\n"
+    assert parse_header(rewritten, 2)? == entries
+}
+
+test "only plain null texts are null" {
+    for text in ["", "~", "null", "Null", "NULL"] {
+        assert Node.Scalar { text: text.clone(), plain: true }.is_null()
+        assert !Node.Scalar { text: text.clone(), plain: false }.is_null()
+    }
+    assert !Node.Scalar { text: "nULL", plain: true }.is_null()
+    assert !Node.Mapping.is_null()
+}

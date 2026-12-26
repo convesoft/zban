@@ -1,0 +1,1995 @@
+/// The YAML of issue headers (`REQ-ONE-FILE`): a plain subset of YAML, split into one verbatim
+/// entry per top-level key so that unknown keys can be written back unchanged.
+///
+/// The scanner and the parser follow `saphyr-parser` 0.3.4 function by function, because its
+/// choices decide which files zban reads, which lines an entry owns and which line an error
+/// names. Blood's package `yaml` answers all three differently for some headers.
+namespace zban
+
+/// A header value. Mapping contents are not kept: only unknown keys may hold mappings, and those
+/// are kept as text.
+@derive(Eq)
+pub enum Node {
+    Scalar { text: str, plain: bool }
+    Sequence(Vec<Node>)
+    Mapping
+}
+
+/// Whether a YAML 1.2 core schema parser reads this value as null.
+pub fn Node.is_null(node: Node) -> bool {
+    match node {
+        .Scalar { text, plain } => plain && is_null_text(text)
+        _ => false
+    }
+}
+
+/// One top-level key of a header.
+@derive(Eq)
+pub struct Entry {
+    pub key: str
+    pub value: Node
+    /// The entry's lines as written, from the key to the end of its value, with the mapping's own
+    /// indentation removed. Ends with a newline.
+    pub text: str
+}
+
+/// Why a header is unparseable. Line numbers count from the file's first line.
+@derive(Eq)
+pub struct HeaderError {
+    pub message: str
+}
+
+/// Parses header text, the lines between the opening and closing `---`. An empty header has no
+/// entries. `first_line` is the file line on which `text` starts.
+pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
+    let line_offset = first_line - 1
+    let events = yaml_events(text) catch {
+        ScanError { line, info } => fail HeaderError {
+            message: "invalid YAML on line ${line + line_offset}: $info"
+        }
+    }
+    let reader = HeaderReader {
+        events
+        position: 0
+        line_offset
+        content_end: Mark { index: 0, line: 1, col: 0 }
+    }
+    reader.expect(.StreamStart)?
+    if reader.kind() is .StreamEnd { return [] }
+    reader.expect(.DocumentStart)?
+    let start = reader.position
+    if !(reader.kind() is .MappingStart) {
+        fail HeaderError { message: "the header must be a YAML mapping" }
+    }
+    reader.position += 1
+    reader.refuse_properties(start)?
+    if !reader.is_block(start) {
+        fail HeaderError { message: "the header must be a block mapping, not a flow mapping" }
+    }
+    let lines = line_ranges(text)
+    let entries: Vec<Entry> = []
+    let seen: Set<str> = Set.new()
+    while !(reader.kind() is .MappingEnd) {
+        let from = reader.events[reader.position].start
+        let key = reader.key(mut seen)?
+        let value = reader.node()?
+        // The entry runs from its key to the line where its last content ends; blank and comment
+        // lines after that belong to no entry. A block scalar ends after the indentation of the
+        // first line beyond it, so content that ends after nothing but spaces ended on the line
+        // above.
+        let end = reader.content_end
+        let last_line = if only_spaces_before(text, lines, end) { end.line - 1 } else { end.line }
+        if from.line - 1 > last_line || last_line > lines.len() {
+            fail HeaderError { message: "each top-level key must start its own line" }
+        }
+        let kept = ""
+        for i in from.line - 1..last_line {
+            let range = lines[i]
+            kept.push(text[dedent(text, range, from.col)..range.to])
+            kept.push("\n")
+        }
+        entries.push(Entry { key, value, text: kept })
+    }
+    reader.position += 1
+    reader.expect(.DocumentEnd)?
+    if !(reader.kind() is .StreamEnd) { fail not_one_document() }
+    entries
+}
+
+/// Formats a string as a YAML scalar: plain when a YAML 1.2 parser reads it back as the same
+/// string, double-quoted otherwise.
+pub fn scalar(value: str) -> str {
+    if plain_round_trips(value) { value.clone() } else { double_quoted(value) }
+}
+
+// Entries
+
+@derive(Copy)
+priv struct LineRange { from: u64, to: u64 }
+
+/// The lines of `text` without their LF. A final LF starts no further line.
+priv fn line_ranges(text: str) -> Vec<LineRange> {
+    let ranges: Vec<LineRange> = []
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == '\n' {
+            ranges.push(LineRange { from, to: i })
+            from = i + 1
+        }
+    }
+    if from < text.len() { ranges.push(LineRange { from, to: text.len() }) }
+    ranges
+}
+
+/// Whether the line of `end` holds nothing but spaces before it, or does not exist.
+priv fn only_spaces_before(text: str, lines: Vec<LineRange>, end: Mark) -> bool {
+    if end.line > lines.len() { return true }
+    let range = lines[end.line - 1]
+    for i in range.from..std.num.min(range.to, range.from + end.col) {
+        if text.byte(i) != ' ' { return false }
+    }
+    true
+}
+
+/// Where the line `range` starts without up to `column` leading spaces.
+priv fn dedent(text: str, range: LineRange, column: u64) -> u64 {
+    let at = range.from
+    while at < range.to && at < range.from + column && text.byte(at) == ' ' { at += 1 }
+    at
+}
+
+priv fn not_one_document() -> HeaderError {
+    HeaderError { message: "the header must be a single YAML document" }
+}
+
+/// Reads the events of a header that holds no YAML error and applies the rules of the subset.
+priv struct HeaderReader {
+    events: Vec<Event>
+    position: u64
+    /// Added to parser line numbers to give file line numbers.
+    line_offset: u64
+    /// Where the last scalar or flow collection read so far ends. Block collections have no
+    /// closing characters, so their end events do not count.
+    content_end: Mark
+}
+
+/// The kind of the next event. The events always end with `StreamEnd`, which no rule consumes.
+priv fn HeaderReader.kind(r: HeaderReader) -> EventKind {
+    r.events[std.num.min(r.position, r.events.len() - 1)].kind
+}
+
+priv fn HeaderReader.expect(mut r: HeaderReader, wanted: EventKind) fails { HeaderError } {
+    if r.kind() != wanted { fail not_one_document() }
+    r.position += 1
+}
+
+/// The file line on which event `at` starts.
+priv fn HeaderReader.line(r: HeaderReader, at: u64) -> u64 {
+    r.events[at].start.line + r.line_offset
+}
+
+/// Block collections start with an empty span; flow collections span their opening bracket.
+priv fn HeaderReader.is_block(r: HeaderReader, at: u64) -> bool {
+    r.events[at].start.index == r.events[at].end.index
+}
+
+/// Rejects anchors and tags, which the plain subset does not allow.
+priv fn HeaderReader.refuse_properties(r: HeaderReader, at: u64) fails { HeaderError } {
+    if r.events[at].anchored {
+        fail HeaderError { message: "anchors are not allowed (line ${r.line(at)})" }
+    }
+    if r.events[at].tagged {
+        fail HeaderError { message: "tags are not allowed (line ${r.line(at)})" }
+    }
+}
+
+/// Reads a mapping key, which must be a scalar that the mapping has not used yet and is not a
+/// merge key.
+priv fn HeaderReader.key(mut r: HeaderReader, mut seen: Set<str>) -> str fails { HeaderError } {
+    let line = r.line(r.position)
+    match move r.node()? {
+        .Scalar { text, plain } => {
+            if plain && text == "<<" {
+                fail HeaderError { message: "merge keys are not allowed (line $line)" }
+            }
+            if !seen.insert(text.clone()) {
+                fail HeaderError { message: "duplicate key `$text` (line $line)" }
+            }
+            text
+        }
+        _ => fail HeaderError { message: "mapping keys must be scalars (line $line)" }
+    }
+}
+
+priv fn HeaderReader.node(mut r: HeaderReader) -> Node fails { HeaderError } {
+    let at = r.position
+    let kind = r.kind()
+    r.position += 1
+    match kind {
+        .Alias => fail HeaderError { message: "aliases are not allowed (line ${r.line(at)})" }
+        .PlainScalar | .QuotedScalar => {
+            r.refuse_properties(at)?
+            r.content_end = r.events[at].end
+            Node.Scalar {
+                text: std.mem.take(mut r.events[at].text)
+                plain: kind == EventKind.PlainScalar
+            }
+        }
+        .SequenceStart => {
+            r.refuse_properties(at)?
+            let items: Vec<Node> = []
+            while !(r.kind() is .SequenceEnd) { items.push(r.node()?) }
+            r.end_collection()
+            Node.Sequence(items)
+        }
+        .MappingStart => {
+            r.refuse_properties(at)?
+            let seen: Set<str> = Set.new()
+            while !(r.kind() is .MappingEnd) {
+                let _ = r.key(mut seen)?
+                let _ = r.node()?
+            }
+            r.end_collection()
+            Node.Mapping
+        }
+        _ => fail HeaderError { message: "unexpected YAML structure" }
+    }
+}
+
+/// Consumes the end of a collection; a flow collection ends with its closing bracket.
+priv fn HeaderReader.end_collection(mut r: HeaderReader) {
+    if !r.is_block(r.position) { r.content_end = r.events[r.position].end }
+    r.position += 1
+}
+
+// Writing scalars
+
+/// Whether `value`, written plain as a mapping value, reads back as the same string under the
+/// YAML 1.2 core schema.
+priv fn plain_round_trips(value: str) -> bool {
+    if is_core_non_string(value) { return false }
+    for c in value.chars() {
+        if needs_escape(c) { return false }
+    }
+    let events = yaml_events("k: $value\n") catch { ScanError { .. } => return false }
+    let kinds: [EventKind; 8] = [
+        .StreamStart, .DocumentStart, .MappingStart, .PlainScalar, .PlainScalar, .MappingEnd,
+        .DocumentEnd, .StreamEnd,
+    ]
+    if events.len() != kinds.len() { return false }
+    for i in 0..kinds.len() {
+        if events[i].kind != kinds[i] || events[i].anchored || events[i].tagged { return false }
+    }
+    events[3].text == "k" && events[4].text == value
+}
+
+priv fn double_quoted(value: str) -> str {
+    let quoted = "\""
+    for c in value.chars() {
+        if c == '"' {
+            quoted.push("\\\"")
+        } else if c == '\\' {
+            quoted.push("\\\\")
+        } else if c == '\t' {
+            quoted.push("\\t")
+        } else if c == '\n' {
+            quoted.push("\\n")
+        } else if c == '\r' {
+            quoted.push("\\r")
+        } else if c == 0 {
+            quoted.push("\\0")
+        } else if !needs_escape(c) {
+            quoted.push_scalar(c)
+        } else if c <= 0xff {
+            quoted.push("\\x")
+            push_hex(mut quoted, c, 2)
+        } else {
+            // Every character that needs an escape is below U+10000.
+            quoted.push("\\u")
+            push_hex(mut quoted, c, 4)
+        }
+    }
+    quoted.push("\"")
+    quoted
+}
+
+/// Appends `value` as at least `width` uppercase hexadecimal digits.
+priv fn push_hex(mut text: str, value: u32, width: u32) {
+    let digits = "0123456789ABCDEF"
+    for i in 0..width {
+        let at = ((value >> (4 * (width - 1 - i))) & 15).to_u64()
+        text.push(digits[at..at + 1])
+    }
+}
+
+/// Characters that YAML does not allow unescaped in a scalar, plus line breaks and the byte
+/// order mark.
+priv fn needs_escape(c: u32) -> bool {
+    let printable = c == 9 || (c >= 0x20 && c <= 0x7e) || c == 0x85 || (c >= 0xa0 && c <= 0xd7ff)
+        || (c >= 0xe000 && c <= 0xfffd) || c >= 0x10000
+    !printable || c == BYTE_ORDER_MARK
+}
+
+priv fn is_null_text(text: str) -> bool {
+    match text {
+        "" | "~" | "null" | "Null" | "NULL" => true
+        _ => false
+    }
+}
+
+/// Whether a plain scalar resolves to null, a boolean, an integer or a float under the YAML 1.2
+/// core schema.
+priv fn is_core_non_string(text: str) -> bool {
+    let start: u64 = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
+    let unsigned: view str = text[start..]
+    let known = match text {
+        "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | ".nan" | ".NaN" | ".NAN" => true
+        _ => false
+    }
+    let infinite = match unsigned {
+        ".inf" | ".Inf" | ".INF" => true
+        _ => false
+    }
+    known || infinite || is_null_text(text) || is_core_float(unsigned)
+        || (text.starts_with("0o") && has_digits(text[2..], 8))
+        || (text.starts_with("0x") && has_digits(text[2..], 16))
+}
+
+/// Whether `text` is one or more digits of `radix`.
+priv fn has_digits(text: str, radix: u32) -> bool {
+    for i in 0..text.len() {
+        if !is_hex(text.byte(i).to_u32()) || hex_value(text.byte(i).to_u32()) >= radix { return false }
+    }
+    text.len() > 0
+}
+
+/// Matches `( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?`, which covers decimal
+/// integers too.
+priv fn is_core_float(text: str) -> bool {
+    let whole = digits_from(text, 0)
+    let at = whole
+    if at < text.len() && text.byte(at) == '.' {
+        let fraction = digits_from(text, at + 1)
+        if whole == 0 && fraction == at + 1 { return false }
+        at = fraction
+    } else if whole == 0 {
+        return false
+    }
+    if at < text.len() && (text.byte(at) == 'e' || text.byte(at) == 'E') {
+        at += 1
+        if at < text.len() && (text.byte(at) == '-' || text.byte(at) == '+') { at += 1 }
+        let exponent = digits_from(text, at)
+        if exponent == at { return false }
+        at = exponent
+    }
+    at == text.len()
+}
+
+/// Where the decimal digits that start at byte `from` end.
+priv fn digits_from(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && is_digit(text.byte(at).to_u32()) { at += 1 }
+    at
+}
+
+// Characters. The scanner reads a scalar above ASCII as its first byte, which no rule below
+// matches, except for the byte order mark. The end of the text reads as NUL.
+
+priv const BYTE_ORDER_MARK: u32 = 0xfeff
+
+priv fn is_break(c: u32) -> bool { c == '\n' || c == '\r' }
+
+priv fn is_break_or_end(c: u32) -> bool { is_break(c) || c == 0 }
+
+priv fn is_blank(c: u32) -> bool { c == ' ' || c == '\t' }
+
+priv fn is_space_or_end(c: u32) -> bool { is_blank(c) || is_break_or_end(c) }
+
+/// A character that a comment or a block scalar line can hold.
+priv fn is_line_char(c: u32) -> bool { !is_break_or_end(c) && c != BYTE_ORDER_MARK }
+
+priv fn is_flow(c: u32) -> bool { c == ',' || c == '[' || c == ']' || c == '{' || c == '}' }
+
+priv fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_hex(c: u32) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+priv fn hex_value(c: u32) -> u32 {
+    if is_digit(c) {
+        c - '0'
+    } else if c >= 'a' {
+        c - 'a' + 10
+    } else {
+        c - 'A' + 10
+    }
+}
+
+priv fn is_word(c: u32) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-'
+}
+
+priv fn is_uri_char(c: u32) -> bool {
+    if is_word(c) { return true }
+    let marks = "#;/?:@&=+$,_.!~*'()[]%"
+    for i in 0..marks.len() {
+        if marks.byte(i) == c { return true }
+    }
+    false
+}
+
+priv fn is_tag_char(c: u32) -> bool { is_uri_char(c) && !is_flow(c) && c != '!' }
+
+// Scanner: from text to tokens
+
+/// A position: `index` and `col` count characters from 0, `line` counts from 1.
+@derive(Copy, Eq)
+priv struct Mark { index: u64, line: u64, col: u64 }
+
+priv struct ScanError { line: u64, info: str }
+
+priv fn scan_error(at: Mark, info: str) -> ScanError {
+    ScanError { line: at.line, info: info.clone() }
+}
+
+@derive(Copy, Eq)
+priv enum TokenKind {
+    StreamStart
+    StreamEnd
+    VersionDirective
+    TagDirective
+    ReservedDirective
+    DocumentStart
+    DocumentEnd
+    ByteOrderMark
+    BlockSequenceStart
+    BlockMappingStart
+    BlockEnd
+    FlowSequenceStart
+    FlowSequenceEnd
+    FlowMappingStart
+    FlowMappingEnd
+    BlockEntry
+    FlowEntry
+    Key
+    Value
+    Alias
+    Anchor
+    Tag
+    PlainScalar
+    QuotedScalar
+}
+
+priv struct Token {
+    kind: TokenKind
+    start: Mark
+    end: Mark
+    /// The value of a scalar, the name of an alias or anchor, or the handle of a tag.
+    text: str
+}
+
+/// A token that becomes a mapping key if a `:` follows it.
+@derive(Copy)
+priv struct SimpleKey {
+    possible: bool = false
+    /// Whether the token must be a key for the YAML to be valid.
+    required: bool = false
+    token: u64 = 0
+    mark: Mark = Mark { index: 0, line: 0, col: 0 }
+}
+
+@derive(Copy)
+priv struct Indent {
+    /// The enclosing indentation.
+    indent: i64
+    /// Whether leaving this one ends a block collection.
+    ends_block: bool
+}
+
+/// Whether a flow level can hold a pair without braces, such as `[a: b]`.
+@derive(Copy, Eq)
+priv enum FlowPair { Never, Possible, Inside }
+
+@derive(Copy, Eq)
+priv enum Chomping { Strip, Clip, Keep }
+
+@derive(Copy)
+priv struct Skipped { tab: bool, space: bool }
+
+priv struct Scanner {
+    src: str
+    /// The byte offset of `mark`.
+    at: u64
+    mark: Mark
+    /// Every token found so far. The first `taken` have been handed out.
+    tokens: Vec<Token>
+    taken: u64
+    started: bool
+    ended: bool
+    /// The index at which a `:` may directly precede its value, after a quoted key.
+    adjacent_value_at: u64
+    simple_key_allowed: bool
+    /// One entry per flow level, and one for the block context.
+    simple_keys: Vec<SimpleKey>
+    indent: i64
+    indents: Vec<Indent>
+    /// Whether the line holds only whitespace so far.
+    leading_whitespace: bool
+    /// Per flow level, whether a mapping has started in it.
+    flow_mapping_started: Vec<bool>
+    flow_pairs: Vec<FlowPair>
+    /// Where a comment ended a plain scalar, which the next line must not continue.
+    interrupted: Option<Mark>
+}
+
+priv fn Scanner.of(src: str) -> Scanner {
+    Scanner {
+        src: src.clone()
+        at: 0
+        mark: Mark { index: 0, line: 1, col: 0 }
+        tokens: []
+        taken: 0
+        started: false
+        ended: false
+        adjacent_value_at: 0
+        simple_key_allowed: true
+        simple_keys: []
+        indent: -1
+        indents: []
+        leading_whitespace: true
+        flow_mapping_started: []
+        flow_pairs: []
+        interrupted: .None
+    }
+}
+
+/// The character `n` places ahead. Callers look past the next one only after ASCII.
+priv fn Scanner.nth(s: Scanner, n: u64) -> u32 {
+    let at = s.at + n
+    if at >= s.src.len() { return 0 }
+    let b = s.src.byte(at)
+    if b == 0xef && s.src.byte(at + 1) == 0xbb && s.src.byte(at + 2) == 0xbf { return BYTE_ORDER_MARK }
+    b.to_u32()
+}
+
+priv fn Scanner.peek(s: Scanner) -> u32 { s.nth(0) }
+
+/// The length of the next character in bytes, 0 at the end.
+priv fn Scanner.width(s: Scanner) -> u64 {
+    if s.at >= s.src.len() { return 0 }
+    let b = s.src.byte(s.at)
+    if b < 0x80 {
+        1
+    } else if b < 0xe0 {
+        2
+    } else if b < 0xf0 {
+        3
+    } else {
+        4
+    }
+}
+
+priv fn Scanner.in_flow(s: Scanner) -> bool { s.flow_pairs.len() > 0 }
+
+priv fn Scanner.col(s: Scanner) -> i64 { s.mark.col.to_i64() }
+
+priv fn Scanner.skip(mut s: Scanner) {
+    s.at += s.width()
+    s.mark.index += 1
+    s.mark.col += 1
+}
+
+priv fn Scanner.skip_content(mut s: Scanner, count: u64) {
+    for _ in 0..count { s.skip() }
+    s.leading_whitespace = false
+}
+
+/// Appends the next character to `text` and moves past it.
+priv fn Scanner.take_char(mut s: Scanner, mut text: str) {
+    text.push(s.src[s.at..s.at + s.width()])
+    s.skip()
+}
+
+/// Skips a line break: CR, LF or CRLF. Does nothing before any other character.
+priv fn Scanner.skip_break(mut s: Scanner) {
+    if s.peek() == '\r' && s.nth(1) == '\n' { s.skip() }
+    if is_break(s.peek()) {
+        s.at += 1
+        s.mark.index += 1
+        s.mark.line += 1
+        s.mark.col = 0
+        s.leading_whitespace = true
+    }
+}
+
+priv fn Scanner.skip_line_chars(mut s: Scanner) {
+    while is_line_char(s.peek()) { s.skip() }
+}
+
+priv fn Scanner.skip_blanks(mut s: Scanner) {
+    while is_blank(s.peek()) { s.skip() }
+}
+
+/// Skips spaces, tabs if `tabs`, and a comment after them.
+priv fn Scanner.skip_to_line_end(mut s: Scanner, tabs: bool) -> Skipped fails { ScanError } {
+    let skipped = Skipped { tab: false, space: false }
+    while s.peek() == ' ' || (tabs && s.peek() == '\t') {
+        if s.peek() == ' ' { skipped.space = true } else { skipped.tab = true }
+        s.skip()
+    }
+    if s.peek() == '#' {
+        if !skipped.tab && !skipped.space {
+            fail scan_error(s.mark, "comments must be separated from other tokens by whitespace")
+        }
+        s.skip_line_chars()
+    }
+    if s.mark.col > 0 && s.peek() == BYTE_ORDER_MARK { fail misplaced_mark(s.mark) }
+    skipped
+}
+
+priv fn misplaced_mark(at: Mark) -> ScanError {
+    scan_error(at, "a byte order mark must not appear inside a document")
+}
+
+/// Whether a line that starts here is a document marker of three `marker` characters.
+priv fn Scanner.is_marker(s: Scanner, marker: u32) -> bool {
+    s.peek() == marker && s.nth(1) == marker && s.nth(2) == marker && is_space_or_end(s.nth(3))
+}
+
+priv fn Scanner.is_document_marker(s: Scanner) -> bool { s.is_marker('-') || s.is_marker('.') }
+
+/// Whether the next character can continue a plain scalar.
+priv fn Scanner.is_plain_char(s: Scanner) -> bool {
+    let c = s.peek()
+    if c == ':' {
+        let next = s.nth(1)
+        return !is_space_or_end(next) && !(s.in_flow() && is_flow(next))
+    }
+    c != BYTE_ORDER_MARK && !(s.in_flow() && is_flow(c))
+}
+
+priv fn Scanner.push(mut s: Scanner, kind: TokenKind, start: Mark, move text: str) {
+    s.tokens.push(Token { kind, start, end: s.mark, text })
+}
+
+/// Adds a token without extent.
+priv fn Scanner.push_empty(mut s: Scanner, kind: TokenKind, at: Mark) {
+    s.tokens.push(Token { kind, start: at, end: at, text: "" })
+}
+
+/// Adds a token without extent before token `number`.
+priv fn Scanner.insert_empty(mut s: Scanner, number: u64, kind: TokenKind, at: Mark) {
+    let token = Token { kind, start: at, end: at, text: "" }
+    // Every caller passes the number of a token found so far, or the next one.
+    s.tokens.insert(number, move token) catch { NotFound => assert false }
+}
+
+/// Finds the next token, which is then the last taken one.
+priv fn Scanner.next(mut s: Scanner) fails { ScanError } {
+    loop {
+        let need_more = s.taken == s.tokens.len()
+        if !need_more {
+            s.expire_simple_keys()?
+            // The next token may still turn out to be a key.
+            for key in s.simple_keys {
+                if key.possible && key.token == s.taken { need_more = true }
+            }
+        }
+        if !need_more { break }
+        s.fetch()?
+    }
+    s.taken += 1
+}
+
+/// Reads at least one more token.
+priv fn Scanner.fetch(mut s: Scanner) fails { ScanError } {
+    if !s.started {
+        s.started = true
+        s.push_empty(.StreamStart, s.mark)
+        s.simple_keys.push(SimpleKey {})
+        return
+    }
+    s.skip_to_token()?
+    s.expire_simple_keys()?
+    s.unroll_indent(s.col())
+    let c = s.peek()
+    if c == 0 {
+        if s.at < s.src.len() { fail scan_error(s.mark, "found unprintable character") }
+        return s.fetch_stream_end()?
+    }
+    if c == BYTE_ORDER_MARK {
+        if s.mark.col > 0 || s.in_flow() { fail misplaced_mark(s.mark) }
+        return s.fetch_byte_order_mark()?
+    }
+    if s.mark.col == 0 {
+        if c == '%' { return s.fetch_directive()? }
+        if s.is_marker('-') { return s.fetch_document_marker(.DocumentStart)? }
+        if s.is_marker('.') {
+            s.fetch_document_marker(.DocumentEnd)?
+            let _ = s.skip_to_line_end(true)?
+            if !is_break_or_end(s.peek()) {
+                fail scan_error(s.mark, "invalid content after document end marker")
+            }
+            return
+        }
+    }
+    if s.col() < s.indent { fail scan_error(s.mark, "invalid indentation") }
+    let next = s.nth(1)
+    let spaced = is_space_or_end(next)
+    if c == '[' {
+        s.fetch_flow_start(.FlowSequenceStart)?
+    } else if c == '{' {
+        s.fetch_flow_start(.FlowMappingStart)?
+    } else if c == ']' {
+        s.fetch_flow_end(.FlowSequenceEnd)?
+    } else if c == '}' {
+        s.fetch_flow_end(.FlowMappingEnd)?
+    } else if c == ',' {
+        s.fetch_flow_entry()?
+    } else if c == '-' && spaced {
+        s.fetch_block_entry()?
+    } else if c == '?' && spaced {
+        s.fetch_key()?
+    } else if c == ':' && spaced {
+        s.fetch_value()?
+    } else if c == ':' && s.in_flow() && (is_flow(next) || s.mark.index == s.adjacent_value_at) {
+        if s.mark.index != s.adjacent_value_at && (next == '[' || next == '{') {
+            fail scan_error(s.mark, "':' may not precede any of `[{` in flow mapping")
+        }
+        s.fetch_value()?
+    } else if c == '*' {
+        s.fetch_anchor(.Alias)?
+    } else if c == '&' {
+        s.fetch_anchor(.Anchor)?
+    } else if c == '!' {
+        s.fetch_tag()?
+    } else if c == '|' && !s.in_flow() {
+        s.fetch_block_scalar(true)?
+    } else if c == '>' && !s.in_flow() {
+        s.fetch_block_scalar(false)?
+    } else if c == '\'' {
+        s.fetch_quoted_scalar(true)?
+    } else if c == '"' {
+        s.fetch_quoted_scalar(false)?
+    } else if c == '%' || c == '@' || c == '`' {
+        let info = "unexpected character: `"
+        info.push_scalar(c)
+        info.push("'")
+        fail scan_error(s.mark, info)
+    } else {
+        s.save_simple_key()
+        s.simple_key_allowed = false
+        s.scan_plain_scalar()?
+    }
+}
+
+/// Outside flow collections, a key must end on its line and within 1024 characters.
+priv fn Scanner.expire_simple_keys(mut s: Scanner) fails { ScanError } {
+    if s.in_flow() { return }
+    for i in 0..s.simple_keys.len() {
+        let key = s.simple_keys[i]
+        if key.possible && (key.mark.line < s.mark.line || key.mark.index + 1024 < s.mark.index) {
+            if key.required { fail scan_error(s.mark, "simple key expect ':'") }
+            s.simple_keys[i].possible = false
+        }
+    }
+}
+
+/// Skips whitespace, line breaks and comments.
+priv fn Scanner.skip_to_token(mut s: Scanner) fails { ScanError } {
+    loop {
+        let c = s.peek()
+        if c == '\t' && s.indents.len() > 0 && s.leading_whitespace && s.col() < s.indent {
+            // Tabs cannot indent a block, but a line of only whitespace may hold them.
+            let _ = s.skip_to_line_end(true)?
+            if !is_break_or_end(s.peek()) {
+                fail scan_error(s.mark, "tabs disallowed within this context (block indentation)")
+            }
+        } else if is_blank(c) {
+            s.skip()
+        } else if is_break(c) {
+            s.skip_break()
+            if !s.in_flow() { s.simple_key_allowed = true }
+        } else if c == '#' {
+            s.skip_line_chars()
+        } else {
+            break
+        }
+    }
+    let interrupted = s.interrupted
+    s.interrupted = .None
+    if interrupted is .Some(at) {
+        if !s.in_flow() && s.mark.line == at.line + 1 && s.col() > s.indent && s.peek() != 0
+            && !s.is_document_marker() && s.is_plain_char() {
+            fail scan_error(at, "comment intercepting the multiline text")
+        }
+    }
+}
+
+priv fn Scanner.fetch_stream_end(mut s: Scanner) fails { ScanError } {
+    if s.mark.col != 0 {
+        s.mark.col = 0
+        s.mark.line += 1
+    }
+    for i in 0..s.simple_keys.len() {
+        if s.simple_keys[i].required && s.simple_keys[i].possible {
+            fail scan_error(s.mark, "simple key expected")
+        }
+        s.simple_keys[i].possible = false
+    }
+    s.unroll_indent(-1)
+    s.simple_key_allowed = false
+    s.push_empty(.StreamEnd, s.mark)
+}
+
+priv fn Scanner.fetch_byte_order_mark(mut s: Scanner) fails { ScanError } {
+    s.unroll_indent(-1)
+    s.remove_simple_key()?
+    let start = s.mark
+    s.at += s.width()
+    s.mark.index += 1
+    s.simple_key_allowed = true
+    s.push(.ByteOrderMark, start, "")
+}
+
+priv fn Scanner.fetch_document_marker(mut s: Scanner, kind: TokenKind) fails { ScanError } {
+    s.unroll_indent(-1)
+    s.remove_simple_key()?
+    s.simple_key_allowed = false
+    let start = s.mark
+    s.skip_content(3)
+    s.push(kind, start, "")
+}
+
+priv fn Scanner.fetch_directive(mut s: Scanner) fails { ScanError } {
+    s.unroll_indent(-1)
+    s.remove_simple_key()?
+    s.simple_key_allowed = false
+    let start = s.mark
+    s.skip_content(1)
+    let name = ""
+    while is_line_char(s.peek()) && !is_blank(s.peek()) { s.take_char(mut name) }
+    if name.is_empty() {
+        fail scan_error(start, "while scanning a directive, could not find expected directive name")
+    }
+    if !is_space_or_end(s.peek()) {
+        fail scan_error(start, "while scanning a directive, found unexpected non-alphabetical character")
+    }
+    if name == "YAML" {
+        s.scan_version(start)?
+        s.push(.VersionDirective, start, "")
+    } else if name == "TAG" {
+        let handle = s.scan_tag_directive(start)?
+        s.push(.TagDirective, start, handle)
+    } else {
+        while is_blank(s.peek()) {
+            s.skip_blanks()
+            while is_line_char(s.peek()) && !is_blank(s.peek()) { s.skip() }
+        }
+        s.push(.ReservedDirective, start, "")
+    }
+    let _ = s.skip_to_line_end(true)?
+    if !is_break_or_end(s.peek()) {
+        fail scan_error(start, "while scanning a directive, did not find expected comment or line break")
+    }
+    s.skip_break()
+}
+
+priv fn Scanner.scan_version(mut s: Scanner, start: Mark) fails { ScanError } {
+    s.skip_blanks()
+    s.scan_version_number(start)?
+    if s.peek() != '.' {
+        fail scan_error(start, "while scanning a YAML directive, did not find expected digit or '.' character")
+    }
+    s.skip_content(1)
+    s.scan_version_number(start)?
+}
+
+priv fn Scanner.scan_version_number(mut s: Scanner, start: Mark) fails { ScanError } {
+    let length: u64 = 0
+    while is_digit(s.peek()) {
+        if length == 9 {
+            fail scan_error(start, "while scanning a YAML directive, found extremely long version number")
+        }
+        length += 1
+        s.skip_content(1)
+    }
+    if length == 0 {
+        fail scan_error(start, "while scanning a YAML directive, did not find expected version number")
+    }
+}
+
+/// Reads the handle and prefix of a `%TAG` directive and returns the handle.
+priv fn Scanner.scan_tag_directive(mut s: Scanner, start: Mark) -> str fails { ScanError } {
+    s.skip_blanks()
+    let handle = s.scan_tag_handle(true, start)?
+    s.skip_blanks()
+    if s.peek() == '!' {
+        s.skip_content(1)
+    } else if !is_tag_char(s.peek()) {
+        fail scan_error(start, "invalid global tag character")
+    } else {
+        s.scan_uri_char(start)?
+    }
+    while is_uri_char(s.peek()) { s.scan_uri_char(start)? }
+    if !is_space_or_end(s.peek()) {
+        fail scan_error(start, "while scanning TAG, did not find expected whitespace or line break")
+    }
+    handle
+}
+
+priv fn Scanner.fetch_tag(mut s: Scanner) fails { ScanError } {
+    s.save_simple_key()
+    s.simple_key_allowed = false
+    let start = s.mark
+    let handle = ""
+    if s.nth(1) == '<' {
+        s.skip_content(2)
+        while is_uri_char(s.peek()) { s.scan_uri_char(start)? }
+        if s.peek() != '>' {
+            fail scan_error(start, "while scanning a verbatim tag, did not find the expected '>'")
+        }
+        s.skip_content(1)
+    } else {
+        handle = s.scan_tag_handle(false, start)?
+        let named = is_named_handle(handle)
+        let from = s.at
+        while is_tag_char(s.peek()) { s.scan_uri_char(start)? }
+        if named && s.at == from {
+            fail scan_error(start, "while parsing a tag, did not find expected tag URI")
+        }
+        if !named { handle = "!" }
+    }
+    if !is_space_or_end(s.peek()) && !(s.in_flow() && is_flow(s.peek())) {
+        fail scan_error(start, "while scanning a tag, did not find expected whitespace or line break")
+    }
+    s.push(.Tag, start, handle)
+}
+
+/// Whether a tag handle is `!!` or `!name!`, and not the start of a local tag.
+priv fn is_named_handle(handle: str) -> bool {
+    handle.len() >= 2 && handle.starts_with("!") && handle.ends_with("!")
+}
+
+priv fn Scanner.scan_tag_handle(mut s: Scanner, directive: bool, start: Mark) -> str fails { ScanError } {
+    if s.peek() != '!' {
+        fail scan_error(start, "while scanning a tag, did not find expected '!'")
+    }
+    let handle = ""
+    s.take_char(mut handle)
+    s.leading_whitespace = false
+    while is_word(s.peek()) || s.peek() == '_' { s.take_char(mut handle) }
+    if s.peek() == '!' {
+        s.take_char(mut handle)
+    } else if directive && handle != "!" {
+        fail scan_error(start, "while parsing a tag directive, did not find expected '!'")
+    }
+    handle
+}
+
+/// Skips one character of a tag, which can be written as `%` escapes.
+priv fn Scanner.scan_uri_char(mut s: Scanner, start: Mark) fails { ScanError } {
+    if s.peek() != '%' { return s.skip_content(1) }
+    let width: u64 = 0
+    let code: u32 = 0
+    loop {
+        if !(s.peek() == '%' && is_hex(s.nth(1)) && is_hex(s.nth(2))) {
+            fail scan_error(start, "while parsing a tag, found an invalid escape sequence")
+        }
+        let byte = (hex_value(s.nth(1)) << 4) + hex_value(s.nth(2))
+        if width == 0 {
+            width = if byte & 0x80 == 0 {
+                1
+            } else if byte & 0xe0 == 0xc0 {
+                2
+            } else if byte & 0xf0 == 0xe0 {
+                3
+            } else if byte & 0xf8 == 0xf0 {
+                4
+            } else {
+                fail scan_error(start, "while parsing a tag, found an incorrect leading UTF-8 byte")
+            }
+            code = byte
+        } else {
+            if byte & 0xc0 != 0x80 {
+                fail scan_error(start, "while parsing a tag, found an incorrect trailing UTF-8 byte")
+            }
+            // As saphyr does: the bytes, not the bits they encode.
+            code = (code << 8) + byte
+        }
+        s.skip_content(3)
+        width -= 1
+        if width == 0 { break }
+    }
+    if !is_scalar_value(code) {
+        fail scan_error(start, "while parsing a tag, found an invalid UTF-8 codepoint")
+    }
+}
+
+priv fn is_scalar_value(code: u32) -> bool { code < 0xd800 || (code > 0xdfff && code <= 0x10ffff) }
+
+priv fn Scanner.fetch_anchor(mut s: Scanner, kind: TokenKind) fails { ScanError } {
+    s.save_simple_key()
+    s.simple_key_allowed = false
+    let start = s.mark
+    s.skip_content(1)
+    let name = ""
+    while is_line_char(s.peek()) && !is_blank(s.peek()) && !is_flow(s.peek()) { s.take_char(mut name) }
+    if name.is_empty() {
+        fail scan_error(start, "while scanning an anchor or alias, did not find expected alphabetic or numeric character")
+    }
+    s.push(kind, start, name)
+}
+
+priv fn Scanner.fetch_flow_start(mut s: Scanner, kind: TokenKind) fails { ScanError } {
+    s.save_simple_key()
+    s.roll_one_column()
+    s.simple_keys.push(SimpleKey {})
+    if s.flow_pairs.len() == 255 { fail scan_error(s.mark, "recursion limit exceeded") }
+    s.simple_key_allowed = true
+    let start = s.mark
+    s.skip_content(1)
+    let mapping = kind == TokenKind.FlowMappingStart
+    s.flow_mapping_started.push(mapping)
+    s.flow_pairs.push(if mapping { .Never } else { .Possible })
+    let _ = s.skip_to_line_end(true)?
+    s.push(kind, start, "")
+}
+
+priv fn Scanner.fetch_flow_end(mut s: Scanner, kind: TokenKind) fails { ScanError } {
+    if !s.in_flow() { fail scan_error(s.mark, "misplaced bracket") }
+    s.remove_simple_key()?
+    s.simple_keys.truncate(s.simple_keys.len() - 1)
+    s.simple_key_allowed = false
+    if kind == TokenKind.FlowSequenceEnd { s.end_flow_pair() }
+    s.flow_pairs.truncate(s.flow_pairs.len() - 1)
+    s.flow_mapping_started.truncate(s.flow_mapping_started.len() - 1)
+    let start = s.mark
+    s.skip_content(1)
+    let _ = s.skip_to_line_end(true)?
+    if s.in_flow() { s.adjacent_value_at = s.mark.index }
+    s.push(kind, start, "")
+}
+
+priv fn Scanner.fetch_flow_entry(mut s: Scanner) fails { ScanError } {
+    s.remove_simple_key()?
+    s.simple_key_allowed = true
+    s.end_flow_pair()
+    let start = s.mark
+    s.skip_content(1)
+    let _ = s.skip_to_line_end(true)?
+    s.push(.FlowEntry, start, "")
+}
+
+priv fn Scanner.end_flow_pair(mut s: Scanner) {
+    if !s.in_flow() { return }
+    let level = s.flow_pairs.len() - 1
+    if s.flow_pairs[level] == FlowPair.Inside {
+        s.flow_mapping_started[level] = false
+        s.flow_pairs[level] = .Possible
+        s.push_empty(.FlowMappingEnd, s.mark)
+    }
+}
+
+priv fn Scanner.fetch_block_entry(mut s: Scanner) fails { ScanError } {
+    if s.in_flow() { fail scan_error(s.mark, "\"-\" is only valid inside a block") }
+    if !s.simple_key_allowed {
+        fail scan_error(s.mark, "block sequence entries are not allowed in this context")
+    }
+    if s.taken < s.tokens.len() {
+        let last = s.tokens.len() - 1
+        let property = s.tokens[last].kind is .Anchor | .Tag
+        if property && s.mark.col == 0 && s.tokens[last].start.col == 0 && s.indent > -1 {
+            fail scan_error(s.tokens[last].start, "invalid indentation for anchor")
+        }
+    }
+    let start = s.mark
+    s.skip_content(1)
+    s.roll_indent(s.tokens.len(), .BlockSequenceStart, start)
+    let skipped = s.skip_to_line_end(true)?
+    if skipped.tab && s.peek() == '-' && is_space_or_end(s.nth(1)) {
+        fail scan_error(s.mark, "'-' must be followed by a valid YAML whitespace")
+    }
+    let _ = s.skip_to_line_end(false)?
+    if is_break(s.peek()) || is_flow(s.peek()) { s.roll_one_column() }
+    s.remove_simple_key()?
+    s.simple_key_allowed = true
+    s.push_empty(.BlockEntry, s.mark)
+}
+
+priv fn Scanner.fetch_block_scalar(mut s: Scanner, literal: bool) fails { ScanError } {
+    s.save_simple_key()
+    s.simple_key_allowed = true
+    let header = s.mark
+    s.skip_content(1)
+    s.unroll_column_indents()
+    let chomping = Chomping.Clip
+    let increment: i64 = 0
+    if s.peek() == '+' || s.peek() == '-' {
+        chomping = s.scan_chomping()
+        increment = s.scan_increment(header)?
+    } else if is_digit(s.peek()) {
+        increment = s.scan_increment(header)?
+        if s.peek() == '+' || s.peek() == '-' { chomping = s.scan_chomping() }
+    }
+    let _ = s.skip_to_line_end(true)?
+    if !is_break_or_end(s.peek()) {
+        fail scan_error(header, "while scanning a block scalar, did not find expected comment or line break")
+    }
+    s.skip_break()
+    if s.peek() == '\t' {
+        fail scan_error(header, "a block scalar content cannot start with a tab")
+    }
+
+    let trailing_breaks = ""
+    let indent: u64 = 0
+    if increment > 0 {
+        indent = (std.num.max(s.indent, 0) + increment).to_u64()
+        s.skip_block_indent(indent, mut trailing_breaks)
+    } else {
+        // The first line with content sets the indentation, or a longer blank line above it.
+        loop {
+            while s.peek() == ' ' { s.skip() }
+            indent = std.num.max(indent, s.mark.col)
+            if !is_break(s.peek()) { break }
+            s.skip_break()
+            trailing_breaks.push("\n")
+        }
+        indent = std.num.max(indent, (s.indent + 1).to_u64())
+    }
+    if s.peek() == 0 {
+        if chomping != Chomping.Keep {
+            trailing_breaks = ""
+        } else if trailing_breaks.is_empty() && s.mark.line > header.line && s.mark.col > 0 {
+            trailing_breaks = "\n"
+        }
+        return s.push(.QuotedScalar, header, trailing_breaks)
+    }
+    if s.mark.col < indent && s.col() > s.indent {
+        fail scan_error(s.mark, "wrongly indented line in block scalar")
+    }
+
+    let text = ""
+    let leading_break = false
+    let leading_blank = false
+    let start = s.mark
+    while s.mark.col == indent && is_line_char(s.peek()) {
+        if indent == 0 && s.is_document_marker() { break }
+        let blank = is_blank(s.peek())
+        if !literal && leading_break && !leading_blank && !blank {
+            if trailing_breaks.is_empty() { text.push(" ") }
+        } else if leading_break {
+            text.push("\n")
+        }
+        text.push(trailing_breaks)
+        leading_break = false
+        trailing_breaks = ""
+        leading_blank = blank
+        let from = s.at
+        s.skip_line_chars()
+        text.push(s.src[from..s.at])
+        if !is_break(s.peek()) { break }
+        s.skip_break()
+        leading_break = true
+        s.skip_block_indent(indent, mut trailing_breaks)
+    }
+    if chomping != Chomping.Strip {
+        if leading_break { text.push("\n") }
+        if s.peek() == 0 && s.mark.col >= std.num.max(indent, 1) { text.push("\n") }
+    }
+    if chomping == Chomping.Keep { text.push(trailing_breaks) }
+    s.push(.QuotedScalar, start, text)
+}
+
+priv fn Scanner.scan_chomping(mut s: Scanner) -> Chomping {
+    let chomping: Chomping = if s.peek() == '+' { .Keep } else { .Strip }
+    s.skip_content(1)
+    chomping
+}
+
+/// Reads the indentation indicator of a block scalar, 0 when it has none.
+priv fn Scanner.scan_increment(mut s: Scanner, header: Mark) -> i64 fails { ScanError } {
+    if !is_digit(s.peek()) { return 0 }
+    let increment = (s.peek() - '0').to_i64()
+    if increment == 0 {
+        fail scan_error(header, "while scanning a block scalar, found an indentation indicator equal to 0")
+    }
+    s.skip_content(1)
+    increment
+}
+
+/// Skips up to `indent` spaces of the next line with content and the empty lines before it.
+priv fn Scanner.skip_block_indent(mut s: Scanner, indent: u64, mut breaks: str) {
+    loop {
+        while s.mark.col < indent && s.peek() == ' ' { s.skip() }
+        if !is_break(s.peek()) { break }
+        s.skip_break()
+        breaks.push("\n")
+    }
+}
+
+priv fn Scanner.fetch_quoted_scalar(mut s: Scanner, single: bool) fails { ScanError } {
+    s.save_simple_key()
+    s.simple_key_allowed = false
+    let start = s.mark
+    let quote: u32 = if single { '\'' } else { '"' }
+    let text = ""
+    s.skip_content(1)
+    loop {
+        if s.mark.col == 0 && s.is_document_marker() {
+            fail scan_error(start, "while scanning a quoted scalar, found unexpected document indicator")
+        }
+        if s.peek() == 0 {
+            fail scan_error(start, "while scanning a quoted scalar, found unexpected end of stream")
+        }
+        if s.col() < s.indent { fail scan_error(start, "invalid indentation in quoted scalar") }
+        // Set by an escaped line break, which joins the lines without a space.
+        let leading_blanks = false
+        while !is_space_or_end(s.peek()) {
+            let c = s.peek()
+            if single && c == '\'' && s.nth(1) == '\'' {
+                text.push("'")
+                s.skip_content(2)
+            } else if c == quote {
+                break
+            } else if !single && c == '\\' && is_break(s.nth(1)) {
+                s.skip()
+                s.skip_break()
+                leading_blanks = true
+                break
+            } else if !single && c == '\\' {
+                text.push_scalar(s.scan_escape(start)?)
+            } else {
+                s.take_char(mut text)
+                s.leading_whitespace = false
+            }
+        }
+        if s.peek() == quote { break }
+
+        let whitespace = ""
+        let leading_break = false
+        let trailing_breaks = ""
+        while is_blank(s.peek()) || is_break(s.peek()) {
+            if is_blank(s.peek()) {
+                if !leading_blanks {
+                    s.take_char(mut whitespace)
+                } else {
+                    if s.peek() == '\t' && s.col() < s.indent {
+                        fail scan_error(s.mark, "tab cannot be used as indentation")
+                    }
+                    s.skip()
+                }
+            } else {
+                s.skip_break()
+                if leading_blanks {
+                    trailing_breaks.push("\n")
+                } else {
+                    leading_break = true
+                    leading_blanks = true
+                }
+            }
+        }
+        if !leading_blanks {
+            text.push(whitespace)
+        } else if leading_break && trailing_breaks.is_empty() {
+            text.push(" ")
+        } else {
+            text.push(trailing_breaks)
+        }
+    }
+    s.skip_content(1)
+    let _ = s.skip_to_line_end(true)?
+    let c = s.peek()
+    let closed = is_break_or_end(c) || (s.in_flow() && (c == ',' || c == '}' || c == ']'))
+        || (c == ':' && (s.in_flow() || start.line == s.mark.line))
+    if !closed { fail scan_error(s.mark, "invalid trailing content after double-quoted scalar") }
+    let end = s.mark
+    s.skip_to_token()?
+    s.adjacent_value_at = s.mark.index
+    s.tokens.push(Token { kind: .QuotedScalar, start, end, text })
+}
+
+/// Reads the escape sequence at the next `\`.
+priv fn Scanner.scan_escape(mut s: Scanner, start: Mark) -> u32 fails { ScanError } {
+    let c = s.nth(1)
+    let digits: u64 = if c == 'x' {
+        2
+    } else if c == 'u' {
+        4
+    } else if c == 'U' {
+        8
+    } else {
+        0
+    }
+    let value: u32 = 0
+    if digits > 0 {
+        s.skip_content(2)
+        for i in 0..digits {
+            if !is_hex(s.nth(i)) {
+                fail scan_error(start, "while parsing a quoted scalar, did not find expected hexadecimal number")
+            }
+            value = (value << 4) | hex_value(s.nth(i))
+        }
+        if !is_scalar_value(value) {
+            fail scan_error(start, "while parsing a quoted scalar, found invalid Unicode character escape code")
+        }
+        s.skip_content(digits)
+        return value
+    }
+    // Each escape letter, then the character it stands for.
+    let letters = "0abtnvfre \"/\\N_LP\t"
+    let values: [u32; 18] = [
+        0, 7, 8, 9, 10, 11, 12, 13, 27, 32, 34, 47, 92, 0x85, 0xa0, 0x2028, 0x2029, 9,
+    ]
+    for i in 0..values.len() {
+        if letters.byte(i) == c {
+            s.skip_content(2)
+            return values[i]
+        }
+    }
+    fail scan_error(start, "while parsing a quoted scalar, found unknown escape character")
+}
+
+priv fn Scanner.scan_plain_scalar(mut s: Scanner) fails { ScanError } {
+    s.unroll_column_indents()
+    let indent = s.indent + 1
+    let start = s.mark
+    if s.in_flow() && s.col() < indent {
+        fail scan_error(start, "invalid indentation in flow construct")
+    }
+    let text = ""
+    let whitespace = ""
+    let leading_break = false
+    let trailing_breaks = ""
+    let end = s.mark
+    loop {
+        if s.mark.col == 0 && s.is_document_marker() { break }
+        if s.peek() == '#' {
+            if !text.is_empty() && !whitespace.is_empty() && !s.in_flow() { s.interrupted = .Some(s.mark) }
+            break
+        }
+        if s.in_flow() && s.peek() == '-' && is_flow(s.nth(1)) {
+            fail scan_error(s.mark, "plain scalar cannot start with '-' followed by ,[]{}")
+        }
+        if !is_space_or_end(s.peek()) && s.is_plain_char() {
+            if !s.leading_whitespace {
+                text.push(whitespace)
+                whitespace = ""
+            } else {
+                if leading_break && trailing_breaks.is_empty() { text.push(" ") }
+                text.push(trailing_breaks)
+                leading_break = false
+                trailing_breaks = ""
+            }
+            let from = s.at
+            while !is_space_or_end(s.peek()) && s.is_plain_char() { s.skip_content(1) }
+            text.push(s.src[from..s.at])
+            end = s.mark
+        }
+        if !is_blank(s.peek()) && !is_break(s.peek()) { break }
+        while is_blank(s.peek()) || is_break(s.peek()) {
+            if is_break(s.peek()) {
+                if s.leading_whitespace {
+                    trailing_breaks.push("\n")
+                } else {
+                    whitespace = ""
+                    leading_break = true
+                }
+                s.skip_break()
+            } else if !s.leading_whitespace {
+                s.take_char(mut whitespace)
+            } else if s.col() < indent && s.peek() == '\t' {
+                let _ = s.skip_to_line_end(true)?
+                if !is_break_or_end(s.peek()) {
+                    fail scan_error(start, "while scanning a plain scalar, found a tab")
+                }
+            } else {
+                s.skip()
+            }
+        }
+        if !s.in_flow() && s.col() < indent { break }
+    }
+    if s.leading_whitespace { s.simple_key_allowed = true }
+    if text.is_empty() { fail scan_error(start, "unexpected end of plain scalar") }
+    s.tokens.push(Token { kind: .PlainScalar, start, end, text })
+}
+
+/// Reads the `?` of a key that need not be a scalar.
+priv fn Scanner.fetch_key(mut s: Scanner) fails { ScanError } {
+    let start = s.mark
+    if !s.in_flow() {
+        if !s.simple_key_allowed {
+            fail scan_error(s.mark, "mapping keys are not allowed in this context")
+        }
+        s.roll_indent(s.tokens.len(), .BlockMappingStart, start)
+    } else {
+        s.flow_mapping_started[s.flow_mapping_started.len() - 1] = true
+    }
+    s.remove_simple_key()?
+    s.simple_key_allowed = !s.in_flow()
+    s.skip_content(1)
+    let spaced = false
+    loop {
+        let c = s.peek()
+        if c == ' ' {
+            s.skip()
+            spaced = true
+        } else if is_break(c) {
+            s.skip_break()
+            if !s.in_flow() { s.simple_key_allowed = true }
+            spaced = true
+        } else if c == '#' {
+            s.skip_line_chars()
+        } else {
+            break
+        }
+    }
+    if !spaced { fail scan_error(s.mark, "expected whitespace") }
+    if s.peek() == '\t' { fail scan_error(s.mark, "tabs disallowed in this context") }
+    s.push(.Key, start, "")
+}
+
+/// Reads the `:` between a key and its value.
+priv fn Scanner.fetch_value(mut s: Scanner) fails { ScanError } {
+    let key = s.simple_keys[s.simple_keys.len() - 1]
+    let start = s.mark
+    let pair = false
+    if s.in_flow() {
+        let level = s.flow_pairs.len() - 1
+        pair = s.flow_pairs[level] != FlowPair.Never && !s.flow_mapping_started[level]
+        if pair { s.flow_pairs[level] = .Inside }
+    }
+    s.skip_content(1)
+    if s.peek() == '\t' {
+        let skipped = s.skip_to_line_end(true)?
+        if !skipped.space && (is_word(s.peek()) || s.peek() == '_') {
+            fail scan_error(s.mark, "':' must be followed by a valid YAML whitespace")
+        }
+    }
+    if key.possible {
+        s.insert_empty(key.token, .Key, key.mark)
+        if pair {
+            if key.mark.line < start.line {
+                fail scan_error(start, "illegal placement of ':' indicator")
+            }
+            s.insert_empty(key.token, .FlowMappingStart, key.mark)
+        }
+        s.roll_indent(key.token, .BlockMappingStart, key.mark)
+        s.roll_one_column()
+        s.simple_keys[s.simple_keys.len() - 1].possible = false
+        s.simple_key_allowed = false
+    } else {
+        if pair { s.push_empty(.FlowMappingStart, start) }
+        if !s.in_flow() {
+            if !s.simple_key_allowed {
+                fail scan_error(start, "mapping values are not allowed in this context")
+            }
+            s.roll_indent(s.tokens.len(), .BlockMappingStart, start)
+        }
+        s.roll_one_column()
+        s.simple_key_allowed = !s.in_flow()
+    }
+    s.push_empty(.Value, start)
+}
+
+/// Enters a block collection whose first token is `number`, if `at` is indented further than the
+/// current one.
+priv fn Scanner.roll_indent(mut s: Scanner, number: u64, kind: TokenKind, at: Mark) {
+    if s.in_flow() { return }
+    let col = at.col.to_i64()
+    if s.indent <= col && s.indents.len() > 0 && !s.indents[s.indents.len() - 1].ends_block {
+        s.leave_indent()
+    }
+    if s.indent < col {
+        s.indents.push(Indent { indent: s.indent, ends_block: true })
+        s.indent = col
+        s.insert_empty(number, kind, at)
+    }
+}
+
+priv fn Scanner.leave_indent(mut s: Scanner) {
+    let last = s.indents.len() - 1
+    s.indent = s.indents[last].indent
+    s.indents.truncate(last)
+}
+
+/// Leaves every indentation deeper than `col`.
+priv fn Scanner.unroll_indent(mut s: Scanner, col: i64) {
+    if s.in_flow() { return }
+    while s.indent > col {
+        let ends_block = s.indents[s.indents.len() - 1].ends_block
+        s.leave_indent()
+        if ends_block { s.push_empty(.BlockEnd, s.mark) }
+    }
+}
+
+/// Requires what follows a `:` or `-` to be indented by one more column.
+priv fn Scanner.roll_one_column(mut s: Scanner) {
+    if !s.in_flow() && s.indents.len() > 0 && s.indents[s.indents.len() - 1].ends_block {
+        s.indents.push(Indent { indent: s.indent, ends_block: false })
+        s.indent += 1
+    }
+}
+
+priv fn Scanner.unroll_column_indents(mut s: Scanner) {
+    while s.indents.len() > 0 && !s.indents[s.indents.len() - 1].ends_block { s.leave_indent() }
+}
+
+/// Notes that the next token can be a key.
+priv fn Scanner.save_simple_key(mut s: Scanner) {
+    if !s.simple_key_allowed { return }
+    let required = !s.in_flow() && s.indent == s.col() && s.indents[s.indents.len() - 1].ends_block
+    let level = s.simple_keys.len() - 1
+    s.simple_keys[level] = SimpleKey { possible: true, required, token: s.tokens.len(), mark: s.mark }
+}
+
+priv fn Scanner.remove_simple_key(mut s: Scanner) fails { ScanError } {
+    let level = s.simple_keys.len() - 1
+    if s.simple_keys[level].possible && s.simple_keys[level].required {
+        fail scan_error(s.mark, "simple key expected")
+    }
+    s.simple_keys[level].possible = false
+}
+
+// Parser: from tokens to events
+
+@derive(Copy, Eq)
+priv enum EventKind {
+    StreamStart
+    StreamEnd
+    DocumentStart
+    DocumentEnd
+    Alias
+    PlainScalar
+    /// A scalar in any style but plain.
+    QuotedScalar
+    SequenceStart
+    SequenceEnd
+    MappingStart
+    MappingEnd
+}
+
+priv struct Event {
+    kind: EventKind
+    start: Mark
+    end: Mark
+    text: str = ""
+    anchored: bool = false
+    tagged: bool = false
+}
+
+@derive(Copy, Eq)
+priv enum ParserState {
+    ImplicitDocumentStart
+    DocumentStart
+    DocumentContent
+    DocumentEnd
+    BlockNode
+    BlockMappingFirstKey
+    BlockMappingKey
+    BlockMappingValue
+    BlockSequenceFirstEntry
+    BlockSequenceEntry
+    IndentlessSequenceEntry
+    FlowSequenceFirstEntry
+    FlowSequenceEntry
+    FlowPairKey
+    FlowPairValue
+    FlowPairEnd(Mark)
+    FlowMappingFirstKey
+    FlowMappingKey
+    FlowMappingValue
+    FlowMappingEmptyValue
+    End
+}
+
+priv struct EventParser {
+    scanner: Scanner
+    /// Whether the scanner's last taken token is still to be read.
+    peeked: bool
+    state: ParserState
+    /// The states to return to after the current node.
+    states: Vec<ParserState>
+    anchors: Set<str>
+    /// The handles that `%TAG` directives declared for this document.
+    tags: Set<str>
+    events: Vec<Event>
+}
+
+/// The events of `text`, from `StreamStart` to `StreamEnd`.
+priv fn yaml_events(text: str) -> Vec<Event> fails { ScanError } {
+    let p = EventParser {
+        scanner: Scanner.of(text)
+        peeked: false
+        state: .ImplicitDocumentStart
+        states: []
+        anchors: Set.new()
+        tags: Set.new()
+        events: []
+    }
+    let _ = p.peek()?
+    p.add_token(.StreamStart)
+    p.peeked = false
+    while p.state != ParserState.End { p.step()? }
+    p.events
+}
+
+/// The kind of the next token.
+priv fn EventParser.peek(mut p: EventParser) -> TokenKind fails { ScanError } {
+    if !p.peeked {
+        p.scanner.next()?
+        p.peeked = true
+    }
+    p.scanner.tokens[p.scanner.taken - 1].kind
+}
+
+/// Where the peeked token starts.
+priv fn EventParser.start(p: EventParser) -> Mark { p.scanner.tokens[p.scanner.taken - 1].start }
+
+priv fn EventParser.end(p: EventParser) -> Mark { p.scanner.tokens[p.scanner.taken - 1].end }
+
+/// Adds an event that spans the peeked token.
+priv fn EventParser.add_token(mut p: EventParser, kind: EventKind) {
+    p.events.push(Event { kind, start: p.start(), end: p.end() })
+}
+
+priv fn EventParser.pop_state(mut p: EventParser) {
+    let last = p.states.len() - 1
+    p.state = p.states[last]
+    p.states.truncate(last)
+}
+
+/// Adds the events of the node that starts at the peeked token, then goes on with `next`.
+priv fn EventParser.node_then(mut p: EventParser, next: ParserState, block: bool, indentless: bool)
+    fails { ScanError } {
+    p.states.push(next)
+    p.node(block, indentless)?
+}
+
+/// Adds an empty scalar at the peeked token, then goes on with `next`.
+priv fn EventParser.empty_then(mut p: EventParser, next: ParserState) {
+    p.add_token(.PlainScalar)
+    p.state = next
+}
+
+/// Ends a collection at the peeked token.
+priv fn EventParser.end_collection(mut p: EventParser, kind: EventKind) {
+    p.add_token(kind)
+    p.pop_state()
+    p.peeked = false
+}
+
+priv fn EventParser.step(mut p: EventParser) fails { ScanError } {
+    match p.state {
+        .ImplicitDocumentStart => p.document_start(true)?
+        .DocumentStart => p.document_start(false)?
+        .DocumentContent => p.document_content()?
+        .DocumentEnd => p.document_end()?
+        .BlockNode => p.node(true, false)?
+        .BlockMappingFirstKey => p.block_mapping_key(true)?
+        .BlockMappingKey => p.block_mapping_key(false)?
+        .BlockMappingValue => p.block_mapping_value()?
+        .BlockSequenceFirstEntry => p.block_sequence_entry(true)?
+        .BlockSequenceEntry => p.block_sequence_entry(false)?
+        .IndentlessSequenceEntry => p.indentless_sequence_entry()?
+        .FlowSequenceFirstEntry => p.flow_sequence_entry(true)?
+        .FlowSequenceEntry => p.flow_sequence_entry(false)?
+        .FlowPairKey => p.flow_pair_key()?
+        .FlowPairValue => p.flow_pair_value()?
+        .FlowPairEnd(at) => {
+            p.events.push(Event { kind: .MappingEnd, start: at, end: at })
+            p.state = .FlowSequenceEntry
+        }
+        .FlowMappingFirstKey => p.flow_mapping_key(true)?
+        .FlowMappingKey => p.flow_mapping_key(false)?
+        .FlowMappingValue => p.flow_mapping_value()?
+        .FlowMappingEmptyValue => {
+            let _ = p.peek()?
+            p.empty_then(.FlowMappingKey)
+        }
+        .End => {}
+    }
+}
+
+priv fn EventParser.document_start(mut p: EventParser, implicit: bool) fails { ScanError } {
+    while p.peek()? is .DocumentEnd | .ByteOrderMark { p.peeked = false }
+    let kind = p.peek()?
+    if kind == TokenKind.StreamEnd {
+        p.add_token(.StreamEnd)
+        p.state = .End
+        return
+    }
+    let explicit = kind is .VersionDirective | .TagDirective | .ReservedDirective | .DocumentStart
+    if implicit && !explicit {
+        p.add_token(.DocumentStart)
+        p.states.push(.DocumentEnd)
+        p.state = .BlockNode
+        return
+    }
+    p.directives()?
+    let found = p.peek()?
+    if found == TokenKind.ByteOrderMark { fail misplaced_mark(p.start()) }
+    if found != TokenKind.DocumentStart {
+        fail scan_error(p.start(), "did not find expected <document start>")
+    }
+    p.add_token(.DocumentStart)
+    p.states.push(.DocumentEnd)
+    p.state = .DocumentContent
+    p.peeked = false
+}
+
+priv fn EventParser.directives(mut p: EventParser) fails { ScanError } {
+    let versioned = false
+    let handles: Set<str> = Set.new()
+    loop {
+        match p.peek()? {
+            .VersionDirective => {
+                if versioned { fail scan_error(p.start(), "duplicate version directive") }
+                versioned = true
+            }
+            .TagDirective => {
+                if !handles.insert(p.scanner.tokens[p.scanner.taken - 1].text.clone()) {
+                    fail scan_error(p.start(), "the TAG directive must only be given at most once per handle in the same document")
+                }
+            }
+            .ReservedDirective => {}
+            _ => break
+        }
+        p.peeked = false
+    }
+    p.tags = move handles
+}
+
+priv fn EventParser.document_content(mut p: EventParser) fails { ScanError } {
+    let empty = p.peek()? is .VersionDirective | .TagDirective | .ReservedDirective | .DocumentStart
+        | .DocumentEnd | .ByteOrderMark | .StreamEnd
+    if !empty { return p.node(true, false)? }
+    p.add_token(.PlainScalar)
+    p.pop_state()
+}
+
+priv fn EventParser.document_end(mut p: EventParser) fails { ScanError } {
+    if p.peek()? is .ByteOrderMark {
+        let at = p.start()
+        while p.peek()? is .ByteOrderMark { p.peeked = false }
+        if !(p.peek()? is .DocumentStart | .DocumentEnd | .StreamEnd) { fail misplaced_mark(at) }
+    }
+    p.tags = Set.new()
+    let kind = p.peek()?
+    if kind == TokenKind.DocumentEnd {
+        p.add_token(.DocumentEnd)
+        p.peeked = false
+        p.state = .ImplicitDocumentStart
+        return
+    }
+    if kind is .VersionDirective | .TagDirective | .ReservedDirective {
+        fail scan_error(p.start(), "missing explicit document end marker before directive")
+    }
+    if !(kind is .DocumentStart | .StreamEnd) {
+        fail scan_error(p.start(), "did not find expected <document start>")
+    }
+    p.add_token(.DocumentEnd)
+    p.state = .DocumentStart
+}
+
+/// Adds the first event of the node at the peeked token: a scalar, an alias or the start of a
+/// collection. `indentless` allows a sequence at its parent's indentation.
+priv fn EventParser.node(mut p: EventParser, block: bool, indentless: bool) fails { ScanError } {
+    let kind = p.peek()?
+    let start = p.start()
+    let end = start
+    let anchored = false
+    let tagged = false
+    if kind == TokenKind.Alias {
+        if !p.anchors.contains(p.scanner.tokens[p.scanner.taken - 1].text) {
+            fail scan_error(start, "while parsing node, found unknown anchor")
+        }
+        p.add_token(.Alias)
+        p.pop_state()
+        p.peeked = false
+        return
+    }
+    // An anchor and a tag, each at most once, in either order. A tag error names the first.
+    while (kind == TokenKind.Anchor && !anchored) || (kind == TokenKind.Tag && !tagged) {
+        let text = std.mem.take(mut p.scanner.tokens[p.scanner.taken - 1].text)
+        if kind == TokenKind.Anchor {
+            let _ = p.anchors.insert(text)
+            anchored = true
+        } else {
+            if text != "!!" && is_named_handle(text) && !p.tags.contains(text) {
+                fail scan_error(start, "the handle wasn't declared")
+            }
+            tagged = true
+        }
+        end = p.end()
+        p.peeked = false
+        kind = p.peek()?
+    }
+    let event = Event { kind: .SequenceStart, start, end: p.end(), anchored, tagged }
+    if kind == TokenKind.BlockEntry && indentless {
+        p.state = .IndentlessSequenceEntry
+    } else if kind is .PlainScalar | .QuotedScalar {
+        event.kind = if kind is .PlainScalar { .PlainScalar } else { .QuotedScalar }
+        event.text = std.mem.take(mut p.scanner.tokens[p.scanner.taken - 1].text)
+        p.pop_state()
+        p.peeked = false
+    } else if kind == TokenKind.FlowSequenceStart {
+        p.state = .FlowSequenceFirstEntry
+    } else if kind == TokenKind.FlowMappingStart {
+        event.kind = .MappingStart
+        p.state = .FlowMappingFirstKey
+    } else if kind == TokenKind.BlockSequenceStart && block {
+        p.state = .BlockSequenceFirstEntry
+    } else if kind == TokenKind.BlockMappingStart && block {
+        event.kind = .MappingStart
+        p.state = .BlockMappingFirstKey
+    } else if anchored || tagged {
+        event.kind = .PlainScalar
+        event.end = end
+        p.pop_state()
+    } else {
+        fail scan_error(p.start(), "while parsing a node, did not find expected node content")
+    }
+    p.events.push(event)
+}
+
+priv fn EventParser.block_mapping_key(mut p: EventParser, first: bool) fails { ScanError } {
+    if first {
+        let _ = p.peek()?
+        p.peeked = false
+    }
+    match p.peek()? {
+        .Key => {
+            p.peeked = false
+            if p.peek()? is .Key | .Value | .BlockEnd {
+                p.empty_then(.BlockMappingValue)
+            } else {
+                p.node_then(.BlockMappingValue, true, true)?
+            }
+        }
+        .Value => p.empty_then(.BlockMappingValue)
+        .BlockEnd => p.end_collection(.MappingEnd)
+        _ => fail scan_error(p.start(), "while parsing a block mapping, did not find expected key")
+    }
+}
+
+priv fn EventParser.block_mapping_value(mut p: EventParser) fails { ScanError } {
+    if !(p.peek()? is .Value) { return p.empty_then(.BlockMappingKey) }
+    let start = p.start()
+    let end = p.end()
+    p.peeked = false
+    if p.peek()? is .Key | .Value | .BlockEnd {
+        p.events.push(Event { kind: .PlainScalar, start, end })
+        p.state = .BlockMappingKey
+    } else {
+        p.node_then(.BlockMappingKey, true, true)?
+    }
+}
+
+priv fn EventParser.block_sequence_entry(mut p: EventParser, first: bool) fails { ScanError } {
+    if first {
+        let _ = p.peek()?
+        p.peeked = false
+    }
+    let kind = p.peek()?
+    if kind == TokenKind.BlockEnd { return p.end_collection(.SequenceEnd) }
+    if kind != TokenKind.BlockEntry {
+        fail scan_error(p.start(), "while parsing a block collection, did not find expected '-' indicator")
+    }
+    let start = p.start()
+    let end = p.end()
+    p.peeked = false
+    if p.peek()? is .BlockEntry | .BlockEnd {
+        p.events.push(Event { kind: .PlainScalar, start, end })
+        p.state = .BlockSequenceEntry
+    } else {
+        p.node_then(.BlockSequenceEntry, true, false)?
+    }
+}
+
+priv fn EventParser.indentless_sequence_entry(mut p: EventParser) fails { ScanError } {
+    if !(p.peek()? is .BlockEntry) {
+        p.add_token(.SequenceEnd)
+        return p.pop_state()
+    }
+    let start = p.start()
+    let end = p.end()
+    p.peeked = false
+    if p.peek()? is .BlockEntry | .Key | .Value | .BlockEnd {
+        p.events.push(Event { kind: .PlainScalar, start, end })
+        p.state = .IndentlessSequenceEntry
+    } else {
+        p.node_then(.IndentlessSequenceEntry, true, false)?
+    }
+}
+
+priv fn EventParser.flow_sequence_entry(mut p: EventParser, first: bool) fails { ScanError } {
+    if first {
+        let _ = p.peek()?
+        p.peeked = false
+    }
+    let kind = p.peek()?
+    if !first && kind != TokenKind.FlowSequenceEnd {
+        if kind != TokenKind.FlowEntry {
+            fail scan_error(p.start(), "while parsing a flow sequence, expected ',' or ']'")
+        }
+        p.peeked = false
+    }
+    match p.peek()? {
+        .FlowSequenceEnd => p.end_collection(.SequenceEnd)
+        .Key => {
+            p.add_token(.MappingStart)
+            p.state = .FlowPairKey
+            p.peeked = false
+        }
+        _ => p.node_then(.FlowSequenceEntry, false, false)?
+    }
+}
+
+priv fn EventParser.flow_pair_key(mut p: EventParser) fails { ScanError } {
+    if p.peek()? is .Value | .FlowEntry | .FlowSequenceEnd {
+        p.empty_then(.FlowPairValue)
+        p.peeked = false
+    } else {
+        p.node_then(.FlowPairValue, false, false)?
+    }
+}
+
+priv fn EventParser.flow_pair_value(mut p: EventParser) fails { ScanError } {
+    if p.peek()? is .Value {
+        p.peeked = false
+        if !(p.peek()? is .FlowEntry | .FlowSequenceEnd) {
+            return p.node_then(.FlowPairEnd(p.end()), false, false)?
+        }
+    }
+    p.empty_then(.FlowPairEnd(p.end()))
+}
+
+priv fn EventParser.flow_mapping_key(mut p: EventParser, first: bool) fails { ScanError } {
+    if first {
+        let _ = p.peek()?
+        p.peeked = false
+    }
+    // saphyr gives the end the span of the token read here, a `,` before the `}` included.
+    let kind = p.peek()?
+    let start = p.start()
+    let end = p.end()
+    if kind != TokenKind.FlowMappingEnd {
+        if !first {
+            if kind != TokenKind.FlowEntry {
+                fail scan_error(p.start(), "while parsing a flow mapping, did not find expected ',' or '}'")
+            }
+            p.peeked = false
+        }
+        match p.peek()? {
+            .Key => {
+                p.peeked = false
+                if p.peek()? is .Value | .FlowEntry | .FlowMappingEnd {
+                    return p.empty_then(.FlowMappingValue)
+                }
+                return p.node_then(.FlowMappingValue, false, false)?
+            }
+            .Value => return p.empty_then(.FlowMappingValue)
+            .FlowMappingEnd => {}
+            _ => return p.node_then(.FlowMappingEmptyValue, false, false)?
+        }
+    }
+    p.events.push(Event { kind: .MappingEnd, start, end })
+    p.pop_state()
+    p.peeked = false
+}
+
+priv fn EventParser.flow_mapping_value(mut p: EventParser) fails { ScanError } {
+    let kind = p.peek()?
+    let start = p.start()
+    let end = p.end()
+    if kind == TokenKind.Value {
+        p.peeked = false
+        if !(p.peek()? is .FlowEntry | .FlowMappingEnd) {
+            return p.node_then(.FlowMappingKey, false, false)?
+        }
+    }
+    p.events.push(Event { kind: .PlainScalar, start, end })
+    p.state = .FlowMappingKey
+}

@@ -1,0 +1,53 @@
+/// Project prefixes and issue IDs (`REQ-MERGE-SAFE-IDS`).
+namespace zban
+
+/// The lowercase Crockford base32 alphabet that ID characters are drawn from.
+priv const ID_ALPHABET: str = "0123456789abcdefghjkmnpqrstvwxyz"
+
+/// The number of random characters after `<prefix>-`.
+priv const ID_RANDOM_LEN: u64 = 6
+
+/// Whether `value` is a project prefix: 1-8 lowercase ASCII letters or digits, starting with a
+/// letter.
+pub fn is_prefix(value: str) -> bool {
+    if value.is_empty() || value.len() > 8 || !std.text.is_ascii_lower(value.byte(0)) { return false }
+    for i in 0..value.len() {
+        if !std.text.is_ascii_lower(value.byte(i)) && !is_ascii_digit(value.byte(i)) { return false }
+    }
+    true
+}
+
+/// Parses an ID exactly as it must appear in a filename.
+pub fn parse_id(prefix: str, value: str) -> Option<str> {
+    let start = prefix.len() + 1
+    if value.len() != start + ID_RANDOM_LEN || !value.starts_with(prefix) { return .None }
+    if value.byte(prefix.len()) != '-' { return .None }
+    for i in start..value.len() {
+        if !is_id_char(value.byte(i)) { return .None }
+    }
+    .Some(value.clone())
+}
+
+/// Parses an ID given as input, matching it case-insensitively.
+pub fn parse_id_input(prefix: str, value: str) -> Option<str> {
+    parse_id(prefix, std.text.ascii_lower_str(value))
+}
+
+/// The ID whose random part encodes the low 30 bits of `bits`.
+pub fn id_from_bits(prefix: str, bits: u32) -> str {
+    let id = "$prefix-"
+    for i in 0..ID_RANDOM_LEN {
+        let at = (bits.to_u64() >> (5 * (ID_RANDOM_LEN - 1 - i))) & 31
+        id.push(ID_ALPHABET[at..at + 1])
+    }
+    id
+}
+
+priv fn is_id_char(b: u8) -> bool {
+    for i in 0..ID_ALPHABET.len() {
+        if ID_ALPHABET.byte(i) == b { return true }
+    }
+    false
+}
+
+priv fn is_ascii_digit(b: u8) -> bool { b >= '0' && b <= '9' }

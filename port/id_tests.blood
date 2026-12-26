@@ -1,0 +1,29 @@
+/// IDs against the Rust version's results in `testdata/issue_cases.json`.
+namespace zban
+
+@derive(std.Json)
+priv struct IdRow {
+    kind: str
+    prefix: str = ""
+    value: str = ""
+    valid: bool = false
+    parsed: Option<str> = .None
+    input: Option<str> = .None
+    bits: u32 = 0
+    id: str = ""
+}
+
+test "prefixes and IDs follow the Rust version" {
+    let rows = std.json.decode<Vec<IdRow>>(IDS_CASES)?
+    assert rows.len() == 46
+    for row in rows {
+        if row.kind == "prefix" {
+            assert is_prefix(row.value) == row.valid
+        } else if row.kind == "parse" {
+            assert parse_id(row.prefix, row.value) == row.parsed
+            assert parse_id_input(row.prefix, row.value) == row.input
+        } else {
+            assert id_from_bits("zb", row.bits) == row.id
+        }
+    }
+}

@@ -1,0 +1,187 @@
+/// The little Markdown that zban reads and writes in issue bodies, which are otherwise opaque
+/// text (`REQ-ONE-FILE`).
+namespace zban
+
+/// Checklist progress: the task items in a body and how many are checked. Items inside fenced
+/// code blocks do not count (`REQ-CLOSE-CHECKLIST`).
+@derive(Copy, Eq)
+pub struct Checklist {
+    pub checked: u64
+    pub total: u64
+}
+
+/// Counts the task items of `body`. Whether a list item, and so a block in it, has ended can be
+/// misjudged without parsing all of Markdown. So that no real task is missed, a line is left out
+/// only if it lies in a fenced code block both when blocks end with their list item and when they
+/// run on to a closing fence.
+pub fn checklist(body: str) -> Checklist {
+    let progress = Checklist { checked: 0, total: 0 }
+    let running_on = Fences { end_with_item: false }
+    let ending = Fences { end_with_item: true }
+    let from: u64 = 0
+    while from < body.len() {
+        let end = from
+        while end < body.len() && body.byte(end) != '\n' { end += 1 }
+        let next = end + 1
+        if end > from && body.byte(end - 1) == '\r' { end -= 1 }
+        let line: view str = body[from..end]
+        // Both must see every line.
+        let fenced_on = running_on.fenced(line)
+        let fenced_item = ending.fenced(line)
+        if !(fenced_on && fenced_item) {
+            if task_item(line) is .Some(checked) {
+                progress.total += 1
+                if checked { progress.checked += 1 }
+            }
+        }
+        from = next
+    }
+    progress
+}
+
+/// `text` as it is stored: empty, or ending with exactly one LF.
+pub fn stored(text: str) -> str {
+    let end = text.len()
+    while end > 0 && (text.byte(end - 1) == '\n' || text.byte(end - 1) == '\r') { end -= 1 }
+    if end == 0 { return "" }
+    "${text[0..end]}\n"
+}
+
+/// Appends stored text to `body` after exactly one blank line (`REQ-BODY-EDITS`).
+pub fn joined(body: str, text: str) -> str {
+    let added = stored(text)
+    if added.is_empty() { return body.clone() }
+    let end = trimmed_end(body)
+    if end == 0 { return added }
+    "${body[0..end]}\n\n$added"
+}
+
+/// Where `text` ends without its trailing Unicode whitespace. `std.text.trim_end` knows only
+/// ASCII whitespace.
+priv fn trimmed_end(text: str) -> u64 {
+    let end: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        at += next.len
+        if !is_unicode_space(next.c) { end = at }
+    }
+    end
+}
+
+/// The Unicode property `White_Space`.
+priv fn is_unicode_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 0x20 || c == 0x85 || c == 0xa0 || c == 0x1680
+        || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f
+        || c == 0x3000
+}
+
+/// An open fence: its character, its length and the margin it was opened at.
+@derive(Copy)
+priv struct Fence { marker: u8, len: u64, margin: u64 }
+
+/// Fenced code blocks, followed line by line (`REQ-CLOSE-CHECKLIST`).
+///
+/// A fence line is indented by at most three columns more than its margin: the content column of
+/// the innermost list item holding it, or column 0. The fence lines belong to the block. A block
+/// ends at a closing fence line, at the end of the text or, with `end_with_item`, before the first
+/// nonblank line indented less than its margin. Lines inside a block neither start nor end list
+/// items, and list items end at the first line that is neither blank nor indented to their
+/// content, lazy continuation lines included.
+priv struct Fences {
+    /// The content columns of the list items holding the current line, in increasing order.
+    items: Vec<u64> = []
+    open: Option<Fence> = .None
+    /// Whether a block also ends with the list item that holds it.
+    end_with_item: bool
+}
+
+/// Whether `line`, the next line, belongs to a fenced code block.
+priv fn Fences.fenced(mut f: Fences, line: str) -> bool {
+    let at: u64 = 0
+    let column = skip_indent(line, mut at, 0)
+    let blank = at == line.len()
+    if f.open is .Some(open) {
+        if !f.end_with_item || blank || column >= open.margin {
+            let len = fence_len(line, at)
+            if column <= open.margin + 3 && len >= open.len && line.byte(at) == open.marker
+                && trimmed_end(line[at + len..]) == 0 {
+                f.open = .None
+            }
+            return true
+        }
+    }
+    f.open = .None
+    if blank { return false }
+    while f.items.len() > 0 && f.items[f.items.len() - 1] > column { f.items.truncate(f.items.len() - 1) }
+    loop {
+        let margin = if f.items.len() > 0 { f.items[f.items.len() - 1] } else { 0 }
+        if column > margin + 3 { return false }
+        let len = fence_len(line, at)
+        if len > 0 {
+            f.open = .Some(Fence { marker: line.byte(at), len, margin })
+            return true
+        }
+        let width = list_marker_len(line, at)
+        if width == 0 { return false }
+        at += width
+        let after_marker = column + width
+        column = skip_indent(line, mut at, after_marker)
+        let far = at == line.len() || column - after_marker > 4
+        f.items.push(if far { after_marker + 1 } else { column })
+    }
+}
+
+/// Moves `at` past spaces and tabs and returns the column reached from `column`. A tab advances to
+/// the next multiple of four.
+priv fn skip_indent(line: str, mut at: u64, column: u64) -> u64 {
+    let reached = column
+    while at < line.len() && is_blank_byte(line.byte(at)) {
+        reached = if line.byte(at) == '\t' { reached / 4 * 4 + 4 } else { reached + 1 }
+        at += 1
+    }
+    reached
+}
+
+priv fn is_blank_byte(b: u8) -> bool { b == ' ' || b == '\t' }
+
+/// The length of the code fence at byte `at`, 0 without one: at least three backticks or tildes,
+/// and no backtick after a backtick fence.
+priv fn fence_len(line: str, at: u64) -> u64 {
+    if at == line.len() { return 0 }
+    let marker = line.byte(at)
+    if marker != '`' && marker != '~' { return 0 }
+    let end = at
+    while end < line.len() && line.byte(end) == marker { end += 1 }
+    if end - at < 3 || (marker == '`' && line[end..].contains("`")) { 0 } else { end - at }
+}
+
+/// The length of the list item marker at byte `at`, 0 without one: `-`, `*`, `+`, or one to nine
+/// digits and `.` or `)`, followed by a space, a tab or the end of the line.
+priv fn list_marker_len(line: str, at: u64) -> u64 {
+    let end = at
+    while end < line.len() && is_ascii_digit(line.byte(end)) { end += 1 }
+    if end == line.len() { return 0 }
+    let digits = end - at
+    let b = line.byte(end)
+    let marks = if digits == 0 { b == '-' || b == '*' || b == '+' } else { digits <= 9 && (b == '.' || b == ')') }
+    if !marks || (end + 1 < line.len() && !is_blank_byte(line.byte(end + 1))) { return 0 }
+    digits + 1
+}
+
+/// Whether `line` is a task item and, if so, whether it is checked: a list line starting with
+/// `- [ ]`, `* [ ]` or `+ [ ]`, or the same with `[x]` or `[X]`, at any indentation.
+priv fn task_item(line: str) -> Option<bool> {
+    let at: u64 = 0
+    let _ = skip_indent(line, mut at, 0)
+    if at + 5 > line.len() { return .None }
+    let b = line.byte(at)
+    let boxed = (b == '-' || b == '*' || b == '+') && line.byte(at + 1) == ' '
+        && line.byte(at + 2) == '[' && line.byte(at + 4) == ']'
+    if !boxed { return .None }
+    match line.byte(at + 3) {
+        ' ' => .Some(false)
+        'x' | 'X' => .Some(true)
+        _ => .None
+    }
+}

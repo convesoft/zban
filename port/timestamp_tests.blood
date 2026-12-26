@@ -1,0 +1,26 @@
+/// Timestamps against the Rust version's results in `testdata/issue_cases.json`.
+namespace zban
+
+@derive(std.Json)
+priv struct TimeRow {
+    kind: str
+    value: str = ""
+    parsed: Option<str> = .None
+    unix: Option<u64> = .None
+    text: str = ""
+}
+
+test "timestamps follow the Rust version" {
+    let rows = std.json.decode<Vec<TimeRow>>(TIMESTAMPS_CASES)?
+    assert rows.len() == 105
+    for row in rows {
+        if row.kind == "parse" {
+            let parsed = parse_timestamp(row.value)
+            assert parsed == row.parsed
+            if parsed is .Some(timestamp) { assert row.unix == .Some(timestamp_to_unix(timestamp)) }
+        } else {
+            assert row.unix is .Some(_)
+            if row.unix is .Some(seconds) { assert timestamp_from_unix(seconds) == row.text }
+        }
+    }
+}

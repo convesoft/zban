@@ -1,0 +1,28 @@
+/// Issue bodies against the Rust version's results in `testdata/issue_cases.json`.
+namespace zban
+
+@derive(std.Json)
+priv struct BodyRow {
+    kind: str
+    body: str = ""
+    text: str = ""
+    checked: u64 = 0
+    total: u64 = 0
+    stored: str = ""
+    joined: str = ""
+}
+
+test "checklists and stored text follow the Rust version" {
+    let rows = std.json.decode<Vec<BodyRow>>(BODIES_CASES)?
+    assert rows.len() == 304
+    for row in rows {
+        if row.kind == "checklist" {
+            let progress = checklist(row.body)
+            assert progress.checked == row.checked && progress.total == row.total
+        } else if row.kind == "stored" {
+            assert stored(row.text) == row.stored
+        } else {
+            assert joined(row.body, row.text) == row.joined
+        }
+    }
+}
