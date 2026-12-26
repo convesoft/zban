@@ -2,6 +2,7 @@ skip = [
   "* {--help,-h}",
   "nx {show,graph,watch,format:check}",
   "nx {--watch,--watch=true}",
+  "pnpm mara",
 ]
 
 # Debug builds, tests and checks of zban are short, so they run without a slot
@@ -20,6 +21,7 @@ exclusive = [
   "cargo bench",
   "hyperfine",
   "node bench/cli.mjs",
+  "pnpm benchmark:*",
   "pnpm run benchmark:*",
   "nx bench",
   "nx *:bench",
