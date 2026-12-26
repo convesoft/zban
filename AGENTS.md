@@ -65,7 +65,9 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   16 s without cached results). After a change to `port/files.blood`, also run
   `node reference/guards.mjs [PATTERN]`, which breaks each guard and requires a failing
   test (about 10 s each). Compare a build with Rust by
-  `node reference/cli.mjs port/out/zban --accepted reference/accepted.json`.
+  `node reference/cli.mjs port/out/zban --accepted reference/accepted.json` and by
+  `node reference/sessions.mjs port/out/zban [SEED] [COUNT]`, which runs random sessions
+  (5 per second).
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
   `pnpm mara --no-daemon code add rust` and the same with `yaml`. For the benchmark, run

@@ -92,6 +92,8 @@ Rejected: recorded snapshots, which could be refreshed from the port. Rejected: 
 
 `reference/guards.mjs` breaks each guard of the port against lost or partial writes, one at a time in a scratch copy, and requires that a test of the port then fails. Run it after a change to `port/files.blood`.
 
+`reference/sessions.mjs` runs random sequences of commands, MCP calls and hand edits on both versions and compares the results after each one. It finds faults that need a history of changes, which the fixed cases do not build up.
+
 ---
 
 <a id="01MASY1QMJ71ZNB1YYFPT527A6"></a>
