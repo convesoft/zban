@@ -50,14 +50,18 @@ jobs:
           for arch in arm64 x64; do
             if [ "$arch" = x64 ] && ! arch -x86_64 /usr/bin/true; then sudo softwareupdate --install-rosetta --agree-to-license; fi
             file "out/$arch/zban"; ls -l "out/$arch/zban"; otool -L "out/$arch/zban"
+            vtool -show-build "out/$arch/zban"; nm -mu "out/$arch/zban" | grep os_sync
             "out/$arch/zban" --version
           done
       - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
         with:
           node-version: 26
       - run: rustup toolchain install
+        if: ${{ !cancelled() }}
       # The ported slice only. Every mismatch fails the job.
       - name: Compare with the pinned Rust version
+        if: ${{ !cancelled() }}
         run: |
           node reference/cli.mjs out/arm64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows.json"
           node reference/cli.mjs out/x64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows-x64.json"
