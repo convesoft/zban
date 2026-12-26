@@ -51,13 +51,14 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   prefix. `.berth.toml` exempts them because they take seconds and the queue can take
   minutes. Release builds, `cargo mutants`, `cargo install` and benchmarks still queue.
 - To compare other executables with this checkout, such as a port to another language, name
-  each one: `mise x hyperfine@2.0.0 -- pnpm run benchmark:cli port=../port/zban`. Pass
+  each one: `pnpm run benchmark:cli port=../port/zban`. Pass
   optimized native binaries, not a launcher such as the npm `zban` script. The benchmark
   refuses an executable whose results differ from what the generated project requires
   (`ADR-BENCHMARK-CLI`).
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
-  `pnpm mara --no-daemon code add rust` and the same with `yaml`.
+  `pnpm mara --no-daemon code add rust` and the same with `yaml`. For the benchmark, run
+  `cargo install hyperfine --version 2.0.0 --locked`.
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
   `check:assumptions` in a Linux environment that meets this.
