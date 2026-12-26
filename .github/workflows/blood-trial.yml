@@ -30,17 +30,22 @@ jobs:
           mkdir "$RUNNER_TEMP/blood"
           tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
           dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood -perm +111 | head -1)" >> "$GITHUB_PATH"
+      - run: cd port && blood pkg fetch
+      # Later steps run even when one fails, so that one run shows every problem.
       - name: Build for Apple silicon
         run: |
           mkdir -p out/arm64 out/x64
           cd port && time blood build --release --target aarch64-apple-darwin -o ../out/arm64/zban
       - name: Test the port
+        if: ${{ !cancelled() }}
         run: cd port && blood test
       - name: Build for Intel
+        if: ${{ !cancelled() }}
         run: |
           brew install llvm@21
           LLVM_BIN="$(brew --prefix llvm@21)/bin" time port/release/build-macos-x64.sh "$PWD/out/x64/zban"
       - name: Inspect
+        if: ${{ !cancelled() }}
         run: |
           for arch in arm64 x64; do
             if [ "$arch" = x64 ] && ! arch -x86_64 /usr/bin/true; then sudo softwareupdate --install-rosetta --agree-to-license; fi
