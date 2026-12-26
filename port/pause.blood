@@ -1,0 +1,37 @@
+/// Write pauses for tests (`ADR-DEBUG-PAUSE-POINT`). Only a program whose `main` provides
+/// `Pause.Dir` contains this code. A release `main` provides `Pause.Off`.
+namespace zban
+
+/// Publishes `paused` atomically in `directory` and waits for its removal. The marker contains
+/// the path of the staged file or the move source.
+pub layer Pause.Dir(move directory: str): Pause needs { std.sys.Fs, std.sys.Clock } {
+    fn at(path: str) fails { Error } { pause_in(directory, path)? }
+}
+
+priv fn pause_in(directory: str, path: str) needs { std.sys.Fs, std.sys.Clock } fails { Error } {
+    let paused = std.path.join(directory, "paused")
+    let (pid, nonce) = std.sys.Fs.temp_seed("paused")
+    let staged = std.path.join(directory, ".paused-$pid-$nonce")
+    try {
+        let fd = std.sys.Fs.open(staged, .Truncate)?
+        {
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, path)?
+        }
+        std.sys.Fs.rename(staged, paused)?
+    } catch {
+        e => {
+            let _ = try std.sys.Fs.remove(staged)
+            fail Error.io(paused, e.kind)
+        }
+    }
+    loop {
+        try { let _ = std.sys.Fs.stat(paused)? } catch {
+            e => {
+                if e.kind is .NotFound { return }
+                fail Error.io(paused, e.kind)
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}

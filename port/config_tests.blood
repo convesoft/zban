@@ -1,0 +1,46 @@
+namespace zban
+
+priv fn prefix_of(text: str) -> str {
+    try { Config.parse(text)?.prefix.clone() } catch { ConfigError { message } => "error: $message" }
+}
+
+test "Config renders and parses the default" {
+    let text = Config { prefix: "zb" }.render()
+    assert text == "format_version = 1\nprefix = \"zb\"\n"
+    assert prefix_of(text) == "zb"
+}
+
+test "Config accepts hand-written TOML" {
+    assert prefix_of("# zban\r\n\n  prefix='web'   # ours\r\nformat_version = +1\n") == "web"
+    assert prefix_of("\"prefix\" = \"a1\"\nformat_version=1") == "a1"
+}
+
+test "Config rejects anything else" {
+    let version = "format_version = 1\n"
+    assert prefix_of(version) == "error: missing key `prefix`"
+    assert prefix_of("prefix = \"zb\"\n") == "error: missing key `format_version`"
+    assert prefix_of("format_version = 2\nprefix = \"zb\"")
+        == "error: unsupported format_version 2; this zban reads format 1"
+    assert prefix_of("format_version = \"1\"\nprefix = \"zb\"")
+        == "error: `format_version` must be an integer"
+    assert prefix_of("${version}prefix = 1") == "error: `prefix` must be a string"
+    assert prefix_of("${version}prefix = \"Zb\"")
+        == "error: invalid prefix \"Zb\": use 1-8 lowercase ASCII letters or digits, starting with a letter"
+    assert prefix_of("${version}prefix = '\"\\\u{1b}é'").starts_with("error: invalid prefix \"\\\"\\\\\\u{1b}é\":")
+    assert prefix_of("${version}prefix = \"zb\"\ncolor = \"red\"") == "error: unknown key `color`"
+    assert prefix_of("${version}prefix = \"zb\"\nprefix = \"zc\"") == "error: duplicate key `prefix`"
+    assert prefix_of("${version}[ids]") == "error: line 2: tables are not allowed"
+    assert prefix_of("${version}ids.prefix = \"zb\"") == "error: line 2: dotted keys are not allowed"
+    assert prefix_of("${version}prefix \"zb\"") == "error: line 2: expected `=` after `prefix`"
+    assert prefix_of("${version}prefix = \"zb") == "error: line 2: unterminated string"
+    assert prefix_of("${version}prefix = \"\"\"zb\"\"\"") == "error: line 2: multi-line strings are not supported"
+    assert prefix_of("${version}prefix = \"z\\u0062\"") == "error: line 2: escape sequences are not supported"
+    assert prefix_of("${version}prefix = \"zb\" x") == "error: line 2: unexpected `x` after the value"
+    assert prefix_of("format_version = 01") == "error: line 1: unsupported value `01`"
+    assert prefix_of("format_version = 1.0") == "error: line 1: unsupported value `1.0`"
+    assert prefix_of("format_version = true") == "error: line 1: unsupported value `true`"
+    assert prefix_of("format_version = 99999999999999999999")
+        == "error: line 1: unsupported value `99999999999999999999`"
+    assert prefix_of("format_version =") == "error: line 1: unsupported value ``"
+    assert prefix_of("= 1\n") == "error: line 1: expected a key"
+}

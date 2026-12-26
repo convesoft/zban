@@ -44,17 +44,601 @@ pub layer Pause.Off: Pause {
     fn at(_path: str) fails { Error } {}
 }
 
-/// Reads every issue file under one shared lock on `.zban/`.
-pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
-    let _ = project
-    fail Error.new(.Io, "not implemented")
+/// The project directory inside the project root.
+priv const DIR: str = ".zban"
+/// The directory of closed issues inside `DIR`.
+priv const ARCHIVE: str = "archive"
+/// The configuration file inside `DIR`.
+priv const CONFIG: str = "config.toml"
+
+/// How often a write draws a random name or ID before giving up. Only a broken random source can
+/// exhaust this.
+priv const MAX_ATTEMPTS: u64 = 100
+
+/// Permission bits of a new file before the umask, `0666`.
+priv const NEW_FILE_MODE: u32 = 438
+
+/// A fully written temporary file, removed by its owner unless it was renamed.
+priv struct Staged {
+    path: str
+    renamed: bool = false
 }
 
-/// Replaces every file, then moves those whose directory changes. Compares all files before the
-/// first rename. Returns the written files in the same order.
+/// A failed call and the path that an error message names for it.
+priv struct PathFailure {
+    path: str
+    kind: std.sys.IoKind
+}
+
+/// One directory entry. `path` is `raw` as text, with U+FFFD for bytes that are not UTF-8.
+priv struct Listed {
+    raw: std.path.OsPath
+    path: str
+    name: str
+    archived: bool
+    kind: std.sys.FileKind
+}
+
+/// Finds the project whose `.zban/config.toml` is nearest above `start`.
+pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Error } {
+    let top: str = try {
+        let found = std.sys.Fs.resolve(start)?
+        // `resolve` accepts a missing last component, which has no project.
+        let _ = std.sys.Fs.stat(found)?
+        found
+    } catch {
+        e => fail Error.io(start, e.kind)
+    }
+    let root: str = top.clone()
+    loop {
+        if is_regular_file(config_path(root)) { return Project.open(root)? }
+        let above = std.path.parent(root) ?? ""
+        if above.is_empty() || above == root { break }
+        root = above
+    }
+    fail Error.new(
+        .ProjectNotFound,
+        "no $DIR/$CONFIG in $top or any parent directory; run `zban init` to create a project",
+    )
+}
+
+/// Opens the project rooted at `root`.
+pub fn Project.open(root: str) -> Project needs { std.sys.Fs } fails { Error } {
+    let path = config_path(root)
+    let bytes = try { std.sys.Fs.read(path)? } catch { e => fail Error.io(path, e.kind) }
+    let config = try {
+        Config.parse(std.bytes.to_str(bytes)?)?
+    } catch {
+        std.Malformed { .. } => fail Error.new(.InvalidConfig, "$path: not valid UTF-8")
+        ConfigError { message } => fail Error.new(.InvalidConfig, "$path: $message")
+    }
+    Project { root: root.clone(), prefix: config.prefix.clone() }
+}
+
+/// The `.zban/` directory, which holds open issues.
+pub fn Project.dir(project: Project) -> str { std.path.join(project.root, DIR) }
+
+/// The `.zban/archive/` directory, which holds closed issues.
+pub fn Project.archive_dir(project: Project) -> str { std.path.join(project.dir(), ARCHIVE) }
+
+/// Reads every issue file under one shared lock on `.zban/`, held from listing the directories
+/// to the last read, so that it never overlaps a rename (`ADR-WRITE-LOCK`). `unreadable` holds
+/// the operating system's error, without the path.
+pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
+    let issues: Vec<RawFile> = []
+    let temporary: Vec<str> = []
+    {
+        let lock = lock_project(project, .Shared)?
+        defer std.sys.Fs.close_quiet(move lock)
+        let entries = list_directory(project.dir(), false)?
+        entries.append_move(list_directory(project.archive_dir(), true)?)
+        entries.sort_by { a, b => path_order(a, b) }
+        for entry in entries {
+            if entry.name.ends_with(".md") && is_issue_kind(entry) {
+                issues.push(read_listed(entry))
+            } else if is_temporary_file(entry) {
+                temporary.push(entry.path.clone())
+            }
+        }
+    }
+    Loaded { issues, temporary }
+}
+
+/// Where `file` moves to so that it is in the archive exactly when `archive`, or `.None` when it
+/// is in that directory already. Fails with `ambiguous_id` when the path is taken.
+pub fn Project.destination(project: Project, file: RawFile, archive: bool) -> Option<str>
+    needs { std.sys.Fs } fails { Error } {
+    if archive == file.archived { return .None }
+    let dir = if archive { project.archive_dir() } else { project.dir() }
+    let target = std.path.join(dir, std.path.file_name(file.path) ?? "")
+    if is_taken(target) {
+        fail Error.new(
+            .AmbiguousId,
+            "${file.path} cannot move to $target, which already exists; keep one of the two files",
+        )
+    }
+    .Some(target)
+}
+
+/// Replaces every file, then moves those whose directory changes. Refuses a taken destination
+/// before writing anything. Every temporary file is written and synced first. One exclusive lock
+/// then covers the comparison of all files and the renames, so a file that changed fails the whole
+/// batch with `conflict` (`ADR-WRITE-LOCK`). The changed directories are synced after the lock is
+/// released (`ADR-DIRECTORY-SYNC`). Returns the written files in the same order.
 pub fn Project.replace_and_place(project: Project, changes: Vec<Change>) -> Vec<RawFile>
     needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
-    let _ = project
-    let _ = changes
-    fail Error.new(.Io, "not implemented")
+    let moves: Vec<u64> = []
+    for i in 0..changes.len() {
+        let file: view RawFile = changes[i].file
+        for j in 0..i {
+            if changes[j].file.path == file.path {
+                fail Error.new(
+                    .Io,
+                    "internal error: one write names ${file.path} twice; nothing was written",
+                )
+            }
+        }
+        if project.destination(file, changes[i].archive)? is .Some(_) { moves.push(i) }
+    }
+    if changes.is_empty() { return [] }
+
+    let replaced = replace_files(project, changes, moves)?
+    let written: Vec<RawFile> = []
+    for change in changes {
+        written.push(RawFile {
+            path: change.file.path.clone()
+            archived: change.file.archived
+            bytes: change.bytes.clone()
+            unreadable: .None
+        })
+    }
+    for k in 0..moves.len() {
+        let i = moves[k]
+        let placed = place_after_write(project, written[i], changes[i].archive, replaced, moves.slice(k + 1, moves.len()))?
+        written[i] = placed
+    }
+    written
+}
+
+/// Moves a file into the archive or out of it, unless it is there already. Fails with
+/// `ambiguous_id` when the target name is taken, or `conflict` if the file changed or vanished.
+pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
+    needs { std.sys.Fs, Pause } fails { Error } {
+    place_after_write(project, file, archive, [], [])?
+}
+
+/// Creates an issue file, drawing IDs from `next_id` until one is unused in both `.zban/` and
+/// `.zban/archive/`. The complete file is hard linked into place, which fails rather than
+/// replacing a file (`ADR-CREATE-WITHOUT-HARD-LINKS`).
+pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, next_id: () -> str fails E)
+    -> RawFile needs { std.sys.Fs, std.sys.Random, Pause } fails { Error, E } {
+    let dir = if archive { project.archive_dir() } else { project.dir() }
+    let other = if archive { project.dir() } else { project.archive_dir() }
+    if archive { make_dir(dir)? }
+    let path: str = ""
+    {
+        // The temporary name goes before the directory is synced.
+        let staged = Staged { path: stage(dir, bytes)? }
+        defer discard(staged)
+        for _ in 0..MAX_ATTEMPTS {
+            let name = "${next_id()?}.md"
+            let target = std.path.join(dir, name)
+            if add_file(project, mut staged, target, std.path.join(other, name))? {
+                path = target
+                break
+            }
+        }
+    }
+    if path.is_empty() {
+        fail Error.new(.Io, "found no unused issue ID in $MAX_ATTEMPTS attempts")
+    }
+    // `.zban/` holds the entry of an archive created above.
+    let dirs: Vec<str> = if archive { [dir, other] } else { [dir] }
+    if sync_dirs(dirs) is .Some(failure) {
+        fail already_applied("created $path", .Io, sync_reason(failure), false)
+    }
+    RawFile { path, archived: archive, bytes: bytes.clone(), unreadable: .None }
+}
+
+/// Stages every file, then compares and renames all of them under the lock. Returns the paths.
+priv fn replace_files(project: Project, changes: Vec<Change>, moves: Vec<u64>) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    let staged: Vec<Staged> = []
+    defer discard_all(staged)
+    for change in changes {
+        staged.push(Staged { path: stage(parent_dir(change.file.path), change.bytes)? })
+        // A failure to keep the permissions is not worth failing for.
+        keep_mode(change.file.path, staged[staged.len() - 1].path)
+    }
+    let replaced: Vec<str> = []
+    let failed: Option<PathFailure> = .None
+    {
+        let lock = lock_project(project, .Exclusive)?
+        defer std.sys.Fs.close_quiet(move lock)
+        for change in changes { check_unchanged(change.file, false)? }
+        for i in 0..changes.len() {
+            let target = changes[i].file.path.clone()
+            let result = try std.sys.Fs.rename(staged[i].path, target)
+            if result is .Err(e) {
+                failed = .Some(PathFailure { path: target.clone(), kind: e.kind })
+                break
+            }
+            staged[i].renamed = true
+            replaced.push(target.clone())
+        }
+    }
+    finish_replacements(replaced, failed, moves)?
+    replaced
+}
+
+/// Syncs every directory that a replacement changed, even if a later rename failed.
+priv fn finish_replacements(replaced: Vec<str>, failed: Option<PathFailure>, moves: Vec<u64>)
+    needs { std.sys.Fs } fails { Error } {
+    let dirs: Vec<str> = []
+    for path in replaced {
+        let dir = parent_dir(path)
+        if !dirs.contains(dir) { dirs.push(dir) }
+    }
+    let unsynced = sync_dirs(dirs)
+    let reason: str = ""
+    if failed is .Some(failure) {
+        if replaced.is_empty() { fail Error.io(failure.path, failure.kind) }
+        reason = "cannot replace ${failure.path}: ${os_error(failure.kind)}"
+        if unsynced is .Some(sync) { reason.push(" and ${sync_reason(sync)}") }
+    } else if unsynced is .Some(sync) {
+        reason = sync_reason(sync)
+    } else {
+        return
+    }
+    let pending: Vec<u64> = []
+    for i in moves { if i < replaced.len() { pending.push(i) } }
+    fail already_applied("replaced ${written_paths(replaced, pending)}", .Io, reason, !pending.is_empty())
+}
+
+/// Only a standalone move can report a retryable conflict. An update has already saved the
+/// contents of every file in `written`, and `later` lists the moves still to come.
+priv fn place_after_write(project: Project, file: RawFile, archive: bool, written: Vec<str>, later: Vec<u64>)
+    -> RawFile needs { std.sys.Fs, Pause } fails { Error } {
+    let placed = try {
+        Pause.at(file.path)?
+        move_file(project, file, archive, !written.is_empty())?
+    } catch {
+        e => {
+            if written.is_empty() { fail e }
+            fail already_applied(
+                "wrote ${written_paths(written, later)}",
+                e.code,
+                "then the move failed: ${e.message}",
+                true,
+            )
+        }
+    }
+    if placed.archived != file.archived {
+        // The destination first: a power loss before the source is synced can then leave both
+        // names, but never none.
+        if sync_dirs([parent_dir(placed.path), parent_dir(file.path)]) is .Some(failure) {
+            let moved = "moved ${file.path} to ${placed.path}"
+            let done: str = if written.is_empty() {
+                moved
+            } else if written.len() == 1 {
+                "wrote and $moved"
+            } else {
+                "wrote ${written_paths(written, later)} and $moved"
+            }
+            fail already_applied(done, .Io, sync_reason(failure), !later.is_empty())
+        }
+    }
+    placed
+}
+
+/// The locked part of a move: check the target and the source, then rename.
+priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bool) -> RawFile
+    needs { std.sys.Fs } fails { Error } {
+    let lock = lock_project(project, .Exclusive)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let .Some(target) = project.destination(file, archive)? else { return file.clone() }
+    check_unchanged(file, is_written)?
+    make_dir(parent_dir(target))?
+    try { std.sys.Fs.rename(file.path, target)? } catch {
+        e => {
+            if e.kind is .NotFound && is_missing(file.path) { fail source_error(file, is_written, e.kind) }
+            fail Error.io(target, e.kind)
+        }
+    }
+    RawFile { path: target, archived: archive, bytes: file.bytes.clone(), unreadable: .None }
+}
+
+/// Gives `staged` the name `target`, or returns `false`, changing nothing, when `target` or
+/// `twin` is taken. Where the file system has no hard links, it checks both names and renames
+/// under the exclusive lock, so that no other zban process takes the name in between.
+priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -> bool
+    needs { std.sys.Fs, std.sys.Random } fails { Error } {
+    if is_taken(twin) { return false }
+    let from = std.path.OsPath.from_str(staged.path)
+    let linked = try std.sys.Fs.link_os(from, std.path.OsPath.from_str(target))
+    let .Err(refused) = linked else { return true }
+    if refused.kind is .Exists { return false }
+    if !is_link_unsupported(refused.kind, parent_dir(target)) { fail Error.io(target, refused.kind) }
+    let lock = lock_project(project, .Exclusive)?
+    defer std.sys.Fs.close_quiet(move lock)
+    if is_taken(target) || is_taken(twin) { return false }
+    try { std.sys.Fs.rename(staged.path, target)? } catch { e => fail Error.io(target, e.kind) }
+    staged.renamed = true
+    true
+}
+
+/// Whether a hard link in `dir` failed because the file system has none: unsupported, or `EPERM`
+/// on Linux. `std.sys.Fs` reports both `EPERM` and `EACCES` as `Denied`. Both names are in `dir`,
+/// so a permission that refuses the link with `EACCES` also refuses a new file there. When `dir`
+/// still accepts a new file, only `EPERM` is left, except under a security module that has a
+/// separate rule for links.
+priv fn is_link_unsupported(kind: std.sys.IoKind, dir: str) -> bool
+    needs { std.sys.Fs, std.sys.Random } {
+    if is_unsupported(kind) { return true }
+    if !(kind is .Denied && std.os.target() is .Linux) { return false }
+    let probe = try {
+        let path = temporary_path(dir)?
+        std.sys.Fs.close_quiet(std.sys.Fs.open(path, .CreateNew)?)
+        path
+    } catch {
+        Error { .. } | std.sys.IoError { .. } => return false
+    }
+    let _ = try std.sys.Fs.remove(probe)
+    true
+}
+
+/// Writes `bytes` to a new temporary file in `dir` and syncs it. Returns its path.
+priv fn stage(dir: str, bytes: Vec<u8>) -> str
+    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    for _ in 0..MAX_ATTEMPTS {
+        let path = temporary_path(dir)?
+        let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, NEW_FILE_MODE)
+        match move opened {
+            .Ok(fd) => {
+                errdefer { let _ = try std.sys.Fs.remove(path) }
+                write_synced(move fd, bytes, path)?
+                Pause.at(path)?
+                return path
+            }
+            .Err(e) => if !(e.kind is .Exists) { fail Error.io(path, e.kind) }
+        }
+    }
+    fail Error.new(.Io, "found no unused temporary name in $dir in $MAX_ATTEMPTS attempts")
+}
+
+priv fn write_synced(move fd: std.os.Fd, bytes: Vec<u8>, path: str) needs { std.sys.Fs } fails { Error } {
+    defer std.sys.Fs.close_quiet(move fd)
+    try {
+        std.sys.Fs.write_all(fd, bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch {
+        e => fail Error.io(path, e.kind)
+    }
+}
+
+priv fn temporary_path(dir: str) -> str needs { std.sys.Random } fails { Error } {
+    let random = try { std.sys.Random.bytes(8)? } catch {
+        e => fail Error.new(
+            .Io,
+            "cannot read operating-system randomness: ${e.message()} (os error ${e.code})",
+        )
+    }
+    std.path.join(dir, ".zban-${std.enc.hex_str(random)}.tmp")
+}
+
+priv fn discard(staged: Staged) needs { std.sys.Fs } {
+    if !staged.renamed { let _ = try std.sys.Fs.remove(staged.path) }
+}
+
+priv fn discard_all(staged: Vec<Staged>) needs { std.sys.Fs } {
+    for one in staged { discard(one) }
+}
+
+priv fn keep_mode(from: str, to: str) needs { std.sys.Fs } {
+    let _ = try {
+        let mode = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(from))?.mode
+        // An in-memory file system tracks no permissions and reports 0.
+        if mode != 0 {
+            let fd = std.sys.Fs.open(to, .Read)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.set_file_mode(fd, mode.to_u32())?
+        }
+    }
+}
+
+/// Opens `.zban/` and takes the advisory lock `how` on it, waiting for a conflicting holder.
+/// Closing the descriptor releases it. Where the file system has no advisory locks, the step runs
+/// unlocked, which leaves the byte comparison as the only guard (`ADR-WRITE-LOCK`). Locks on
+/// separate descriptors conflict within one process, so a holder must not lock again.
+priv fn lock_project(project: Project, how: std.os.FlockMode) -> std.os.Fd
+    needs { std.sys.Fs } fails { Error } {
+    let dir = project.dir()
+    let opened = try std.sys.Fs.open(dir, .Read)
+    let fd = match move opened {
+        .Ok(fd) => fd
+        .Err(e) => fail Error.io(dir, e.kind)
+    }
+    let locked = try std.sys.Fs.lock(fd, how)
+    if locked is .Err(e) && !is_unsupported(e.kind) {
+        std.sys.Fs.close_quiet(move fd)
+        fail Error.io(dir, e.kind)
+    }
+    fd
+}
+
+/// Syncs each directory, up to the first failure other than a missing directory sync.
+priv fn sync_dirs(dirs: Vec<str>) -> Option<PathFailure> needs { std.sys.Fs } {
+    for dir in dirs {
+        let synced = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))
+        if synced is .Err(e) && !is_unsupported(e.kind) && !(e.kind is .Invalid) {
+            return .Some(PathFailure { path: dir.clone(), kind: e.kind })
+        }
+    }
+    .None
+}
+
+/// Compares a file with the bytes read or just written.
+priv fn check_unchanged(file: RawFile, is_written: bool) needs { std.sys.Fs } fails { Error } {
+    let current = try { std.sys.Fs.read(file.path)? } catch {
+        e => fail source_error(file, is_written, e.kind)
+    }
+    if current == file.bytes { return }
+    if is_written { fail Error.new(.Io, "${file.path} changed after it was written") }
+    fail conflict(file, "changed")
+}
+
+priv fn source_error(file: RawFile, is_written: bool, kind: std.sys.IoKind) -> Error {
+    if !is_written && kind is .NotFound { return conflict(file, "was moved or deleted") }
+    Error.io(file.path, kind)
+}
+
+priv fn conflict(file: RawFile, what: str) -> Error {
+    Error.new(.Conflict, "${file.path} $what since it was read; show the issue again and retry")
+}
+
+priv fn already_applied(done: str, code: ErrorCode, reason: str, needs_repair: bool) -> Error {
+    let repair: str = if needs_repair {
+        ". Run `zban check` to find misplaced files and `zban check --fix` to move them"
+    } else {
+        ""
+    }
+    Error.new(
+        code,
+        "$done, but $reason$repair. To avoid duplicating changes already applied, do not repeat the command",
+    )
+}
+
+priv fn sync_reason(failure: PathFailure) -> str {
+    "cannot sync ${failure.path}: ${os_error(failure.kind)}. A power loss may undo the change"
+}
+
+/// The paths as a list that marks those whose move is pending.
+priv fn written_paths(paths: Vec<str>, pending: Vec<u64>) -> str {
+    let names: Vec<str> = []
+    for i in 0..paths.len() {
+        let mark: str = if pending.contains(i) { " (move pending)" } else { "" }
+        names.push("${paths[i]}$mark")
+    }
+    std.text.join(names, ", ")
+}
+
+/// An `io` error that names the path it concerns.
+pub fn Error.io(path: str, kind: std.sys.IoKind) -> Error {
+    Error.new(.Io, "$path: ${os_error(kind)}")
+}
+
+/// The error as Rust prints it, such as `No such file or directory (os error 2)`. `std.sys.Fs`
+/// reports `EPERM` as `EACCES`, so that one reads `Permission denied (os error 13)`.
+pub fn os_error(kind: std.sys.IoKind) -> str {
+    let code: i32 = match kind {
+        .NotFound => std.os.ENOENT
+        .Denied => std.os.EACCES
+        .Exists => std.os.EEXIST
+        .NotDir => std.os.ENOTDIR
+        .IsDir => std.os.EISDIR
+        .Invalid => std.os.EINVAL
+        .NotEmpty => std.os.ENOTEMPTY
+        .TimedOut => std.os.ETIMEDOUT
+        .BrokenPipe => std.os.EPIPE
+        .WouldBlock => std.os.EAGAIN
+        .Other { code } => code
+        .UnexpectedEof => return kind.message()
+    }
+    "${(std.os.Errno { code }).message()} (os error $code)"
+}
+
+/// Whether the file system does not support the call: `ENOSYS` or `ENOTSUP`, or macOS's separate
+/// `EOPNOTSUPP`, which std does not name.
+priv fn is_unsupported(kind: std.sys.IoKind) -> bool {
+    match kind {
+        .Other { code } => code == std.os.ENOSYS || code == std.os.ENOTSUP
+            || (code == 102 && std.os.target() is .MacOs)
+        _ => false
+    }
+}
+
+priv fn config_path(root: str) -> str {
+    std.path.join(std.path.join(root, DIR), CONFIG)
+}
+
+priv fn parent_dir(path: str) -> str { std.path.parent(path) ?? "." }
+
+priv fn make_dir(dir: str) needs { std.sys.Fs } fails { Error } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { e => fail Error.io(dir, e.kind) }
+}
+
+priv fn is_taken(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+priv fn is_missing(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
+
+/// Whether `path` is a regular file, or a link to one.
+priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
+    is_file_behind(std.path.OsPath.from_str(path))
+}
+
+priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat_follow_os(path)
+    found is .Ok(stat) && stat.kind is .File
+}
+
+/// Every `*.md` file is an issue, whatever its name.
+priv fn is_issue_kind(entry: Listed) -> bool needs { std.sys.Fs } {
+    match entry.kind {
+        .File => true
+        .Dir => false
+        .Symlink | .Other => is_file_behind(entry.raw)
+    }
+}
+
+/// Whether `entry` is a file named like a staged one, `.zban-*.tmp`.
+priv fn is_temporary_file(entry: Listed) -> bool {
+    entry.kind is .File && entry.name.len() >= 10 && entry.name.starts_with(".zban-")
+        && entry.name.ends_with(".tmp")
+}
+
+/// The entries of `dir`. A missing archive has none.
+priv fn list_directory(dir: str, archived: bool) -> Vec<Listed> needs { std.sys.Fs } fails { Error } {
+    let out: Vec<Listed> = []
+    let listed = try std.sys.Fs.list_lossless(dir)
+    match listed {
+        .Ok(listing) => {
+            for entry in listing.entries {
+                let path = std.path.join(dir, entry.name)
+                let raw = std.path.OsPath.from_str(path)
+                out.push(Listed { raw, path, name: entry.name.clone(), archived, kind: entry.kind })
+            }
+            for name in listing.invalid {
+                let raw = std.path.OsPath.from_str(dir).join(name)
+                let kind = match try std.sys.Fs.stat_os(raw) {
+                    .Ok(stat) => stat.kind
+                    .Err(_) => std.sys.FileKind.Other
+                }
+                let shown = std.path.OsPath.from_bytes(name).to_str_lossy()
+                out.push(Listed { raw, path: std.path.join(dir, shown), name: shown, archived, kind })
+            }
+        }
+        .Err(e) => if !(archived && e.kind is .NotFound) { fail Error.io(dir, e.kind) }
+    }
+    out
+}
+
+priv fn read_listed(entry: Listed) -> RawFile needs { std.sys.Fs } {
+    let read = try std.sys.Fs.read_os(entry.raw)
+    match move read {
+        .Ok(bytes) => RawFile { path: entry.path.clone(), archived: entry.archived, bytes, unreadable: .None }
+        .Err(e) => RawFile {
+            path: entry.path.clone()
+            archived: entry.archived
+            bytes: []
+            unreadable: .Some(os_error(e.kind))
+        }
+    }
+}
+
+/// Orders by path one component at a time, as Rust does: `archive/x.md` sorts at `archive`.
+priv fn path_order(a: Listed, b: Listed) -> Ordering {
+    let first_a: str = if a.archived { ARCHIVE } else { a.name.clone() }
+    let first_b: str = if b.archived { ARCHIVE } else { b.name.clone() }
+    let first = first_a.cmp(first_b)
+    if first is .Equal { a.name.cmp(b.name) } else { first }
 }

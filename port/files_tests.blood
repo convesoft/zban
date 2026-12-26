@@ -1,0 +1,797 @@
+namespace zban
+
+priv const HOME: str = "/p/.zban"
+priv const ADVICE: str = "To avoid duplicating changes already applied, do not repeat the command"
+priv const REPAIR: str = "Run `zban check` to find misplaced files and `zban check --fix` to move them"
+priv const EIO_TEXT: str = "Input/output error (os error 5)"
+
+/// Random bytes that differ on every draw, so that a batch gets distinct temporary names.
+priv layer CountingRandom(): std.sys.Random {
+    let drawn: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        std.rand.stream_bytes(drawn.fetch_add(1, .Relaxed), n)
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Call { Rename, SyncDir, SyncFile, WriteFile, Lock, Link, LinkAndCreate, List }
+
+/// Fails each `call` whose path ends with `path`. File descriptors carry no path.
+priv struct Fault {
+    call: Call
+    path: str = ""
+    kind: std.sys.IoKind
+}
+
+priv fn inject(fault: Fault, call: Call, path: str) fails { std.sys.IoError } {
+    if fault.call == call && path.ends_with(fault.path) { fail std.sys.io(fault.kind, path) }
+}
+
+priv layer FaultyFs(move fault: Fault): std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        inject(fault, .Rename, to)?
+        std.sys.Fs.rename(from, to)?
+    }
+    fn sync_dir_os(dir: std.path.OsPath) fails { std.sys.IoError } {
+        inject(fault, .SyncDir, dir.to_str_lossy())?
+        std.sys.Fs.sync_dir_os(dir)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        inject(fault, .SyncFile, "")?
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        inject(fault, .WriteFile, "")?
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    fn lock(fd: std.os.Fd, how: std.os.FlockMode) fails { std.sys.IoError } {
+        inject(fault, .Lock, "")?
+        std.sys.Fs.lock(fd, how)?
+    }
+    fn list_lossless(dir: str) -> std.os.DirListing fails { std.sys.IoError } {
+        inject(fault, .List, dir)?
+        std.sys.Fs.list_lossless(dir)?
+    }
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        inject(fault, .Link, to.to_str_lossy())?
+        inject(fault, .LinkAndCreate, to.to_str_lossy())?
+        std.sys.Fs.link_os(from, to)?
+    }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if how is .CreateNew { inject(fault, .LinkAndCreate, "")? }
+        std.sys.Fs.open(path, how)?
+    }
+    ..
+}
+
+/// What another program does while a write pauses at a path that ends with `at`: it writes
+/// `text` to `path`, or removes `path` when `text` is `.None`.
+priv struct Meddling {
+    at: str
+    path: str
+    text: Option<str>
+}
+
+priv layer Pause.Meddle(move meddling: Meddling): Pause needs { std.sys.Fs } {
+    fn at(path: str) fails { Error } { meddle(meddling, path)? }
+}
+
+priv fn meddle(meddling: Meddling, path: str) needs { std.sys.Fs } fails { Error } {
+    if !path.ends_with(meddling.at) { return }
+    try {
+        match meddling.text {
+            .Some(text) => put(meddling.path, text)?
+            .None => std.sys.Fs.remove(meddling.path)?
+        }
+    } catch { e => fail Error.io(path, e.kind) }
+}
+
+@derive(Copy, Eq)
+priv enum Held { Free, Shared, Exclusive }
+
+/// Checks with a second descriptor which lock on `dir` each call runs under, and fails the call
+/// with `EBUSY` when it is another one than `ADR-WRITE-LOCK` and `ADR-DIRECTORY-SYNC` require.
+priv layer LockWitnessFs(move dir: str): std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        expect_lock(dir, .Exclusive)?
+        std.sys.Fs.rename(from, to)?
+    }
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        expect_lock(dir, .Exclusive)?
+        std.sys.Fs.read(path)?
+    }
+    fn list_lossless(path: str) -> std.os.DirListing fails { std.sys.IoError } {
+        expect_lock(dir, .Shared)?
+        std.sys.Fs.list_lossless(path)?
+    }
+    fn read_into_os(path: std.path.OsPath, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        expect_lock(dir, .Shared)?
+        std.sys.Fs.read_into_os(path, mut into)?
+    }
+    fn sync_dir_os(path: std.path.OsPath) fails { std.sys.IoError } {
+        expect_lock(dir, .Free)?
+        std.sys.Fs.sync_dir_os(path)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        expect_lock(dir, .Free)?
+        std.sys.Fs.sync(fd, how)?
+    }
+    ..
+}
+
+priv fn can_lock(dir: str, how: std.os.FlockMode) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(dir, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let taken = try std.sys.Fs.lock(fd, how)
+    taken.is_ok()
+}
+
+priv fn expect_lock(dir: str, want: Held) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let held: Held = if can_lock(dir, .ExclusiveNonBlocking)? {
+        .Free
+    } else if can_lock(dir, .SharedNonBlocking)? {
+        .Shared
+    } else {
+        .Exclusive
+    }
+    if held != want { fail std.sys.io_of(std.os.EBUSY, dir) }
+}
+
+/// Logs each call that `src/store.rs` orders.
+priv layer TraceFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        trace(log, "write")
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        trace(log, "sync")
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn lock(fd: std.os.Fd, how: std.os.FlockMode) fails { std.sys.IoError } {
+        trace(log, if how is .Exclusive { "lock" } else { "share" })
+        std.sys.Fs.lock(fd, how)?
+    }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        trace(log, "close")
+        std.sys.Fs.close(move fd)?
+    }
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        trace(log, "read ${leaf(path)}")
+        std.sys.Fs.read(path)?
+    }
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        trace(log, "rename ${leaf(to)}")
+        std.sys.Fs.rename(from, to)?
+    }
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        trace(log, "link ${leaf(to.to_str_lossy())}")
+        std.sys.Fs.link_os(from, to)?
+    }
+    fn remove(path: str) fails { std.sys.IoError } {
+        trace(log, "remove temporary")
+        std.sys.Fs.remove(path)?
+    }
+    fn sync_dir_os(dir: std.path.OsPath) fails { std.sys.IoError } {
+        trace(log, "syncdir ${leaf(dir.to_str_lossy())}")
+        std.sys.Fs.sync_dir_os(dir)?
+    }
+    ..
+}
+
+priv fn trace(log: std.sync.Shared<std.sync.Mutex<str>>, call: str) {
+    std.sync.Shared.with_mutex(log) { mut text => text.push("$call\n") }
+}
+
+priv fn trace_text(log: std.sync.Shared<std.sync.Mutex<str>>) -> str {
+    std.sync.Shared.with_mutex(log) { mut text => text.clone() }
+}
+
+priv fn leaf(path: str) -> str { std.path.file_name(path) ?? path.clone() }
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// The text of a file, or `-` when it is missing.
+priv fn text_at(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "-" }
+
+/// A project at `/p` with open issues `a` and `b` and the closed issue `c`.
+priv fn sample() -> Project needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$HOME/archive")?
+    put("$HOME/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+    put("$HOME/a.md", "old a")?
+    put("$HOME/b.md", "old b")?
+    put("$HOME/archive/c.md", "old c")?
+    Project { root: "/p", prefix: "zb" }
+}
+
+priv fn file_of(name: str, archived: bool) -> RawFile {
+    let path: str = if archived { "$HOME/archive/$name.md" } else { "$HOME/$name.md" }
+    RawFile { path, archived, bytes: std.bytes.of_str("old $name"), unreadable: .None }
+}
+
+/// The change of a sample issue to its `new` text.
+priv fn change_of(name: str, archived: bool, archive: bool) -> Change {
+    Change { file: file_of(name, archived), bytes: std.bytes.of_str("new $name"), archive }
+}
+
+/// Closes `a`, edits `b` in place and reopens `c`.
+priv fn batch() -> Vec<Change> {
+    [change_of("a", false, true), change_of("b", false, false), change_of("c", true, false)]
+}
+
+priv fn update_result(project: Project, changes: Vec<Change>) -> str
+    needs { std.sys.Fs, std.sys.Random, Pause } {
+    try {
+        let written = project.replace_and_place(changes)?
+        let paths: Vec<str> = []
+        for file in written { paths.push("${file.path} ${std.bytes.to_str(file.bytes) ?? "?"}") }
+        std.text.join(paths, ", ")
+    } catch { e => "${e.code.as_str()}: ${e.message}" }
+}
+
+priv fn place_result(project: Project, file: RawFile, archive: bool) -> str needs { std.sys.Fs, Pause } {
+    try { project.place(file, archive)?.path.clone() } catch { e => "${e.code.as_str()}: ${e.message}" }
+}
+
+priv fn create_result(project: Project, archive: bool, ids: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Random, Pause } {
+    let drawn: u64 = 0
+    try {
+        let file = project.create_file<NotFound>(std.bytes.of_str("new"), archive) { =>
+            drawn += 1
+            ids.get(drawn - 1)?
+        }?
+        file.path.clone()
+    } catch {
+        Error { code, message } => "${code.as_str()}: $message"
+        NotFound { .. } => "ran out of IDs"
+    }
+}
+
+/// Every file of the project as `path=text` in name order, without the configuration.
+priv fn state() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for dir in [HOME, "$HOME/archive"] {
+        let entries = std.sys.Fs.list(dir)?
+        entries.sort_by { a, b => a.name.cmp(b.name) }
+        for entry in entries {
+            if entry.kind is .File && entry.name != "config.toml" {
+                let text = text_at("$dir/${entry.name}")
+                out.push(if dir == HOME { "${entry.name}=$text" } else { "archive/${entry.name}=$text" })
+            }
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+priv const OLD: str = "a.md=old a, b.md=old b, archive/c.md=old c"
+priv const NEW: str = "b.md=new b, c.md=new c, archive/a.md=new a"
+
+test "discover finds the nearest project above a directory" {
+    provide { std.sys.MemFs } {
+        let _ = sample()?
+        std.sys.Fs.make_dir_all("/p/deep/er")?
+        let found = Project.discover("/p/deep/er")?
+        assert found == Project { root: "/p", prefix: "zb" }
+        std.sys.Fs.make_dir_all("/q")?
+        let outside = try Project.discover("/q")
+        assert outside is .Err(e) && e == Error.new(
+            .ProjectNotFound,
+            "no .zban/config.toml in /q or any parent directory; run `zban init` to create a project",
+        )
+        let missing = try Project.discover("/none")
+        assert missing is .Err(e) && e.message == "/none: No such file or directory (os error 2)"
+        put("$HOME/config.toml", "format_version = 1\n")?
+        let invalid = try Project.discover("/p")
+        assert invalid is .Err(e) && e == Error.new(.InvalidConfig, "$HOME/config.toml: missing key `prefix`")
+        std.sys.Fs.write("$HOME/config.toml", [255])?
+        let binary = try Project.open("/p")
+        assert binary is .Err(e) && e == Error.new(.InvalidConfig, "$HOME/config.toml: not valid UTF-8")
+    }
+}
+
+test "load reads issues in path order and lists temporary files" {
+    provide { std.sys.MemFs } {
+        let project = sample()?
+        put("$HOME/archive-note.md", "x")?
+        put("$HOME/.zban-0123456789abcdef.tmp", "")?
+        put("$HOME/.zban-.tmp", "")?
+        put("$HOME/.zban-tmp", "")?
+        std.sys.Fs.make_dir_all("$HOME/dir.md")?
+        let loaded = project.load()?
+        let paths: Vec<str> = []
+        for file in loaded.issues { paths.push(file.path.clone()) }
+        assert std.text.join(paths, " ")
+            == "$HOME/a.md $HOME/archive/c.md $HOME/archive-note.md $HOME/b.md"
+        assert loaded.issues[1] == file_of("c", true)
+        assert std.text.join(loaded.temporary, " ") == "$HOME/.zban-.tmp $HOME/.zban-0123456789abcdef.tmp"
+        std.sys.Fs.remove_tree("$HOME/archive")?
+        assert project.load()?.issues.len() == 3
+        provide { FaultyFs(Fault { call: .List, kind: .Denied }) } {
+            let refused = try project.load()
+            assert refused is .Err(e) && e.message == "$HOME: Permission denied (os error 13)"
+        }
+    }
+}
+
+test "a batch closes, edits and reopens issues" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        assert update_result(project, batch())
+            == "$HOME/archive/a.md new a, $HOME/b.md new b, $HOME/c.md new c"
+        assert state()? == NEW
+        assert update_result(project, []) == ""
+    }
+}
+
+test "closing an issue creates the archive" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        std.sys.Fs.remove_tree("$HOME/archive")?
+        assert update_result(project, [change_of("a", false, true)]) == "$HOME/archive/a.md new a"
+    }
+}
+
+test "an update makes its calls in the order of the Rust store" {
+    let log = std.sync.Shared.new_mutex<str>("")
+    defer std.sync.Shared.release_mutex(move log)
+    provide { std.sys.MemFs } {
+        let project = sample()?
+        provide { TraceFs(log.share()), CountingRandom, Pause.Off } {
+            let _ = project.replace_and_place([change_of("a", false, true), change_of("b", false, false)])?
+        }
+    }
+    assert trace_text(log) == """
+        write
+        sync
+        close
+        write
+        sync
+        close
+        lock
+        read a.md
+        read b.md
+        rename a.md
+        rename b.md
+        close
+        syncdir .zban
+        lock
+        read a.md
+        rename a.md
+        close
+        syncdir archive
+        syncdir .zban
+
+        """
+}
+
+test "a file changed since it was read fails the batch with conflict before any rename" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        put("$HOME/b.md", "theirs")?
+        assert update_result(project, batch())
+            == "conflict: $HOME/b.md changed since it was read; show the issue again and retry"
+        assert state()? == "a.md=old a, b.md=theirs, archive/c.md=old c"
+    }
+}
+
+test "a file that vanished since it was read fails the batch with conflict" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        std.sys.Fs.remove("$HOME/b.md")?
+        assert update_result(project, batch())
+            == "conflict: $HOME/b.md was moved or deleted since it was read; show the issue again and retry"
+        assert state()? == "a.md=old a, archive/c.md=old c"
+    }
+}
+
+test "a file changed while a write is staged is a conflict" {
+    provide { std.sys.MemFs, CountingRandom } {
+        let project = sample()?
+        let theirs = Meddling { at: ".tmp", path: "$HOME/a.md", text: .Some("theirs") }
+        provide { Pause.Meddle(theirs) } {
+            assert update_result(project, batch()).starts_with("conflict: $HOME/a.md changed since")
+        }
+        assert state()? == "a.md=theirs, b.md=old b, archive/c.md=old c"
+    }
+}
+
+test "a taken destination is refused before anything is written" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        put("$HOME/archive/a.md", "other")?
+        let want = "ambiguous_id: $HOME/a.md cannot move to $HOME/archive/a.md, which already exists; keep one of the two files"
+        assert update_result(project, batch()) == want
+        assert place_result(project, file_of("a", false), true) == want
+        assert state()? == "a.md=old a, b.md=old b, archive/a.md=other, archive/c.md=old c"
+    }
+}
+
+test "a batch that names one file twice writes nothing" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        assert update_result(project, [change_of("a", false, false), change_of("a", false, true)])
+            == "io: internal error: one write names $HOME/a.md twice; nothing was written"
+        assert state()? == OLD
+    }
+}
+
+test "a move that fails after the write names the written files" {
+    provide { std.sys.MemFs, CountingRandom } {
+        let project = sample()?
+        // Changed between the replacement and the move.
+        provide { Pause.Meddle(Meddling { at: "a.md", path: "$HOME/a.md", text: .Some("theirs") }) } {
+            assert update_result(project, batch())
+                == "io: wrote $HOME/a.md, $HOME/b.md, $HOME/archive/c.md (move pending), but then the move failed: $HOME/a.md changed after it was written. $REPAIR. $ADVICE"
+        }
+        assert state()? == "a.md=theirs, b.md=new b, archive/c.md=new c"
+    }
+    provide { std.sys.MemFs, CountingRandom } {
+        let project = sample()?
+        provide { Pause.Meddle(Meddling { at: "a.md", path: "$HOME/a.md", text: .None }) } {
+            assert update_result(project, [change_of("a", false, true)])
+                == "io: wrote $HOME/a.md, but then the move failed: $HOME/a.md: No such file or directory (os error 2). $REPAIR. $ADVICE"
+        }
+    }
+    provide { std.sys.MemFs, CountingRandom } {
+        let project = sample()?
+        let taken = Meddling { at: "a.md", path: "$HOME/archive/a.md", text: .Some("other") }
+        provide { Pause.Meddle(taken) } {
+            assert update_result(project, [change_of("a", false, true)])
+                == "ambiguous_id: wrote $HOME/a.md, but then the move failed: $HOME/a.md cannot move to $HOME/archive/a.md, which already exists; keep one of the two files. $REPAIR. $ADVICE"
+        }
+        assert text_at("$HOME/archive/a.md") == "other"
+        assert text_at("$HOME/a.md") == "new a"
+    }
+}
+
+test "a stale standalone move is a conflict" {
+    provide { std.sys.MemFs } {
+        let project = sample()?
+        provide { Pause.Meddle(Meddling { at: "a.md", path: "$HOME/a.md", text: .Some("theirs") }) } {
+            assert place_result(project, file_of("a", false), true)
+                == "conflict: $HOME/a.md changed since it was read; show the issue again and retry"
+        }
+        provide { Pause.Meddle(Meddling { at: "b.md", path: "$HOME/b.md", text: .None }) } {
+            assert place_result(project, file_of("b", false), true)
+                == "conflict: $HOME/b.md was moved or deleted since it was read; show the issue again and retry"
+        }
+        provide { Pause.Off } {
+            assert place_result(project, file_of("c", true), true) == "$HOME/archive/c.md"
+            assert place_result(project, file_of("c", true), false) == "$HOME/c.md"
+        }
+        assert state()? == "a.md=theirs, c.md=old c"
+    }
+}
+
+test "a rename that fails midway lists the replaced files and syncs them" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) }) } {
+            assert update_result(project, batch())
+                == "io: replaced $HOME/a.md (move pending), but cannot replace $HOME/b.md: $EIO_TEXT. $REPAIR. $ADVICE"
+        }
+        assert state()? == "a.md=new a, b.md=old b, archive/c.md=old c"
+    }
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide {
+            FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) })
+        } {
+            // The first rename fails, so nothing was applied and a retry is safe.
+            assert update_result(project, [change_of("b", false, false), change_of("a", false, false)])
+                == "io: $HOME/b.md: $EIO_TEXT"
+        }
+        assert state()? == OLD
+        assert update_result(project, batch()).ends_with("$HOME/c.md new c")
+    }
+}
+
+test "a failed rename and a failed directory sync are reported together" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide {
+            FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) })
+        } {
+            provide { FaultyFs(Fault { call: .SyncDir, path: ".zban", kind: .Other(std.os.ENOSPC) }) } {
+                assert update_result(project, [change_of("a", false, false), change_of("b", false, false)])
+                    == "io: replaced $HOME/a.md, but cannot replace $HOME/b.md: $EIO_TEXT and cannot sync $HOME: No space left on device (os error 28). A power loss may undo the change. $ADVICE"
+            }
+        }
+    }
+}
+
+test "a failed directory sync names what was applied" {
+    let lost = "cannot sync $HOME: $EIO_TEXT. A power loss may undo the change"
+    let lost_archive = "cannot sync $HOME/archive: $EIO_TEXT. A power loss may undo the change"
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .SyncDir, path: ".zban", kind: .Other(std.os.EIO) }) } {
+            assert update_result(project, batch())
+                == "io: replaced $HOME/a.md (move pending), $HOME/b.md, $HOME/archive/c.md (move pending), but $lost. $REPAIR. $ADVICE"
+        }
+        provide { FaultyFs(Fault { call: .SyncDir, path: "archive", kind: .Other(std.os.EIO) }) } {
+            assert place_result(project, RawFile { bytes: std.bytes.of_str("new a"), ..file_of("a", false) }, true)
+                == "io: moved $HOME/a.md to $HOME/archive/a.md, but $lost_archive. $ADVICE"
+            assert update_result(project, [change_of("b", false, false)])
+                == "conflict: $HOME/b.md changed since it was read; show the issue again and retry"
+        }
+    }
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .SyncDir, path: "archive", kind: .Other(std.os.EIO) }) } {
+            assert update_result(project, [change_of("a", false, true)])
+                == "io: wrote and moved $HOME/a.md to $HOME/archive/a.md, but $lost_archive. $ADVICE"
+            assert create_result(project, true, ["n"])
+                == "io: created $HOME/archive/n.md, but $lost_archive. $ADVICE"
+        }
+    }
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .SyncDir, path: "archive", kind: .Other(std.os.EIO) }) } {
+            assert update_result(project, [change_of("a", false, true), change_of("b", false, true)])
+                == "io: wrote $HOME/a.md, $HOME/b.md (move pending) and moved $HOME/a.md to $HOME/archive/a.md, but $lost_archive. $REPAIR. $ADVICE"
+        }
+    }
+}
+
+test "a missing directory sync is ignored" {
+    let kinds: Vec<std.sys.IoKind> = [.Invalid, .Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
+    for kind in kinds {
+        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+            let project = sample()?
+            provide { FaultyFs(Fault { call: .SyncDir, kind }) } { let _ = project.replace_and_place(batch())? }
+            assert state()? == NEW
+        }
+    }
+}
+
+test "a failed write or file sync replaces nothing and leaves no temporary file" {
+    let calls: Vec<Call> = [.WriteFile, .SyncFile]
+    for call in calls {
+        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+            let project = sample()?
+            provide { FaultyFs(Fault { call, kind: .Other(std.os.ENOSPC) }) } {
+                let failed = update_result(project, batch())
+                assert failed.starts_with("io: $HOME/.zban-")
+                assert failed.ends_with(".tmp: No space left on device (os error 28)")
+                assert create_result(project, false, ["n"]).starts_with("io: $HOME/.zban-")
+            }
+            assert state()? == OLD
+            assert update_result(project, batch()).ends_with("$HOME/c.md new c")
+        }
+    }
+}
+
+test "a file system without locks still compares bytes" {
+    let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
+    for kind in kinds {
+        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+            let project = sample()?
+            provide { FaultyFs(Fault { call: .Lock, kind }) } {
+                assert project.load()?.issues.len() == 3
+                put("$HOME/b.md", "theirs")?
+                assert update_result(project, batch()).starts_with("conflict: ")
+                put("$HOME/b.md", "old b")?
+                assert update_result(project, batch()).ends_with("$HOME/c.md new c")
+            }
+        }
+    }
+}
+
+test "any other lock error stops the read or write" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .Lock, kind: .Other(std.os.EIO) }) } {
+            assert update_result(project, batch()) == "io: $HOME: $EIO_TEXT"
+            assert place_result(project, file_of("a", false), true) == "io: $HOME: $EIO_TEXT"
+            let loaded = try project.load()
+            assert loaded is .Err(e) && e.message == "$HOME: $EIO_TEXT"
+        }
+        assert state()? == OLD
+    }
+}
+
+test "comparisons and renames hold the exclusive lock, reads the shared one, syncs none" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { LockWitnessFs(HOME.clone()) } {
+            for file in project.load()?.issues { assert file.unreadable is .None }
+            assert update_result(project, batch()).ends_with("$HOME/c.md new c")
+        }
+    }
+}
+
+test "create links a complete file into place and never takes a used name" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        assert create_result(project, false, ["a", "c", "n"]) == "$HOME/n.md"
+        assert create_result(project, true, ["a", "c", "m"]) == "$HOME/archive/m.md"
+        assert state()? == "a.md=old a, b.md=old b, n.md=new, archive/c.md=old c, archive/m.md=new"
+        let used: Vec<str> = Vec.filled<str>(100, "a")
+        assert create_result(project, false, used) == "io: found no unused issue ID in 100 attempts"
+        assert create_result(project, false, []) == "ran out of IDs"
+        assert project.load()?.temporary.is_empty()
+    }
+}
+
+test "create renames under the lock only where hard links are unsupported" {
+    // `Denied` with a writable directory is what `EPERM` looks like through `std.sys.Fs`.
+    let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS), .Denied]
+    for kind in kinds {
+        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+            let project = sample()?
+            provide { FaultyFs(Fault { call: .Link, kind }), LockWitnessFs(HOME.clone()) } {
+                assert create_result(project, false, ["a", "c", "n"]) == "$HOME/n.md"
+            }
+            assert state()? == "a.md=old a, b.md=old b, n.md=new, archive/c.md=old c"
+        }
+    }
+}
+
+test "create reports a refused hard link" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .LinkAndCreate, kind: .Denied }) } {
+            assert create_result(project, false, ["n"]) == "io: $HOME/n.md: Permission denied (os error 13)"
+        }
+        provide { FaultyFs(Fault { call: .Link, kind: .Other(std.os.EIO) }) } {
+            assert create_result(project, false, ["n"]) == "io: $HOME/n.md: $EIO_TEXT"
+        }
+        assert state()? == OLD
+    }
+}
+
+test "OS errors read as Rust prints them" {
+    assert os_error(std.sys.io_of(std.os.ENOENT, "").kind) == "No such file or directory (os error 2)"
+    assert os_error(std.sys.io_of(std.os.ENOTEMPTY, "").kind) == "Directory not empty (os error 39)"
+    assert os_error(std.sys.io_of(std.os.EROFS, "").kind) == "Read-only file system (os error 30)"
+}
+
+// Power loss. `std.sys.SimFs` keeps what a real disk would: unsynced bytes can be lost or torn,
+// and unsynced names can be lost.
+
+priv const CRASH_SEEDS: u64 = 24
+
+@derive(Copy, Eq)
+priv enum Scenario { Batch, FirstClose, Create, CreateWithoutLinks }
+
+priv fn prepare(scenario: Scenario) -> Project needs { std.sys.Fs } fails { std.sys.IoError } {
+    let project = sample()?
+    if scenario == .FirstClose { std.sys.Fs.remove_tree("$HOME/archive")? }
+    project
+}
+
+/// Runs the operation and returns whether it reported success.
+priv fn perform(scenario: Scenario, project: Project) -> bool
+    needs { std.sys.Fs, std.sys.Random, Pause } {
+    match scenario {
+        .Batch => !update_result(project, batch()).starts_with("io: ")
+        .FirstClose => !update_result(project, [change_of("a", false, true)]).starts_with("io: ")
+        .Create => create_result(project, true, ["n"]) == "$HOME/archive/n.md"
+        .CreateWithoutLinks => provide { FaultyFs(Fault { call: .Link, kind: .Denied }) } {
+            create_result(project, true, ["n"]) == "$HOME/archive/n.md"
+        }
+    }
+}
+
+/// What is wrong with issue `name` after a crash, or `""`. `reported` says that the operation
+/// succeeded, so only the new text in its new directory will do.
+priv fn issue_fault(name: str, is_new_archived: bool, was_archived: bool, reported: bool) -> str needs { std.sys.Fs } {
+    let open = text_at("$HOME/$name.md")
+    let archived = text_at("$HOME/archive/$name.md")
+    let shown = "$name: open=[$open] archived=[$archived]"
+    if reported {
+        let want: str = "new $name"
+        let right = if is_new_archived { archived == want && open == "-" } else { open == want && archived == "-" }
+        return if right { "" } else { "reported write lost, $shown" }
+    }
+    if open == "-" && archived == "-" { return "lost, $shown" }
+    for text in [open.clone(), archived.clone()] {
+        if text != "-" && text != "old $name" && text != "new $name" { return "partial, $shown" }
+    }
+    if is_new_archived == was_archived { return "" }
+    let moved: str = if is_new_archived { archived } else { open }
+    if moved == "old $name" { "moved before it was written, $shown" } else { "" }
+}
+
+priv fn crash_fault(scenario: Scenario, reported: bool) -> str needs { std.sys.Fs } {
+    match scenario {
+        .Batch => {
+            "${issue_fault("a", true, false, reported)}${issue_fault("b", false, false, reported)}${issue_fault("c", false, true, reported)}"
+        }
+        .FirstClose => issue_fault("a", true, false, reported)
+        .Create | .CreateWithoutLinks => {
+            let text = text_at("$HOME/archive/n.md")
+            if text == "new" || (text == "-" && !reported) { "" } else { "created file holds [$text]" }
+        }
+    }
+}
+
+/// Cuts the power before and after every changing call of the operation, and after its success,
+/// and returns the first fault with the number of crashes checked.
+priv fn crash_everywhere(scenario: Scenario) -> (str, u64)
+    needs { std.sim.Disk, std.sys.Fs, std.sys.Random, Pause } fails { std.sys.IoError } {
+    let _ = std.sim.Disk.run(.Reset)?
+    let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+    let project = prepare(scenario)?
+    let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+    if !perform(scenario, project) { return ("the operation failed without a crash", 0) }
+    let steps: u64 = if std.sim.Disk.run(.CutState)? is .Cut { edges, .. } { edges } else { 0 }
+    let crashes: u64 = 0
+    // Step 0 cuts nothing: the power fails after the operation has reported success.
+    for at in 0..steps + 1 {
+        for before in [true, false] {
+            for seed in 0..CRASH_SEEDS {
+                let _ = std.sim.Disk.run(.Reset)?
+                let _ = prepare(scenario)?
+                let _ = std.sim.Disk.run(.Cut { at, before })?
+                let reported = perform(scenario, project)
+                if reported != (at == 0) { return ("step $at reported $reported", crashes) }
+                let _ = std.sim.Disk.run(.CutCrash { seed })?
+                let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+                crashes += 1
+                let fault = crash_fault(scenario, reported)
+                if !fault.is_empty() { return ("step $at before=$before seed=$seed: $fault", crashes) }
+            }
+        }
+    }
+    ("", crashes)
+}
+
+test "a power loss at any step of a batch leaves each issue old or new in full" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+        let (fault, crashes) = crash_everywhere(.Batch)?
+        assert fault == ""
+        assert crashes > 15 * CRASH_SEEDS
+    }
+}
+
+test "a power loss while the first issue is archived never loses it" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+        let (fault, crashes) = crash_everywhere(.FirstClose)?
+        assert fault == ""
+        assert crashes > 6 * CRASH_SEEDS
+    }
+}
+
+test "a power loss during create leaves no partial issue" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+        let (linked, _) = crash_everywhere(.Create)?
+        assert linked == ""
+        let (renamed, _) = crash_everywhere(.CreateWithoutLinks)?
+        assert renamed == ""
+    }
+}
+
+// The real file system.
+
+test "a real update takes real locks and keeps the file's permissions" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, Pause.Off } {
+        let temp = std.r#test.TempDir.with_prefix("zban")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = temp.join(".zban")?
+        std.sys.Fs.make_dir_all(dir)?
+        put("$dir/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+        let project = Project.discover(dir)?
+        put("$dir/a.md", "old a")?
+        {
+            let fd = std.sys.Fs.open("$dir/a.md", .Read)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.set_file_mode(fd, 416)?
+        }
+        // The second descriptor of `LockWitnessFs` contends for each lock.
+        provide { LockWitnessFs(dir.clone()) } {
+            let loaded = project.load()?
+            assert loaded.issues.len() == 1 && loaded.issues[0].bytes == std.bytes.of_str("old a")
+            let change = Change { file: loaded.issues[0].clone(), bytes: std.bytes.of_str("new a"), archive: true }
+            assert update_result(project, [change]) == "$dir/archive/a.md new a"
+            assert create_result(project, false, ["a", "n"]) == "$dir/n.md"
+        }
+        let mode: u16 = std.sys.Fs.stat("$dir/archive/a.md")?.mode
+        assert mode & 511 == 416
+        let loaded = project.load()?
+        assert loaded.issues.len() == 2 && loaded.temporary.is_empty()
+    }
+}

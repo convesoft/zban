@@ -1,0 +1,219 @@
+/// The project configuration in `.zban/config.toml`. The file has exactly two keys, so zban reads
+/// the TOML it needs with a small parser (`ADR-DEPENDENCIES`). Anything else is invalid.
+namespace zban
+
+/// The only `.zban/` format this version of zban reads and writes.
+pub const FORMAT_VERSION: i64 = 1
+
+priv const PREFIX_MAX_LEN: u64 = 8
+
+/// The parsed project configuration.
+@derive(Eq)
+pub struct Config {
+    pub prefix: str
+}
+
+/// Why a configuration is invalid, without naming the file.
+@derive(Eq)
+pub struct ConfigError {
+    pub message: str
+}
+
+priv enum ConfigValue {
+    Integer(i64)
+    Text(str)
+}
+
+priv struct ConfigEntry {
+    key: str
+    value: ConfigValue
+}
+
+/// A quoted string and the byte offset just past its closing quote.
+priv struct Quoted {
+    text: str
+    end: u64
+}
+
+pub fn Config.parse(text: str) -> Config fails { ConfigError } {
+    let version: Option<ConfigValue> = .None
+    let prefix: Option<ConfigValue> = .None
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        let parsed = try { config_line(line)? } catch {
+            e => fail ConfigError { message: "line $number: ${e.message}" }
+        }
+        let .Some(entry) = parsed else { continue }
+        let ConfigEntry { key, value } = move entry
+        let duplicate = if key == "format_version" {
+            std.mem.replace(mut version, .Some(move value)) is .Some(_)
+        } else if key == "prefix" {
+            std.mem.replace(mut prefix, .Some(move value)) is .Some(_)
+        } else {
+            fail ConfigError { message: "unknown key `$key`" }
+        }
+        if duplicate { fail ConfigError { message: "duplicate key `$key`" } }
+    }
+    match version {
+        .Some(.Integer(found)) => if found != FORMAT_VERSION {
+            fail ConfigError {
+                message: "unsupported format_version $found; this zban reads format $FORMAT_VERSION"
+            }
+        }
+        .Some(.Text(_)) => fail ConfigError { message: "`format_version` must be an integer" }
+        .None => fail ConfigError { message: "missing key `format_version`" }
+    }
+    match prefix {
+        .Some(.Text(value)) => {
+            if !is_valid_prefix(value) {
+                fail ConfigError {
+                    message: "invalid prefix ${debug_text(value)}: use 1-$PREFIX_MAX_LEN lowercase ASCII letters or digits, starting with a letter"
+                }
+            }
+            Config { prefix: value.clone() }
+        }
+        .Some(.Integer(_)) => fail ConfigError { message: "`prefix` must be a string" }
+        .None => fail ConfigError { message: "missing key `prefix`" }
+    }
+}
+
+/// The configuration file's content.
+pub fn Config.render(config: Config) -> str {
+    "format_version = $FORMAT_VERSION\nprefix = \"${config.prefix}\"\n"
+}
+
+priv fn is_valid_prefix(value: str) -> bool {
+    if value.is_empty() || value.len() > PREFIX_MAX_LEN { return false }
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        let letter = b >= 'a' && b <= 'z'
+        if !letter && (i == 0 || !is_digit(b)) { return false }
+    }
+    true
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn is_key_byte(b: u8) -> bool {
+    is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '-'
+}
+
+priv fn skip_space(text: str, from: u64) -> u64 {
+    std.text.skip_bytes(text, from) { b => b == ' ' || b == '\t' }
+}
+
+priv fn starts_quote(text: str, at: u64) -> bool {
+    at < text.len() && (text.byte(at) == '"' || text.byte(at) == '\'')
+}
+
+/// Whether only an optional comment is left from `at`.
+priv fn is_line_end(text: str, at: u64) -> bool {
+    at == text.len() || text.byte(at) == '#'
+}
+
+/// Parses one line: blank, a comment, or `key = value` with an optional comment.
+priv fn config_line(raw: str) -> Option<ConfigEntry> fails { ConfigError } {
+    let line: str = if raw.ends_with("\r") { raw[0..raw.len() - 1].clone() } else { raw.clone() }
+    let at = skip_space(line, 0)
+    if is_line_end(line, at) { return .None }
+    if line.byte(at) == '[' { fail ConfigError { message: "tables are not allowed" } }
+    let key: str = ""
+    if starts_quote(line, at) {
+        let quoted = config_quoted(line, at)?
+        key = quoted.text.clone()
+        at = quoted.end
+    } else {
+        let end = std.text.skip_bytes(line, at) { b => is_key_byte(b) }
+        if end == at { fail ConfigError { message: "expected a key" } }
+        key = line[at..end].clone()
+        at = end
+    }
+    at = skip_space(line, at)
+    if at < line.len() && line.byte(at) == '.' {
+        fail ConfigError { message: "dotted keys are not allowed" }
+    }
+    if at == line.len() || line.byte(at) != '=' {
+        fail ConfigError { message: "expected `=` after `$key`" }
+    }
+    at = skip_space(line, at + 1)
+    let value: ConfigValue = if starts_quote(line, at) {
+        let quoted = config_quoted(line, at)?
+        at = quoted.end
+        .Text(quoted.text.clone())
+    } else {
+        let end = std.text.skip_bytes(line, at) { b => b != ' ' && b != '\t' && b != '#' }
+        let token: str = line[at..end].clone()
+        at = end
+        let .Some(number) = config_integer(token) else {
+            fail ConfigError { message: "unsupported value `$token`" }
+        }
+        .Integer(number)
+    }
+    at = skip_space(line, at)
+    if !is_line_end(line, at) {
+        fail ConfigError { message: "unexpected `${line[at..]}` after the value" }
+    }
+    .Some(ConfigEntry { key, value })
+}
+
+/// Reads the single-line basic or literal string that starts at `at`.
+priv fn config_quoted(line: str, at: u64) -> Quoted fails { ConfigError } {
+    let quote = line.byte(at)
+    if at + 2 < line.len() && line.byte(at + 1) == quote && line.byte(at + 2) == quote {
+        fail ConfigError { message: "multi-line strings are not supported" }
+    }
+    let end = std.text.skip_bytes(line, at + 1) { b => b != quote }
+    if end == line.len() { fail ConfigError { message: "unterminated string" } }
+    let text: str = line[at + 1..end].clone()
+    if quote == '"' && text.contains("\\") {
+        fail ConfigError { message: "escape sequences are not supported" }
+    }
+    Quoted { text, end: end + 1 }
+}
+
+/// Parses a TOML decimal integer, such as `1`, `+1` or `1_000`.
+priv fn config_integer(token: str) -> Option<i64> {
+    let signed = token.starts_with("+") || token.starts_with("-")
+    let digits: str = if signed { token[1..].clone() } else { token.clone() }
+    let n = digits.len()
+    if n == 0 || !is_digit(digits.byte(0)) || !is_digit(digits.byte(n - 1)) { return .None }
+    if digits.contains("__") || (n > 1 && digits.byte(0) == '0') { return .None }
+    for i in 0..n {
+        if !is_digit(digits.byte(i)) && digits.byte(i) != '_' { return .None }
+    }
+    let plain = digits.replace("_", "")
+    let text: str = if token.starts_with("-") { "-$plain" } else { plain }
+    (try std.num.parse_i64(text)).ok()
+}
+
+/// `text` quoted as Rust's `{:?}` does, except that only ASCII control characters are escaped.
+priv fn debug_text(text: str) -> str {
+    let out: str = "\""
+    for c in text.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == 0 {
+            out.push("\\0")
+        } else if c < 32 || c == 127 {
+            let hex: str = ""
+            if c >= 16 { hex.push(std.text.from_scalar(hex_scalar(c / 16))) }
+            hex.push(std.text.from_scalar(hex_scalar(c % 16)))
+            out.push("\\u{$hex}")
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+    out.push("\"")
+    out
+}
+
+priv fn hex_scalar(nibble: u32) -> u32 {
+    if nibble < 10 { nibble + '0' } else { nibble - 10 + 'a' }
+}
