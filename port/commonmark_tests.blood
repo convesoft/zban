@@ -1,0 +1,127 @@
+/// Fenced code blocks against a CommonMark parser, on the 5,000 generated bodies of
+/// `src/markdown.rs`. `.audit/blood-tests.md` holds the program that wrote the expected values.
+namespace zban
+
+/// The columns at which a task item follows each body.
+priv const TASK_COLUMNS: [u64; 4] = [0, 2, 4, 6]
+
+/// A hexadecimal digit for each body: bit n is set when the task item at `TASK_COLUMNS[n]` counts,
+/// because `pulldown-cmark` finds it outside fenced code blocks or the body has no open fence.
+priv const COUNTED: str = """
+fff3fff0fff70f00f0f700000000000ffff00ff0f0fff37fff0ff0fff00f30000f0f0000f00f0ff0f07000f070f0ffff0fff
+f3f00fffff0f03f0fff0ffff0000000fff0ff33ff3f00001ff00f0ffff0f0fff0f0f0f0030ffffff0000000ff0fff3f0ffff
+001f000000f0f0f0ff3ff3f00000fff3f0000fffffff3f00001fffff00f000ff0f0f3fff0f0ff3ff07f00f0000fff00f0ff0
+ff0ffff30ff0fffff000000f0f0f7f0000fff0fffff0ff0710ff3f0f0f0ffff3f0f00f03ff0f0000f0000f00f0ffff0ff0ff
+0fff00f00003ffff0f00f0f00fff00001ff0ff00000f3f0ff07ff3f0f0f3000000ff0f0ff001f30ff00ff0f30fff000f07ff
+f30ff00ff0f0000000f0fffff00f00fff0ffff37f3f00f000f0ff0f0fff00ff00000f7ff0ff0fffff00f00ff1ff03f3f3f00
+0ff0f00ffffff00f0f1fff0fff0f00f00f3f030fff3ffff00030f00ffff0f00ffffff0f00f000f0ff0ff0ffff00300f00700
+03fff0f3f73700000f0000ff000013f3000f3ff30fffff0f00f0f3f00f0f0f01f0ffffffff0ffff333ffffff0f00ff0ff30f
+f000ffff00fffff0f000f0f3f0f07f3ff00000000f0ff10ff0f0fff000fff0f0ff3f00fff0ff0ff00ff7f0f0ff00ff0ff01f
+3700fff00ff0ff0f3f73f00ff3f0ff00033f0000f0ff0f0f00ffffffff0ffff0fffffff00f00f3f1f7fffff0f00000700fff
+f0ff0f0fff00f00f000f330003fffff0ff03f0ff0fffff3ff0ffff0fff00ff0fff0000fff00fff00fff0000000fff0ffffff
+f7fff0ff710f0ff00ffffff0070f1fff00ffffff0f0fff0300f000ff0000ff70ffff0ffff0f7ff00fff0ffff00ff30ff0fff
+03ff0f13f0ff0f00fff0ff0f0ff00ff0ffffffff0fffff0ffff0f00ff0f0ff1ff0f00f00fff0f3f1f000f00f07f0f00fffff
+0f000000ff0030000f00000ffff00fff3f33ff0f0f00100fff0f000f0f000ffff00f1ff1f000f00f0ff0ff0ff000fff003ff
+30ff0f7ff00ff00f0ff0f0fffff100ffff0ffff0f0ff3ff0f030f00ffff0f100fff0ffff0000070000ffff000ff07ff0ffff
+ffff0f0ff1ff0ff03ff00ff00100fff00ffff30f31f0f0f7f00fff0f3f7ff0f000fff0ff00ffffff0f000ff07ffff000f003
+f0fff0f0000ff03fff3f3f3030ff0300ffff0f000f7fff0f00ff0f0ff00fffff00000fff700ff00ff000f0f0f0f0ff000f00
+0fff0ff0f000f00fff0fff00f0ff1fffff03f1f0ff0ff0fff0f0f07ff10fffffff07ff000f0ff00f0ff0ffff1f0ff00ff000
+ff1f0fffffff0f0fffffffff0ff0f0f0ff00fff0ff3fff0fff00f0ff0ff0f0f33ff00f3f0f0f00000f0f0ff00f0f03f0003f
+fff000f303ff07f7ff0f0f00f070f3f03037ff0ff700f0f0f1f00fff00f0f0fff10f0fff0000f700fffff0000f00f0000fff
+0f000f30007ff3fffff0f000f0f01ff00ff0ff0f0f0ffff00f00ff0f00ff037f0000f0ff0fff0f710ff0ffff1ffff101f3f0
+f00ff00ff00ff0000f00f0f0ff0ff00f0f0ffffff0000f300300ff0fff00fff00ffff0fff00f0f0f0ff0fff0f0ff7ff0f00f
+0ffff030fffff0ff0fff0f0f0f00f0ff10ff0ffff00fff0f0ffff03300f000ff00000f0f0f0ff0fff0f00fff00f7ff0303f0
+0f0fff0fff033fffffffffff00f0f0f7f0f00f0fff0f0ffff0f0f00ff0ffff3f00ff0f0f00ff3000f0f0f0ff0f0ffff0ff00
+00ff0ff00f00000f000f000ff00f00f0fff0010fff00f0fff00fffffff17fff0f0fff00f31f00fffff000fff00ff0ff3fff0
+f10ffff300fff0fff0f0fffff0f30f0f00ff003ff00ff0f0f0fff0770f0f0f0ff00003f00fff0ff0ff0030f00fffff000f0f
+0000f3ff0f3ffff00ffffff70f0ff0f000000f0f0ffff300f1ff00f0ff000ffff000ff0fffffff0f00fff0f00ff00fff3f0f
+ff00ffff0ff01fffff0fff30fff0ffffff0f30ff00ffffff0ff0ff17f000100ff003ffff01f0f0f0fffffff0fffffff70f00
+ff0f00f3f00fffff0ff0f0ff0ff03f03ff7f70fff0f0f0f0ffff0f0ff0000fff0ff0fff00f0ffff00f00f030ff0f0ff0f0ff
+fff3ff0ffff003f0ff03fff0f0ff3ff00fffff00f0fff00ff0fff000300ff0fff0ff037f10f0ff010fff03ff000f0f0ffff0
+0f0f00fff0fff0f0100000f0f00f0fff00f03ffff0ff000ffffff0f0f0ff0ff0f033fffffff0fffff0ffff0f0001f00fff0f
+0fff0fff000000fff0ff0fff0f0f103f0f0f00fffff0000ff00ffff0f0f0000fff0f0f30f00003fff0fff0ff1f0fff00ffff
+fff0f0f00000030f7f0fffffff0f0030ff30f0f300ff0000ff30ff00f003f00ff0f000ff000000000ff0f000ff00f0ffff1f
+0f000f0ff00f0f0000ff0fff0f73ff00000f000f0f3fffff0f00000ff0ff00fff00ff0f700303ff0ff0ffff00ff0ff0ff0ff
+ff0ff00000f00003030fff0f0100ff000f00000000fff00f0000f000f0f0fffff0ff00ff00fff7ff0fff00ff0ff03f0f0f0f
+0ff70fff00fffff30f0f0ffff0ff3fff0f00f00000f0f0f30f0f00ffffffff0fffff0fffffff0000f000f0ff0001fffff031
+000ff0f0f07fffff3fff1f00fff70330f0f000f0ff000fff03f00fff0f07ff3f0f0ff0f0ff0fff0f00f00f0f700f00f7f00f
+f7f0fff0ff3ff3f0f0f000f0f0f1f0fff0f000f00fff0f0f0f0f0000000f0fffff0f0ff0ff00000ff0f0ff00f01f300ff00f
+f0fff30ff000f00ffff0f0ffffff100fff000ff0073f1f730fff0ff0f0f3f00ff00ff00ff0f00f70ffff0fff0fff00f0ff10
+ff0ff3000ff00ffff01fff00f00000ff0100f3fff000ffff0f1f0fffffffffffff70ff0f0ff0f0f30f0f030ff000f0ff0fff
+f0fffff0f0000fffff00f0f30f0f00ff700f003000ffff0fff0f0fff000f03ffff001ff00f0f0ff0ff10ffff0fff0f0f3f0f
+00ff00ff0f0f0f0fff0fff070ff0f0f0ff0ff3ff0f0000030ffff0fffff3fff070fffffff0f30ff0fff0000300f00f0f0003
+ff0003ff0f0300f30030707ff00ffff300ff0ff0f003fffff00ff000fff0ff0f0f0f00ff000ff0f3ff00ffff030f0100ff0f
+f00fffff0f03000f00ff0fff0300ff0f00fff00ff00ffffff01ffff0fff0fffff30703f0ff3f0ff0fffff1000fff100300f0
+0f0fff00f0f0ff3ff000f7ff0f00000f03ff0f000f000f3f0fffff0100ff0000f0ff0ff0ff0f0ff0ffff070f00ff0f0fff0f
+0f0ff00fff0fff03f0ffff0ff07f00ff00ff73f07ff0ff000ff00f0f000f00f0ffffffff00ff0ff0ffff00ffff0fff0f0f00
+ffff000f0ff0000f0f0f30fffff0f0f00f0ffff0007f0000ff0f1f0ff0f00ff0f0f00ff3fff0f3f00000ff003f0f0f00f0f0
+3f0f0f0f0ff000f00f0f30fff3f0f0f00f00f0f0f1f01f0f0ffffff0ff000f3f303f00ff0ffffff03fff01000f0ffff0f0ff
+000ff3000f3ff00ff0f0f00000fff0ff30fff3f0ffff0ff000f300ffff0ffff000fffffff0f000ff0fff0000fff0f0ff3fff
+70f07fff0ff00fff00000ff0fff3fff03000fff0ffff03070ff0ff0f00fff0f00ffff0ff0ff30f0f00003000fff0000fffff
+"""
+
+/// The FNV-1a hash of all bodies, each followed by a zero byte.
+priv const BODIES_HASH: u64 = 12555575839121931550
+
+/// The next number below `bound` of SplitMix64.
+@overflow(wrap)
+priv fn next_below(mut state: u64, bound: u64) -> u64 {
+    state += 0x9e37_79b9_7f4a_7c15
+    let z = state
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11eb
+    (z ^ (z >> 31)) % bound
+}
+
+/// A short body of list items, fences and headings, the same as `generated_body` in
+/// `src/markdown.rs` makes. It says which forms are left out and why.
+priv fn generated_body(mut state: u64) -> str {
+    let indents: [str; 14] = ["", "", "", " ", "  ", "  ", "   ", "    ", "     ", "      ", "\t", " \t", "\t ", "\t\t"]
+    let markers: [str; 6] = ["-", "*", "+", "1.", "10)", "123456789."]
+    let gaps: [str; 8] = [" ", " ", "  ", "   ", "    ", "     ", "\t", " \t"]
+    let texts: [str; 8] = ["```", "```", "```sh", "````", "~~~", "# a", "# a", ""]
+    let not_items: [str; 4] = ["1234567890. a", ". a", ") a", "-a"]
+    let counts: [u64; 6] = [0, 0, 0, 1, 1, 2]
+    let body = ""
+    let after_empty_item = false
+    for _ in 0..2 + next_below(mut state, 7) {
+        body.push(indents[next_below(mut state, 14)])
+        if next_below(mut state, 8) == 0 {
+            body.push(not_items[next_below(mut state, 4)])
+            body.push("\n\n")
+            after_empty_item = false
+            continue
+        }
+        let count = counts[next_below(mut state, 6)]
+        for _ in 0..count {
+            body.push(markers[next_below(mut state, 6)])
+            body.push(gaps[next_below(mut state, 8)])
+        }
+        let text = texts[next_below(mut state, 8)].clone()
+        body.push(if text.is_empty() && after_empty_item { "# a" } else { text })
+        body.push("\n")
+        after_empty_item = count > 0 && text.is_empty()
+    }
+    body
+}
+
+test "a task item counts wherever CommonMark finds it outside a fenced block" {
+    let masks = COUNTED.replace("\n", "")
+    assert masks.len() == 5000
+    let state: u64 = 7
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for i in 0..5000 {
+        let body = generated_body(mut state)
+        hash = std.hash.fnv1a_from(hash, std.bytes.of_str("$body\0"))
+        let mask: u64 = 0
+        let bit: u64 = 1
+        for column in TASK_COLUMNS {
+            let probed = "$body${repeated(" ", column)}- [ ] b\n"
+            if checklist(probed).total == 1 { mask += bit }
+            bit *= 2
+        }
+        std.test.assert_eq(debug_text(body), mask, std.num.parse_u64_radix(masks[i..i + 1], 16)?)
+    }
+    // The bodies are those that the parser read.
+    assert hash == BODIES_HASH
+}

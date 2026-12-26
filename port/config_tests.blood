@@ -44,3 +44,8 @@ test "Config rejects anything else" {
     assert prefix_of("format_version =") == "error: line 1: unsupported value ``"
     assert prefix_of("= 1\n") == "error: line 1: expected a key"
 }
+
+test "Config refuses two underscores between digits" {
+    let parsed = try Config.parse("format_version = 1__0\nprefix = \"zb\"\n")
+    assert parsed is .Err(e) && e.message == "line 1: unsupported value `1__0`"
+}
