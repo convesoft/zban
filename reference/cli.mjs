@@ -146,7 +146,7 @@ function runCommand(file, cwd, step, generated) {
 }
 
 /** Sends every line at once per message, waiting for the answer to each request. */
-async function runSession(file, cwd, step, generated) {
+async function runSession(file, cwd, step, generated, mayFail) {
   const child = spawn(file, [...(step.args ?? []), 'mcp'], { cwd, env: environment });
   const timer = setTimeout(() => child.kill('SIGKILL'), DEADLINE);
   child.stdout.setEncoding('utf8');
@@ -176,6 +176,7 @@ async function runSession(file, cwd, step, generated) {
     ? step.mcp
     : [initialize, { method: 'notifications/initialized', notification: true }, ...step.mcp];
   let id = 0;
+  let failed;
   for (const message of messages) {
     if (typeof message === 'string') {
       // A line as written, which may get no answer.
@@ -189,7 +190,12 @@ async function runSession(file, cwd, step, generated) {
         ? { method: 'tools/call', params: { name: tool, arguments: values } }
         : rest;
       let line = JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++id }), ...body });
-      line = line.replace(/"\$(\d)"/g, (_, n) => `"${created(generated, n)}"`);
+      try {
+        line = line.replace(/"\$(\d)"/g, (_, n) => `"${created(generated, n)}"`);
+      } catch (error) {
+        failed = error.message;
+        break;
+      }
       child.stdin.write(`${line.replaceAll('$ROOT', cwd)}\n`);
       if (notification) continue;
     }
@@ -217,7 +223,8 @@ async function runSession(file, cwd, step, generated) {
   // Everything that is not a line with a message: empty lines and an unfinished last line.
   const lines = output.split('\n');
   const stray = [...lines.slice(0, -1).filter((line) => !line), ...lines.slice(-1).filter(Boolean)];
-  return { mcp: parsed, stray, status, stderr: errors };
+  if (failed && !mayFail) throw new Error(failed);
+  return { mcp: parsed, stray, status, stderr: errors, failed };
 }
 
 function sorted(value) {
@@ -272,14 +279,14 @@ async function observe(file, base, test, mayFail) {
     try {
       steps.push(
         step.mcp
-          ? await runSession(file, cwd, step, generated)
+          ? await runSession(file, cwd, step, generated, mayFail)
           : runCommand(file, cwd, step, generated),
       );
     } catch (error) {
       if (!mayFail) throw error;
       steps.push({ failed: error.message.replaceAll(file, 'zban') });
-      break;
     }
+    if (steps.at(-1).failed) break;
     // Generated IDs decide the names, and so the order, of the files.
     steps.push({ files: snapshot(root, normalize) });
   }

@@ -30,7 +30,9 @@ fi
 
 if [ ! -e "$own/store" ]; then
   mkdir -p "$own"
-  pwd -P > "$own/checkout"
+  # Complete at once, because a cleanup deletes the store of a checkout that it cannot find.
+  pwd -P > "$own/checkout.$$"
+  mv "$own/checkout.$$" "$own/checkout"
   if [ -e "$cache/warm/store" ]; then
     partial=$(mktemp -d "$own/partial.XXXXXXXX")
     # Of two first runs at once, the later one finds the store in place and uses it.

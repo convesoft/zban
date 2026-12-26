@@ -33,7 +33,15 @@ test "issues without a cycle need no search" {
     ]
     let files: Vec<RawFile> = []
     for row in rows { files.push(raw_issue(row.0, "todo", row.1, "")) }
-    assert issues_towards_cycles(read_graph("zb", files)).is_empty()
+    assert issues_near_cycles(read_graph("zb", files)).is_empty()
+}
+
+test "issues that only lead into a cycle need no search" {
+    let files = [
+        raw_issue("zb-aaaaaa", "todo", "blocked_by: [zb-bbbbbb]\n", ""), raw_issue("zb-bbbbbb", "todo", "blocked_by: [zb-aaaaaa]\n", "")
+        raw_issue("zb-cccccc", "todo", "blocked_by: [zb-bbbbbb]\n", ""), raw_issue("zb-dddddd", "todo", "parent: zb-cccccc\n", "")
+    ]
+    assert issues_near_cycles(read_graph("zb", [file.clone() for file in files])) == ["zb-aaaaaa", "zb-bbbbbb"]
 }
 
 test "paths sort by component" {

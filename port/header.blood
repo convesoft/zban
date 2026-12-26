@@ -86,7 +86,6 @@ pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderErro
                 fail refusal(number, "indent all items of a list with the same spaces")
             }
             items.push(read_scalar(trim_blanks(content[2..]), number)?)
-            entries[last].value = Node.Sequence(items.clone())
             entries[last].text.push("$raw\n")
         } else {
             let colon = line.find(":") ?? line.len()
@@ -97,15 +96,23 @@ pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderErro
             for entry in entries {
                 if entry.key == key { fail refusal(number, "duplicate key `$key`") }
             }
+            end_list(mut entries, mut items)
             let value = trim_blanks(rest)
             open = value.is_empty() || value.starts_with("#")
-            items = []
             let node = if !is_known_key(key) { Node.Mapping } else { read_value(value, number)? }
             entries.push(Entry { key, value: node, text: "$raw\n" })
         }
         number += 1
     }
+    end_list(mut entries, mut items)
     entries
+}
+
+/// Gives the last key the `- item` lines read below it, if there were any.
+priv fn end_list(mut entries: Vec<Entry>, mut items: Vec<Node>) {
+    if items.is_empty() { return }
+    let last = entries.len() - 1
+    entries[last].value = Node.Sequence(std.mem.take(mut items))
 }
 
 /// Without the spaces and tabs around it. Other white space belongs to a value.

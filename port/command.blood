@@ -216,7 +216,7 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
 priv fn Arguments.help(names: Vec<str>) -> Arguments fails { Error } {
     if names.len() > 1 { fail unexpected_argument(names[1]) }
     let command = if names.is_empty() { "" } else { names[0].clone() }
-    if help_of(command).is_none() { fail unknown_command(command) }
+    if (command.is_empty() && !names.is_empty()) || help_of(command).is_none() { fail unknown_command(command) }
     Arguments { command: "--help", operands: [command] }
 }
 

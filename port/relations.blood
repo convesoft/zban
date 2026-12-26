@@ -72,6 +72,9 @@ pub struct ChildCounts {
 @derive(Eq)
 priv struct Reference { key: str, target: str }
 
+/// The reference as one text, for sets.
+priv fn Reference.name(reference: Reference) -> str { "${reference.key} ${reference.target}" }
+
 pub fn Graph.new(move files: Vec<IssueFile>) -> Graph {
     let entries: Map<str, Named> = Map.new()
     for i in 0..files.len() {
@@ -264,9 +267,10 @@ priv fn edges_of(issue: Issue) -> Vec<Reference> {
 /// `unreadable` or `ambiguous_id` for a reference to such an issue, and `cycle` for a cycle
 /// through `parent` and `blocked_by` or a `blocked_by` on an ancestor.
 pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { Error } {
-    let known = references_of(before)
+    let known: Set<str> = Set.new()
+    for reference in references_of(before) { known.insert(reference.name()) }
     for reference in references_of(after) {
-        if known.contains(reference) { continue }
+        if known.contains(reference.name()) { continue }
         let Reference { key, target } = reference
         if target == id { fail Error.new(.InvalidReference, "`$key` names $target, the issue itself") }
         let _ = graph.resolve(target) catch {
@@ -276,7 +280,7 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
             }
         }
     }
-    let new_blocker = after.blocked_by.any({ blocker => !before.blocked_by.contains(blocker) })
+    let new_blocker = after.blocked_by.any({ blocker => !known.contains("blocked_by $blocker") })
     if before.parent == after.parent && !new_blocker { return }
     // Listing order breaks ties between siblings. Each issue keeps its blocker order.
     let order = graph.listing()
@@ -285,9 +289,9 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
 }
 
 /// Fails when an edge that issue `id` gains closes a cycle through `parent` and `blocked_by`.
-priv fn check_cycles(graph: Graph, id: str, known: Vec<Reference>, after: Issue) fails { Error } {
+priv fn check_cycles(graph: Graph, id: str, known: Set<str>, after: Issue) fails { Error } {
     for edge in edges_of(after) {
-        if known.contains(edge) { continue }
+        if known.contains(edge.name()) { continue }
         let path = path_between(graph, edge.target, id)
         if path.is_empty() { continue }
         let Reference { key, target } = edge
@@ -338,14 +342,20 @@ priv fn check_blocked_by_ancestor(graph: Graph, order: Vec<str>, id: str, before
     refuse_ancestor(graph, id, id, before, after, before, after)?
     // The ancestors of `id`'s descendants change only with its parent.
     if before.parent == after.parent { return }
+    let children: Map<str, Vec<str>> = Map.new()
+    for child in order {
+        if graph.issue(child) is .Some(issue) && issue.parent is .Some(parent) {
+            let siblings = children.remove(parent) ?? []
+            siblings.push(child.clone())
+            children.insert(parent.clone(), siblings)
+        }
+    }
     let subjects: Vec<str> = [id.clone()]
     let at: u64 = 0
     while at < subjects.len() {
-        let above = subjects[at].clone()
-        for child in order {
-            if graph.issue(child) is .Some(issue) && issue.parent == .Some(above.clone()) && !subjects.contains(child) {
-                subjects.push(child.clone())
-            }
+        // Taking the children out of the map ends a cycle of parents.
+        for child in children.remove(subjects[at]) ?? [] {
+            if child != id { subjects.push(child.clone()) }
         }
         at += 1
     }
@@ -363,8 +373,8 @@ priv fn refuse_ancestor(
     let chain = chain_above(graph, subject, now, .Some(Edited { id: id.clone(), parent: after.parent.clone() }))
     let old_chain = chain_above(graph, subject, then, .Some(Edited { id: id.clone(), parent: before.parent.clone() }))
     for blocker in now.blocked_by {
-        let was_blocked = then.blocked_by.contains(blocker) && old_chain.contains(blocker)
-        if chain.contains(blocker) && !was_blocked {
+        if !chain.contains(blocker) { continue }
+        if !(old_chain.contains(blocker) && then.blocked_by.contains(blocker)) {
             fail Error.new(
                 .Cycle,
                 "$subject would be blocked by $blocker, one of its own ancestors, which cannot close before it",

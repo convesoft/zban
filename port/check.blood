@@ -126,7 +126,7 @@ pub fn Graph.problems(graph: Graph) -> Vec<RelationProblem> {
 /// cycle. Where several are equally short, the Rust version may name another one.
 priv fn cycle_problems(graph: Graph) -> Vec<RelationProblem> {
     let found: Vec<RelationProblem> = []
-    for id in issues_towards_cycles(graph) {
+    for id in issues_near_cycles(graph) {
         let .Some(issue) = graph.issue(id) else { continue }
         let .Some(.Readable(file)) = graph.entries.lookup(id) else { continue }
         let cycle: Vec<str> = []
@@ -142,28 +142,39 @@ priv fn cycle_problems(graph: Graph) -> Vec<RelationProblem> {
     found
 }
 
-/// The issues from which `parent` and `blocked_by` lead into a cycle, in listing order: what is
-/// left after taking away, again and again, the issues that lead nowhere. Without a cycle that is
-/// nothing, so a sound project of any size needs no search.
-priv fn issues_towards_cycles(graph: Graph) -> Vec<str> {
+/// The issues that can be on a cycle through `parent` and `blocked_by`, in listing order. Without
+/// a cycle that is nothing, so a sound project of any size needs no search.
+priv fn issues_near_cycles(graph: Graph) -> Vec<str> {
+    let edges: Vec<(str, str)> = []
     let ids = graph.listing()
+    for id in ids {
+        if graph.issue(id) is .Some(issue) {
+            for edge in edges_of(issue) { edges.push((id.clone(), edge.target.clone())) }
+        }
+    }
+    let leading = without_ends(ids, edges)
+    // The same backwards takes away the issues that lead into a cycle but that nothing leads to.
+    let backwards = [(edge.1.clone(), edge.0.clone()) for edge in edges]
+    without_ends(leading, backwards)
+}
+
+/// What is left of `ids` after taking away, again and again, those without an edge to another
+/// one that is still there. `edges` go from the first to the second ID.
+priv fn without_ends(ids: Vec<str>, edges: Vec<(str, str)>) -> Vec<str> {
     // How many edges of each issue lead to one that is still there, and the issues behind them.
     let ways: Map<str, u64> = Map.new()
     let sources: Map<str, Vec<str>> = Map.new()
+    for id in ids { ways.insert(id.clone(), 0) }
+    for edge in edges {
+        if edge.0 == edge.1 || !ways.contains(edge.0) || !ways.contains(edge.1) { continue }
+        ways.insert(edge.0.clone(), (ways.lookup(edge.0) ?? 0) + 1)
+        let behind = sources.remove(edge.1) ?? []
+        behind.push(edge.0.clone())
+        sources.insert(edge.1.clone(), behind)
+    }
     let ends: Vec<str> = []
     for id in ids {
-        let count: u64 = 0
-        if graph.issue(id) is .Some(issue) {
-            for edge in edges_of(issue) {
-                if edge.target == id || graph.issue(edge.target).is_none() { continue }
-                count += 1
-                let behind = sources.remove(edge.target) ?? []
-                behind.push(id.clone())
-                sources.insert(edge.target.clone(), behind)
-            }
-        }
-        ways.insert(id.clone(), count)
-        if count == 0 { ends.push(id.clone()) }
+        if ways.lookup(id) == .Some(0) { ends.push(id.clone()) }
     }
     let at: u64 = 0
     while at < ends.len() {
@@ -174,6 +185,7 @@ priv fn issues_towards_cycles(graph: Graph) -> Vec<str> {
         }
         at += 1
     }
-    ids.retain { id => (ways.lookup(id) ?? 0) > 0 }
-    ids
+    let left = ids.clone()
+    left.retain { id => (ways.lookup(id) ?? 0) > 0 }
+    left
 }

@@ -28,7 +28,7 @@ test "options are accepted in every form" {
 }
 
 test "arguments that clap rejects are usage errors" {
-    let rows: [(str, str); 17] = [
+    let rows: [(str, str); 18] = [
         ("update", "the following required arguments were not provided: <ID>"),
         ("update a b", "unexpected argument 'b' found"),
         ("update a --nope", "unexpected argument '--nope' found"),
@@ -44,6 +44,7 @@ test "arguments that clap rejects are usage errors" {
         ("-- update a", "unexpected argument 'update' found"),
         ("update a --parent b --no-parent", "the argument '--parent' cannot be used with '--no-parent'"),
         ("nope", "unrecognized subcommand 'nope'"),
+        ("help ", "unrecognized subcommand ''"),
         ("help list show", "unexpected argument 'show' found"),
         ("--json", "'zban' requires a subcommand but one was not provided; `zban --help` lists them"),
     ]

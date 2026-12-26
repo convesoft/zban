@@ -158,23 +158,24 @@ pub fn show(project: Project, ids: Vec<str>) -> Shown needs { std.sys.Fs } fails
     let Loaded { issues: files, .. } = project.load()?
     let graph = read_graph(project.prefix, files)
     let issues: Vec<IssueDetail> = []
-    for id in wanted { issues.push(IssueDetail.of(graph, id)?) }
+    let order = graph.listing()
+    for id in wanted { issues.push(IssueDetail.of(graph, order, id)?) }
     Shown { issues, warnings: warnings(graph) }
 }
 
-/// The details of issue `id`.
-pub fn IssueDetail.of(graph: Graph, id: str) -> IssueDetail fails { Error } {
+/// The details of issue `id`. `order` is the listing of `graph`.
+pub fn IssueDetail.of(graph: Graph, order: Vec<str>, id: str) -> IssueDetail fails { Error } {
     let view = IssueView.of(graph, id)?
     let body = if graph.issue(id) is .Some(issue) { issue.body.clone() } else { "" }
     let detail = IssueDetail {
         issue: view, handoff: Handoff.of(body), body, children: [], blocks: [], related_from: [], discovered: []
     }
-    for other in graph.listing() {
+    for other in order {
         let .Some(issue) = graph.issue(other) else { continue }
-        if issue.parent == .Some(id.clone()) { detail.children.push(other.clone()) }
+        if issue.parent is .Some(target) && target == id { detail.children.push(other.clone()) }
         if issue.blocked_by.contains(id) { detail.blocks.push(other.clone()) }
         if issue.related.contains(id) { detail.related_from.push(other.clone()) }
-        if issue.discovered_from == .Some(id.clone()) { detail.discovered.push(other.clone()) }
+        if issue.discovered_from is .Some(target) && target == id { detail.discovered.push(other.clone()) }
     }
     detail
 }
