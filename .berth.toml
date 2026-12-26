@@ -20,6 +20,7 @@ exclusive = [
   "cargo bench",
   "hyperfine",
   "node bench/cli.mjs",
+  "pnpm benchmark:*",
   "pnpm run benchmark:*",
   "nx bench",
   "nx *:bench",
