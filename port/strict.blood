@@ -19,6 +19,8 @@ pub fn parse_strict(text: str, first_line: u64, known: (str) -> bool) -> Vec<Ent
     let lines = (if text.ends_with("\n") { text[0..text.len() - 1] } else { text }).clone()
     for raw in lines.split("\n") {
         let line = if raw.ends_with("\r") { raw[0..raw.len() - 1] } else { raw }
+        // YAML ends a line here, so the rest could be a key.
+        if line.contains("\r") { fail refusal(number, "remove the carriage return") }
         let content = trim_blanks(line)
         let is_unknown = !entries.is_empty() && !known(entries[entries.len() - 1].key)
         let is_indented = line.starts_with(" ") || line == "-" || line.starts_with("- ")
