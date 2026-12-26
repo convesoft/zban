@@ -88,15 +88,15 @@ priv fn is_valid_prefix(value: str) -> bool {
     for i in 0..value.len() {
         let b = value.byte(i)
         let letter = b >= 'a' && b <= 'z'
-        if !letter && (i == 0 || !is_digit(b)) { return false }
+        if !letter && (i == 0 || !is_digit_byte(b)) { return false }
     }
     true
 }
 
-priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_digit_byte(b: u8) -> bool { b >= '0' && b <= '9' }
 
 priv fn is_key_byte(b: u8) -> bool {
-    is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '-'
+    is_digit_byte(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '-'
 }
 
 priv fn skip_space(text: str, from: u64) -> u64 {
@@ -177,10 +177,10 @@ priv fn config_integer(token: str) -> Option<i64> {
     let signed = token.starts_with("+") || token.starts_with("-")
     let digits: str = if signed { token[1..].clone() } else { token.clone() }
     let n = digits.len()
-    if n == 0 || !is_digit(digits.byte(0)) || !is_digit(digits.byte(n - 1)) { return .None }
+    if n == 0 || !is_digit_byte(digits.byte(0)) || !is_digit_byte(digits.byte(n - 1)) { return .None }
     if digits.contains("__") || (n > 1 && digits.byte(0) == '0') { return .None }
     for i in 0..n {
-        if !is_digit(digits.byte(i)) && digits.byte(i) != '_' { return .None }
+        if !is_digit_byte(digits.byte(i)) && digits.byte(i) != '_' { return .None }
     }
     let plain = digits.replace("_", "")
     let text: str = if token.starts_with("-") { "-$plain" } else { plain }
