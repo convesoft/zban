@@ -186,34 +186,3 @@ priv fn config_integer(token: str) -> Option<i64> {
     let text: str = if token.starts_with("-") { "-$plain" } else { plain }
     (try std.num.parse_i64(text)).ok()
 }
-
-/// `text` quoted as Rust's `{:?}` does, except that only ASCII control characters are escaped.
-priv fn debug_text(text: str) -> str {
-    let out: str = "\""
-    for c in text.chars() {
-        if c == '"' {
-            out.push("\\\"")
-        } else if c == '\\' {
-            out.push("\\\\")
-        } else if c == '\t' {
-            out.push("\\t")
-        } else if c == '\r' {
-            out.push("\\r")
-        } else if c == 0 {
-            out.push("\\0")
-        } else if c < 32 || c == 127 {
-            let hex: str = ""
-            if c >= 16 { hex.push(std.text.from_scalar(hex_scalar(c / 16))) }
-            hex.push(std.text.from_scalar(hex_scalar(c % 16)))
-            out.push("\\u{$hex}")
-        } else {
-            out.push(std.text.from_scalar(c))
-        }
-    }
-    out.push("\"")
-    out
-}
-
-priv fn hex_scalar(nibble: u32) -> u32 {
-    if nibble < 10 { nibble + '0' } else { nibble - 10 + 'a' }
-}
