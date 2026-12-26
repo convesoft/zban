@@ -238,6 +238,25 @@ dependency.
 
 ---
 
+<a id="01MASH37GN2NPKGHE7BA6YX0XD"></a>
+
+### Benchmark the command line as whole processes
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-BENCHMARK-CLI |
+| Status | Accepted |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+
+Time each command from launch to exit with Hyperfine, on generated projects of fixed
+content. Any executable with the same command line can take part, so a port to another
+language runs the same benchmark. Check the output of every executable before timing it,
+because a wrong answer can be fast. Rust benchmark libraries such as Criterion time
+functions inside one Rust process and cannot run a port. Report times without a limit,
+because they depend on the machine. The benchmark does not cover the MCP server.
+
+---
+
 <a id="01M76XFGSJ81ZR60CGYEMESP5K"></a>
 
 ### Keep child outcomes independent

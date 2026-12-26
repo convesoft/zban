@@ -4,6 +4,7 @@
   "private": true,
   "license": "MIT OR Apache-2.0",
   "scripts": {
+    "benchmark:cli": "cargo build --release --locked && node bench/cli.mjs",
     "check": "cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings",
     "check:assumptions": "zban check && mara --no-daemon schema validate && mara --no-daemon project validate"
   },
