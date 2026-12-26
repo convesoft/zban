@@ -334,6 +334,8 @@ const mcp = [
   loose('mcp/odd-null-arguments', PROJECT, { mcp: [call('update_issue', null)] }),
   loose('mcp/odd-duplicate-key', PROJECT, { mcp: [{ line: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_issue","arguments":{"id":"zb-aaaaaa","append":"a","append":"b"}}}' }] }),
   loose('mcp/odd-malformed-line', PROJECT, { mcp: ['{oops', call('update_issue', { id: 'zb-aaaaaa', status: 'draft' })] }),
+  loose('mcp/odd-empty-lists', PROJECT, { mcp: [{ method: 'resources/list' }, { method: 'prompts/list' }] }),
+  loose('mcp/odd-client-response', PROJECT, { mcp: ['{"jsonrpc":"2.0","id":77,"result":{}}', call('update_issue', { id: 'zb-aaaaaa', status: 'draft' })] }),
   session('update-null-options', PROJECT, call('update_issue', { id: 'zb-aaaaaa', title: null, status: 'draft' })),
   ...[
     ['unknown-argument', call('update_issue', { id: 'zb-aaaaaa', nope: 1 })],

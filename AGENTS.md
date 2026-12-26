@@ -41,7 +41,7 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 | `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
 | `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
 | `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, the same toolchain, Node 26 and Hyperfine 2 on `PATH`. | 32 s, 18 s, or 49 s with a second executable | None | None. Markdown tables go to the terminal. |
-| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares a zban executable with the Rust version pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, the same toolchain and a user other than root. | 12 s, after a first build of 42 s on 4 threads | 445 | One JSON array of `{id, expected, actual}` on stdout. |
+| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares a zban executable with the Rust version pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, the same toolchain and a user other than root. | 12 s, after a first build of 42 s on 4 threads | 447 | One JSON array of `{id, expected, actual}` on stdout. |
 
 - Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
   file with `cargo test --locked --test suite <name>::`, such as `relations::`. The filter
