@@ -1,0 +1,302 @@
+/// The command line (`ADR-CLI-AND-MCP`): turns arguments into operation requests, and results into
+/// output and an exit status. The trial ports only `update` and `mcp`.
+namespace zban
+
+/// What an option takes.
+@derive(Copy, Eq)
+priv enum Takes {
+    Nothing
+    /// A value that does not start with a hyphen, unless it is written `--option=value`.
+    Word
+    /// Any text.
+    Text
+}
+
+/// An option. `short` is empty without a one-letter form.
+priv struct OptionSpec {
+    name: str
+    short: str = ""
+    takes: Takes = .Word
+    repeats: bool = false
+}
+
+priv const VERSION: str = "1.0.0"
+
+/// The options accepted both before and after the command.
+priv fn global_options() -> Vec<OptionSpec> {
+    [
+        OptionSpec { name: "--json", takes: .Nothing }
+        OptionSpec { name: "--directory", short: "-C" }
+    ]
+}
+
+priv fn update_options() -> Vec<OptionSpec> {
+    [
+        OptionSpec { name: "--status", short: "-s" }
+        OptionSpec { name: "--type", short: "-t" }
+        OptionSpec { name: "--priority", short: "-p" }
+        OptionSpec { name: "--title", takes: .Text }
+        OptionSpec { name: "--add-tag", repeats: true }
+        OptionSpec { name: "--remove-tag", repeats: true }
+        OptionSpec { name: "--parent" }
+        OptionSpec { name: "--no-parent", takes: .Nothing }
+        OptionSpec { name: "--add-blocked-by", repeats: true }
+        OptionSpec { name: "--remove-blocked-by", repeats: true }
+        OptionSpec { name: "--add-related", repeats: true }
+        OptionSpec { name: "--remove-related", repeats: true }
+        OptionSpec { name: "--discovered-from" }
+        OptionSpec { name: "--no-discovered-from", takes: .Nothing }
+        OptionSpec { name: "--body", takes: .Text }
+        OptionSpec { name: "--append", takes: .Text }
+        OptionSpec { name: "--replace-old", takes: .Text, repeats: true }
+        OptionSpec { name: "--replace-new", takes: .Text, repeats: true }
+        OptionSpec { name: "--handoff", takes: .Text }
+        OptionSpec { name: "--no-handoff", takes: .Nothing }
+        OptionSpec { name: "--force", takes: .Nothing }
+    ]
+}
+
+/// One option as given. `value` is empty for an option that takes nothing.
+pub struct Given { name: str, value: str }
+
+/// Parsed arguments: the options by their long names, and the command with its operands.
+pub struct Arguments {
+    command: str = ""
+    given: Vec<Given> = []
+    operands: Vec<str> = []
+}
+
+pub fn Arguments.has(arguments: Arguments, name: str) -> bool {
+    arguments.given.any({ option => option.name == name })
+}
+
+pub fn Arguments.all(arguments: Arguments, name: str) -> Vec<str> {
+    let values: Vec<str> = []
+    for option in arguments.given {
+        if option.name == name { values.push(option.value.clone()) }
+    }
+    values
+}
+
+pub fn Arguments.one(arguments: Arguments, name: str) -> Option<str> {
+    for option in arguments.given {
+        if option.name == name { return .Some(option.value.clone()) }
+    }
+    .None
+}
+
+/// Reads `args`, which exclude the program's name. Fails with `usage`.
+pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
+    let arguments = Arguments {}
+    let options = global_options()
+    let only_operands = false
+    let at: u64 = 0
+    while at < args.len() {
+        let arg = args[at].clone()
+        at += 1
+        if !only_operands && arg == "--" {
+            only_operands = true
+            continue
+        }
+        if only_operands || !arg.starts_with("-") || arg == "-" {
+            if !arguments.command.is_empty() {
+                arguments.operands.push(arg)
+                continue
+            }
+            if arg == "update" {
+                options.append_move(update_options())
+            } else if arg != "mcp" {
+                fail Error.new(.Usage, "the command ${debug_text(arg)} is not ported to Blood; this build has only `update` and `mcp`")
+            }
+            arguments.command = arg
+            continue
+        }
+        if arguments.command.is_empty() && (arg == "--version" || arg == "-V") {
+            arguments.command = "--version"
+            return arguments
+        }
+        let (name, attached) = split_option(arg)
+        let .Some(found) = options.find_index({ option => option.name == name || option.short == name }) else {
+            fail unexpected_argument(arg)
+        }
+        let option: view OptionSpec = options[found]
+        if !option.repeats && arguments.has(option.name) {
+            fail Error.new(.Usage, "the argument '${option.name}' cannot be used multiple times")
+        }
+        let value = ""
+        if option.takes == .Nothing {
+            if attached.is_some() { fail Error.new(.Usage, "the argument '${option.name}' takes no value") }
+        } else if attached is .Some(text) {
+            value = text.clone()
+        } else {
+            let hyphenated = at < args.len() && args[at].starts_with("-") && args[at] != "-"
+            if at == args.len() || (hyphenated && option.takes == .Word) { fail missing_value(option.name) }
+            value = args[at].clone()
+            at += 1
+        }
+        if option.name == "--directory" && value.is_empty() { fail missing_value(option.name) }
+        arguments.given.push(Given { name: option.name.clone(), value })
+    }
+    arguments
+}
+
+/// The name of an option and the value attached to it: `--name=value`, `-nvalue` or `-n=value`.
+priv fn split_option(arg: str) -> (str, Option<str>) {
+    if arg.starts_with("--") {
+        let end = arg.find("=") catch { NotFound { .. } => return (arg.clone(), .None) }
+        return (arg[0..end].clone(), .Some(arg[end + 1..].clone()))
+    }
+    if arg.len() == 2 || !arg.is_char_boundary(2) { return (arg.clone(), .None) }
+    let from: u64 = if arg.byte(2) == '=' { 3 } else { 2 }
+    (arg[0..2].clone(), .Some(arg[from..].clone()))
+}
+
+priv fn unexpected_argument(arg: str) -> Error { Error.new(.Usage, "unexpected argument '$arg' found") }
+
+priv fn missing_value(name: str) -> Error {
+    Error.new(.Usage, "a value is required for '$name' but none was supplied")
+}
+
+/// The request of an `update` command. Its texts are as given, so `-` still stands for standard
+/// input. Fails with `usage`.
+pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } {
+    let exclusive: [(str, str); 3] =
+        [("--parent", "--no-parent"), ("--discovered-from", "--no-discovered-from"), ("--handoff", "--no-handoff")]
+    for pair in exclusive {
+        if arguments.has(pair.0) && arguments.has(pair.1) {
+            fail Error.new(.Usage, "the argument '${pair.0}' cannot be used with '${pair.1}'")
+        }
+    }
+    if arguments.operands.is_empty() {
+        fail Error.new(.Usage, "the following required arguments were not provided: <ID>")
+    }
+    if arguments.operands.len() > 1 { fail unexpected_argument(arguments.operands[1]) }
+    UpdateRequest {
+        id: arguments.operands[0].clone()
+        title: arguments.one("--title")
+        status: arguments.one("--status")
+        issue_type: arguments.one("--type")
+        priority: arguments.one("--priority")
+        add_tags: arguments.all("--add-tag")
+        remove_tags: arguments.all("--remove-tag")
+        parent: arguments.one("--parent")
+        no_parent: arguments.has("--no-parent")
+        add_blocked_by: arguments.all("--add-blocked-by")
+        remove_blocked_by: arguments.all("--remove-blocked-by")
+        add_related: arguments.all("--add-related")
+        remove_related: arguments.all("--remove-related")
+        discovered_from: arguments.one("--discovered-from")
+        no_discovered_from: arguments.has("--no-discovered-from")
+        body: arguments.one("--body")
+        replace_old: arguments.all("--replace-old")
+        replace_new: arguments.all("--replace-new")
+        append: arguments.one("--append")
+        handoff: arguments.one("--handoff")
+        no_handoff: arguments.has("--no-handoff")
+        force: arguments.has("--force")
+    }
+}
+
+/// Puts standard input in place of the one text that is `-`. Fails with `usage` when several are.
+priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { Error } {
+    let first = ""
+    let dash: Option<str> = .Some("-")
+    let texts: [(str, bool); 3] = [
+        ("--body", request.body == dash), ("--append", request.append == dash), ("--handoff", request.handoff == dash),
+    ]
+    for text in texts {
+        if !text.1 { continue }
+        if !first.is_empty() {
+            fail Error.new(.Usage, "$first and ${text.0} both read standard input; at most one option can")
+        }
+        first = text.0.clone()
+    }
+    if first.is_empty() { return }
+    let input: Option<str> = try { .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?) } catch {
+        std.sys.IoError { kind, .. } => fail Error.new(.Io, "cannot read standard input: ${os_error(kind)}")
+        std.Malformed { .. } => fail Error.new(.Io, "cannot read standard input: stream did not contain valid UTF-8")
+    }
+    match first {
+        "--body" => request.body = input
+        "--append" => request.append = input
+        _ => request.handoff = input
+    }
+}
+
+/// Runs the program with the process's own arguments and returns its exit status.
+pub fn run_program() -> u8
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, Pause } {
+    let words: Vec<str> = []
+    for arg in std.os.args_bytes() {
+        let word = arg.to_str() catch {
+            std.Malformed { .. } => return report_error(false, Error.new(.Usage, "invalid UTF-8 was detected in one or more arguments"))
+        }
+        words.push(word)
+    }
+    run_command(words)
+}
+
+/// Runs the command in `words` and returns the exit status.
+pub fn run_command(words: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } {
+    let json = json_requested(words)
+    try {
+        let arguments = Arguments.parse(words)?
+        if arguments.command == "--version" {
+            print_line("zban $VERSION")
+            return 0
+        }
+        let start = arguments.one("--directory") ?? "."
+        if arguments.command == "update" {
+            let request = arguments.request()?
+            // From here on `--json` counts only as an option, not as another option's value.
+            json = arguments.has("--json")
+            read_input(mut request)?
+            let issue = update(Project.discover(start)?, request, .Cli)?
+            print_line(if json { std.json.encode(issue) } else { "Updated ${issue.id}: ${issue.title}" })
+        } else if arguments.command == "mcp" {
+            if arguments.operands.len() > 0 { fail unexpected_argument(arguments.operands[0]) }
+            if arguments.has("--json") { fail Error.new(.Usage, "`mcp` takes no --json") }
+            serve_mcp(start)?
+        } else {
+            fail Error.new(.Usage, "name a command: `update` or `mcp`")
+        }
+        0
+    } catch { e => report_error(json, e) }
+}
+
+/// Whether `--json` appears among the options of arguments that may fail to parse.
+priv fn json_requested(words: Vec<str>) -> bool {
+    for word in words {
+        if word == "--" { return false }
+        if word == "--json" { return true }
+    }
+    false
+}
+
+/// The JSON document of an error (`REQ-JSON-OUTPUT`).
+@derive(std.Json)
+priv struct ErrorDocument { error: ErrorBody }
+
+@derive(std.Json)
+priv struct ErrorBody { code: str, message: str }
+
+pub fn error_json(error: Error) -> str {
+    std.json.encode(ErrorDocument { error: ErrorBody { code: error.code.as_str(), message: error.message.clone() } })
+}
+
+/// Prints `error` and returns its exit status: 2 for invalid usage, 1 otherwise.
+priv fn report_error(json: bool, error: Error) -> u8 needs { std.sys.Stdio } {
+    if json {
+        print_line(error_json(error))
+    } else {
+        let line = "error: ${error.message} [${error.code.as_str()}]\n"
+        let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(line)
+    }
+    if error.code == .Usage { 2 } else { 1 }
+}
+
+/// Prints to standard output, ignoring a closed pipe such as `| head`.
+priv fn print_line(text: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out_no_sigpipe("$text\n")
+}

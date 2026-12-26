@@ -1,0 +1,118 @@
+/// The handoff note in an issue body (`REQ-HANDOFF`): the section whose heading line is
+/// `## Handoff` or `## Handoff (<timestamp>)`, running to the next level 1 or 2 heading or to the
+/// end of the body. Headings inside fenced code blocks do not count.
+namespace zban
+
+@derive(Eq)
+pub struct Handoff {
+    /// The time in the heading, or `.None` for a heading without one.
+    pub written_at: Option<str>
+    /// The section after its heading, in stored form.
+    pub text: str
+}
+
+/// The note in `body`: its first handoff section, if it has one.
+pub fn Handoff.of(body: str) -> Option<Handoff> {
+    let sections = handoff_sections(body)
+    if sections.is_empty() { return .None }
+    let start = sections[0].text_start
+    while start < sections[0].end && (body.byte(start) == '\r' || body.byte(start) == '\n') { start += 1 }
+    let text = stored(body[start..sections[0].end].clone())
+    .Some(Handoff { written_at: sections[0].written_at.clone(), text })
+}
+
+/// `body` with its handoff section replaced in place by a note holding `text`, written at `now`,
+/// or with the note appended after a blank line.
+pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
+    let kept = stored(text)
+    if kept.is_empty() {
+        fail Error.new(.Usage, "the handoff text must not be empty; remove the note instead")
+    }
+    for heading in headings(kept) {
+        if heading.level <= 2 {
+            let line = debug_text(kept[heading.start..heading.end].clone())
+            fail invalid_handoff("the handoff text contains the heading $line, which would end the note early; use headings of level 3 or lower")
+        }
+    }
+    if ends_in_fence(kept) {
+        fail invalid_handoff("the handoff text opens a fenced code block that it does not close, which would carry the note past the next heading")
+    }
+    let note = "## Handoff ($now)\n\n$kept"
+    let sections = handoff_sections(body)
+    refuse_several(sections)?
+    let written = if sections.is_empty() {
+        joined(body, note)
+    } else if sections[0].end == body.len() {
+        "${body[0..sections[0].start]}$note"
+    } else {
+        "${body[0..sections[0].start]}$note\n${body[sections[0].end..]}"
+    }
+    // Whatever the Markdown around the note does, for example a fenced code block that the body
+    // leaves open before it, the new body must give back exactly this note, or the note is lost
+    // and a later write adds another.
+    if Handoff.of(written) != Handoff.of(note) {
+        fail invalid_handoff("the note would not read back as the issue's handoff, for example because the body leaves a fenced code block open before it; fix the body first")
+    }
+    written
+}
+
+/// `body` without its handoff section. When the section ends the body, the blank lines before it
+/// go too, so the body ends as it did before the note was appended.
+pub fn remove_handoff(body: str) -> str fails { Error } {
+    let sections = handoff_sections(body)
+    refuse_several(sections)?
+    if sections.is_empty() { return body.clone() }
+    let before = body[0..sections[0].start].clone()
+    if sections[0].end == body.len() { return stored(before) }
+    "$before${body[sections[0].end..]}"
+}
+
+/// A handoff section: the byte offsets of its heading line, of the end of that line's text and
+/// of the next level 1 or 2 heading or the end of the body.
+priv struct HandoffSection {
+    start: u64
+    text_start: u64
+    end: u64
+    written_at: Option<str>
+}
+
+/// Every handoff section of `body`, in order.
+priv fn handoff_sections(body: str) -> Vec<HandoffSection> {
+    let sections: Vec<HandoffSection> = []
+    let open = false
+    for heading in headings(body) {
+        if heading.level > 2 { continue }
+        if open { sections[sections.len() - 1].end = heading.start }
+        open = false
+        if heading.level == 2 && handoff_time(heading.text) is .Some(written_at) {
+            open = true
+            sections.push(HandoffSection {
+                start: heading.start
+                text_start: heading.end
+                end: body.len()
+                written_at: written_at.clone()
+            })
+        }
+    }
+    sections
+}
+
+/// The time of a heading text that names a handoff: `.Some(.None)` for `Handoff`, and
+/// `.Some(.Some(time))` for `Handoff (<time>)`.
+priv fn handoff_time(heading: str) -> Option<Option<str>> {
+    if heading == "Handoff" { return .Some(.None) }
+    let opening = "Handoff ("
+    if !heading.starts_with(opening) || !heading.ends_with(")") { return .None }
+    match move parse_timestamp(heading[opening.len()..heading.len() - 1].clone()) {
+        .Some(time) => .Some(.Some(time))
+        .None => .None
+    }
+}
+
+priv fn refuse_several(sections: Vec<HandoffSection>) fails { Error } {
+    if sections.len() > 1 {
+        fail invalid_handoff("the body has more than one handoff section; merge them by hand first")
+    }
+}
+
+priv fn invalid_handoff(move message: str) -> Error { Error.new(.InvalidHandoff, message) }

@@ -1,0 +1,128 @@
+/// The texts of the MCP server that are longer than a line (`REQ-AGENT-GUIDE`, `REQ-MCP-STDIO`).
+namespace zban
+
+/// The server instructions inside a project: the workflow guide as the Rust version renders it.
+pub const MCP_GUIDE: str = r###"# zban workflow
+
+zban stores Markdown issues in `.zban/` and closed ones in `.zban/archive/`.
+Edit them only with zban tools. Project instructions take precedence.
+
+In a worktree, or outside the directory the server started in, pass
+`directory`, your working directory's absolute path, on every call, or tools
+may act on another checkout.
+
+## Track work in zban
+
+- Track work beyond this step in issues, not todo lists, plan files or TODOs.
+- One outcome per issue. Group larger work under an epic with
+  `parent`, and order steps with `blocked_by`.
+- Park planned epics, backlog and human-only work as `draft`: nothing
+  under a `draft` is ready.
+- Include the goal, context and `- [ ]` tasks for readers without this chat.
+
+## Before starting
+
+1. Find an existing issue: `list_issues {"search": TEXT}`, or
+   `show_issues {"ids": [ID]}` if the user names one.
+2. Otherwise create one: `create_issue {"title": "Title", "type": "task", "body": TEXT}`.
+3. Set it in progress: `update_issue {"id": ID, "status": "in-progress"}`.
+
+## While working
+
+- Add new tasks and tick completed ones:
+  `update_issue {"id": ID, "replace_old": ["- [ ] Step"], "replace_new": ["- [x] Step"]}`.
+- File unrelated work separately and continue:
+  `create_issue {"title": "Title", "type": "bug", "discovered_from": ID}`.
+- An update writes nothing on validation failure or `conflict`.
+  On `conflict`, show the issue again before retrying.
+- A disk error can stop an update between writes. If an error lists
+  applied changes, do not repeat the update. Inspect the files and apply
+  only the missing edits. Use `check_issues {"fix": true}` for misplaced files.
+- Fix skipped or `unreadable` files by hand until `check_issues` reports no errors.
+
+## Finishing
+
+- Close with a summary of what changed and the checks you ran:
+  `update_issue {"id": ID, "append": "## Summary of Changes ...", "status": "done"}`.
+- Unchecked task items block `done` (`unchecked_items`), and open children
+  block `done` and `cancelled` (`open_children`): finish, close or move them
+  to follow-up issues. Use `force` only if the user agrees.
+- To abandon work, append `## Reasons for Cancelling` and set `cancelled`.
+
+## Committing
+
+Commit issue files, archive moves included, with the code they describe.
+
+## Handoffs
+
+- Write a note for the next session only when asked, before this chat ends:
+  `update_issue {"id": ID, "handoff": TEXT}`. It replaces any earlier note.
+- Record the commit, branch and whether the tree is clean; what is done, next,
+  and blocked or uncertain; rejected approaches; and files touched. Use plain
+  bullets: no task items, diffs, or `#` or `##` headings.
+- Resume only when asked: find the issue with `list_issues {"status": ["in-progress"]}`,
+  asking the user if several match, and check its note against the repository
+  first.
+- When closing, add `no_handoff` and keep the rejected approaches in
+  the summary.
+
+## Finding work
+
+- `list_issues {"ready": true}` lists issues that can start now, best first. Offer the top
+  ones to the user rather than starting one unasked.
+- Show an issue before starting it, and read what its body refers to.
+
+## Reference
+
+Types: `epic`, `feature`, `bug`, `task`.
+Statuses: `draft`, `todo`, `in-progress`, `done`, `cancelled`. New issues are `todo`; `done` and `cancelled` are closed.
+Priorities, highest first: `critical`, `high`, `normal`, `low`, `deferred`.
+
+Relations: `parent`, `blocked_by` (issues to close first), `related` and
+`discovered_from`. `show_issues` shows both directions.
+
+An issue is ready when it is `todo`, not an epic, all its blockers are closed,
+and no ancestor is closed, blocked or a `draft`.
+The reasons in `not_ready` are `status`, `epic`, `blocked_by:<id>`, `ancestor_closed:<id>`, `ancestor_blocked:<id>`, `ancestor_draft:<id>`.
+
+"###
+
+/// The server instructions when no project is found where the server starts.
+pub const MCP_NOTE: str = r###"zban tracks issues as Markdown files in `.zban/` directories. No zban project
+was found where this server started, so pass `directory`, the absolute path
+of a directory inside the project, to every tool. Run `zban prime -C <dir>`
+to read the full zban workflow guide for that project.
+"###
+
+/// The input schema of `update_issue`. Its properties are the only accepted arguments.
+pub const UPDATE_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "required": ["id"],
+  "type": "object",
+  "properties": {
+    "add_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "add_related": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "add_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "append": {"description": "Append to the body after a blank line.", "type": ["string", "null"]},
+    "body": {"description": "Replace the body.", "type": ["string", "null"]},
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "discovered_from": {"type": ["string", "null"]},
+    "force": {"default": false, "description": "Close even with unchecked task items or open children.", "type": "boolean"},
+    "handoff": {"description": "Write the handoff note, replacing any earlier one.", "type": ["string", "null"]},
+    "id": {"type": "string"},
+    "no_discovered_from": {"default": false, "description": "Remove `discovered_from`.", "type": "boolean"},
+    "no_handoff": {"default": false, "description": "Remove the handoff note.", "type": "boolean"},
+    "no_parent": {"default": false, "description": "Remove the parent.", "type": "boolean"},
+    "parent": {"type": ["string", "null"]},
+    "priority": {"description": "critical, high, normal, low or deferred.", "type": ["string", "null"]},
+    "remove_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "remove_related": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "remove_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "replace_new": {"default": [], "description": "The replacement for the `replace_old` text at the same position.", "items": {"type": "string"}, "type": "array"},
+    "replace_old": {"default": [], "description": "Texts that each occur exactly once in the body, replaced by the\n`replace_new` text at the same position.", "items": {"type": "string"}, "type": "array"},
+    "status": {"description": "draft, todo, in-progress, done or cancelled.", "type": ["string", "null"]},
+    "title": {"type": ["string", "null"]},
+    "type": {"description": "epic, feature, bug or task.", "type": ["string", "null"]}
+  }
+}"###

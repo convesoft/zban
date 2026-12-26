@@ -4,7 +4,7 @@ namespace zban
 
 /// Checklist progress: the task items in a body and how many are checked. Items inside fenced
 /// code blocks do not count (`REQ-CLOSE-CHECKLIST`).
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub struct Checklist {
     pub checked: u64
     pub total: u64
@@ -184,4 +184,81 @@ priv fn task_item(line: str) -> Option<bool> {
         'x' | 'X' => .Some(true)
         _ => .None
     }
+}
+
+/// An ATX heading such as `## Handoff` outside fenced code blocks: one to six `#` after at most
+/// three spaces, then a space, a tab or the line end. Setext headings are not recognised.
+@derive(Eq)
+pub struct Heading {
+    /// Byte offsets of the heading line, without its line ending.
+    pub start: u64
+    pub end: u64
+    pub level: u64
+    /// Without the surrounding Unicode whitespace.
+    pub text: str
+}
+
+/// The headings of `body` in order.
+pub fn headings(body: str) -> Vec<Heading> {
+    let found: Vec<Heading> = []
+    let fences = Fences { end_with_item: false }
+    let from: u64 = 0
+    while from < body.len() {
+        let line = line_from(body, from)
+        let text: view str = body[from..line.end]
+        if !fences.fenced(text) {
+            let level = heading_level(text)
+            if level > 0 {
+                let title = text.find_from("#", 0) ?? 0
+                found.push(Heading { start: from, end: line.end, level, text: trimmed(text[title + level..]) })
+            }
+        }
+        from = line.next
+    }
+    found
+}
+
+/// Whether `text` ends inside a fenced code block that it does not close.
+pub fn ends_in_fence(text: str) -> bool {
+    let fences = Fences { end_with_item: false }
+    let from: u64 = 0
+    while from < text.len() {
+        let line = line_from(text, from)
+        let _ = fences.fenced(text[from..line.end])
+        from = line.next
+    }
+    fences.open.is_some()
+}
+
+/// Where a line ends, without its line ending, and where the next one starts.
+@derive(Copy)
+priv struct LineSpan { end: u64, next: u64 }
+
+/// The line of `text` that starts at byte `from`.
+priv fn line_from(text: str, from: u64) -> LineSpan {
+    let end = text.find_from("\n", from) ?? text.len()
+    let next = std.num.min(end + 1, text.len())
+    if end > from && text.byte(end - 1) == '\r' { end -= 1 }
+    LineSpan { end, next }
+}
+
+/// The number of `#` that make `line` a heading, 0 for another line.
+priv fn heading_level(line: str) -> u64 {
+    let start: u64 = 0
+    while start < line.len() && line.byte(start) == ' ' { start += 1 }
+    let end = start
+    while end < line.len() && line.byte(end) == '#' { end += 1 }
+    if start > 3 || end - start > 6 || (end < line.len() && !is_blank_byte(line.byte(end))) { 0 } else { end - start }
+}
+
+/// `text` without the Unicode whitespace around it.
+priv fn trimmed(text: str) -> str {
+    let end = trimmed_end(text)
+    let start: u64 = 0
+    while start < end {
+        let next = std.text.decode_char(text, start)
+        if !is_unicode_space(next.c) { break }
+        start += next.len
+    }
+    text[start..end].clone()
 }

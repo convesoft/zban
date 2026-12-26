@@ -1,0 +1,11 @@
+/// The program for tests that stop a write (`ADR-DEBUG-PAUSE-POINT`), built with
+/// `blood build --dev zban.debug.main`. The release program contains nothing from this file.
+namespace zban.debug
+
+/// Writes pause in the directory that `ZBAN_TEST_PAUSE` names.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    match std.sys.Env.var_non_empty("ZBAN_TEST_PAUSE") {
+        .Some(directory) => provide { zban.Pause.Dir(directory.clone()) } { zban.run_program() }
+        .None => provide { zban.Pause.Off } { zban.run_program() }
+    }
+}

@@ -1,0 +1,390 @@
+/// The `update` operation (`REQ-BODY-EDITS`, `REQ-RELATIONS`, `REQ-CLOSE-CHECKLIST`). Both
+/// adapters call `update`. Only that function reads or writes anything. It runs three pure steps:
+/// `UpdateRequest.check`, `plan_update` and `IssueView.of`.
+namespace zban
+
+/// How an operation was called. Usage errors name the parameters the way the caller wrote them.
+@derive(Copy, Eq)
+pub enum Surface { Cli, Mcp }
+
+/// An update as the caller gave it. An absent field changes nothing. The JSON keys are the
+/// arguments of the MCP tool.
+@derive(std.Json)
+pub struct UpdateRequest {
+    pub id: str
+    pub title: Option<str> = .None
+    pub status: Option<str> = .None
+    @std.Json(rename: "type")
+    pub issue_type: Option<str> = .None
+    pub priority: Option<str> = .None
+    @std.Json(rename: "add_tag")
+    pub add_tags: Vec<str> = []
+    @std.Json(rename: "remove_tag")
+    pub remove_tags: Vec<str> = []
+    pub parent: Option<str> = .None
+    pub no_parent: bool = false
+    pub add_blocked_by: Vec<str> = []
+    pub remove_blocked_by: Vec<str> = []
+    pub add_related: Vec<str> = []
+    pub remove_related: Vec<str> = []
+    pub discovered_from: Option<str> = .None
+    pub no_discovered_from: bool = false
+    pub body: Option<str> = .None
+    pub replace_old: Vec<str> = []
+    pub replace_new: Vec<str> = []
+    pub append: Option<str> = .None
+    pub handoff: Option<str> = .None
+    pub no_handoff: bool = false
+    pub force: bool = false
+}
+
+/// The change to an optional value.
+pub enum Edit {
+    Keep
+    Remove
+    Set(str)
+}
+
+/// A request whose every value is valid on its own.
+pub struct ValidUpdate {
+    pub id: str
+    pub title: Option<str>
+    pub status: Option<Status>
+    pub issue_type: Option<IssueType>
+    pub priority: Option<Priority>
+    pub add_tags: Vec<str>
+    pub remove_tags: Vec<str>
+    pub parent: Edit
+    pub add_blocked_by: Vec<str>
+    pub remove_blocked_by: Vec<str>
+    pub add_related: Vec<str>
+    pub remove_related: Vec<str>
+    pub discovered_from: Edit
+    pub body: Option<str>
+    pub replace_old: Vec<str>
+    pub replace_new: Vec<str>
+    pub append: Option<str>
+    pub handoff: Edit
+    pub force: bool
+}
+
+/// The JSON document of one issue (`REQ-JSON-OUTPUT`). The field order is the key order.
+@derive(Eq, std.Json)
+pub struct IssueView {
+    pub id: str
+    pub title: str
+    pub status: str
+    @std.Json(rename: "type")
+    pub issue_type: str
+    pub priority: str
+    pub tags: Vec<str>
+    pub parent: Option<str>
+    pub blocked_by: Vec<str>
+    pub related: Vec<str>
+    pub discovered_from: Option<str>
+    pub created_at: str
+    pub closed_at: Option<str>
+    pub path: str
+    pub checklist: Checklist
+    pub child_counts: ChildCounts
+    pub ready: bool
+    pub not_ready: Vec<str>
+}
+
+/// Updates one issue. The whole request is validated before anything is written, and an issue the
+/// request leaves unchanged is not rewritten.
+pub fn update(project: Project, request: UpdateRequest, surface: Surface) -> IssueView
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { Error } {
+    let wanted = request.check(project.prefix, surface)?
+    let Loaded { issues, .. } = project.load()?
+    let graph = read_graph(project.prefix, issues)
+    let now = timestamp_from_unix((std.time.wall_ns() / 1_000_000_000).to_u64())
+    let changes = plan_update(project.prefix, graph, wanted, now)?
+    let paths = [change.file.path.clone() for change in changes]
+    let written = project.replace_and_place(changes)?
+    // The result describes the project as written, without loading it again: a hand-edited issue
+    // can name itself as blocker, and its readiness then depends on its own new status.
+    let after = with_written(project.prefix, graph, paths, written)
+    IssueView.of(after, wanted.id)?
+}
+
+pub fn read_graph(prefix: str, move files: Vec<RawFile>) -> Graph {
+    let read: Vec<IssueFile> = []
+    for raw in move files { read.push(IssueFile.read(prefix, raw)) }
+    Graph.new(read)
+}
+
+/// The project once the file at each of `paths` has become the `written` file of the same index.
+pub fn with_written(prefix: str, move graph: Graph, paths: Vec<str>, move written: Vec<RawFile>) -> Graph {
+    let files = std.mem.take(mut graph.files)
+    let index: u64 = 0
+    for raw in move written {
+        if files.find_index({ file => file.raw.path == paths[index] }) is .Some(at) {
+            files[at] = IssueFile.read(prefix, raw)
+        }
+        index += 1
+    }
+    Graph.new(files)
+}
+
+/// The view of issue `id`.
+pub fn IssueView.of(graph: Graph, id: str) -> IssueView fails { Error } {
+    let at = graph.resolve(id)?
+    let .Some(issue) = graph.issue(id) else { fail Error.new(.NotFound, "issue $id does not exist") }
+    let not_ready = graph.not_ready(id, issue)
+    IssueView {
+        id: id.clone()
+        title: issue.title.clone()
+        status: issue.status.as_str()
+        issue_type: issue.issue_type.as_str()
+        priority: issue.priority.as_str()
+        tags: issue.tags.clone()
+        parent: issue.parent.clone()
+        blocked_by: issue.blocked_by.clone()
+        related: issue.related.clone()
+        discovered_from: issue.discovered_from.clone()
+        created_at: issue.created_at.clone()
+        closed_at: issue.closed_at.clone()
+        path: graph.files[at].raw.path.clone()
+        checklist: checklist(issue.body)
+        child_counts: graph.child_counts(id)
+        ready: not_ready.is_empty()
+        not_ready
+    }
+}
+
+/// Checks every value of the request that can be checked without the project's issues. Reports
+/// the first fault in a fixed order.
+pub fn UpdateRequest.check(request: UpdateRequest, prefix: str, surface: Surface) -> ValidUpdate fails { Error } {
+    if request.replace_old.len() != request.replace_new.len() {
+        fail Error.new(.Usage, match surface {
+            .Cli => "give each --replace-old exactly one --replace-new, in the same order"
+            .Mcp => "give each `replace_old` text exactly one `replace_new` text, at the same position"
+        })
+    }
+    refuse_removal("parent", request.parent, request.no_parent)?
+    refuse_removal("discovered_from", request.discovered_from, request.no_discovered_from)?
+    refuse_removal("handoff", request.handoff, request.no_handoff)?
+    if request.title is .Some(title) { check_title(title)? }
+    let status: Option<Status> = if request.status is .Some(word) { .Some(Status.parse(word)?) } else { .None }
+    let issue_type: Option<IssueType> = if request.issue_type is .Some(word) { .Some(IssueType.parse(word)?) } else { .None }
+    let priority: Option<Priority> = if request.priority is .Some(word) { .Some(Priority.parse(word)?) } else { .None }
+    // A tag to remove is checked like a tag to add: no readable issue can carry an invalid one, so
+    // removing it would silently hide a typo.
+    for tag in request.add_tags { check_tag(tag)? }
+    for tag in request.remove_tags { check_tag(tag)? }
+    let parent = edit_reference(prefix, "parent", request.parent, request.no_parent)?
+    let add_blocked_by = named_issues(prefix, "blocked_by", request.add_blocked_by)?
+    let remove_blocked_by = named_issues(prefix, "blocked_by", request.remove_blocked_by)?
+    let add_related = named_issues(prefix, "related", request.add_related)?
+    let remove_related = named_issues(prefix, "related", request.remove_related)?
+    let discovered_from =
+        edit_reference(prefix, "discovered_from", request.discovered_from, request.no_discovered_from)?
+    let .Some(id) = parse_id_input(prefix, request.id) else {
+        let given = debug_text(request.id)
+        fail Error.new(.NotFound, "issue $given does not exist: IDs look like $prefix-a1b2c3")
+    }
+    refuse_both("tag", request.add_tags, request.remove_tags)?
+    refuse_both("blocker", add_blocked_by, remove_blocked_by)?
+    refuse_both("related issue", add_related, remove_related)?
+    ValidUpdate {
+        id
+        title: request.title.clone()
+        status
+        issue_type
+        priority
+        add_tags: request.add_tags.clone()
+        remove_tags: request.remove_tags.clone()
+        parent
+        add_blocked_by
+        remove_blocked_by
+        add_related
+        remove_related
+        discovered_from
+        body: request.body.clone()
+        replace_old: request.replace_old.clone()
+        replace_new: request.replace_new.clone()
+        append: request.append.clone()
+        handoff: edit_of(request.handoff, request.no_handoff)
+        force: request.force
+    }
+}
+
+priv fn edit_of(value: Option<str>, remove: bool) -> Edit {
+    if remove { return .Remove }
+    match value {
+        .Some(text) => .Set(text.clone())
+        .None => .Keep
+    }
+}
+
+/// Fails with `usage` when a request both sets a value and removes it.
+priv fn refuse_removal(key: str, value: Option<str>, remove: bool) fails { Error } {
+    if remove && value.is_some() { fail Error.new(.Usage, "`$key` and `no_$key` exclude each other") }
+}
+
+priv fn edit_reference(prefix: str, key: str, value: Option<str>, remove: bool) -> Edit fails { Error } {
+    match edit_of(value, remove) {
+        .Set(text) => .Set(named_issue(prefix, key, text)?)
+        .Remove => .Remove
+        .Keep => .Keep
+    }
+}
+
+/// The ID in `value`, which the request gives for `key`.
+priv fn named_issue(prefix: str, key: str, value: str) -> str fails { Error } {
+    let .Some(id) = parse_id_input(prefix, value) else {
+        let given = debug_text(value)
+        fail Error.new(.InvalidReference, "`$key` names $given, which is not an issue ID with prefix `$prefix`")
+    }
+    id
+}
+
+/// The IDs in `values` without repetitions.
+priv fn named_issues(prefix: str, key: str, values: Vec<str>) -> Vec<str> fails { Error } {
+    let ids: Vec<str> = []
+    for value in values {
+        let id = named_issue(prefix, key, value)?
+        if !ids.contains(id) { ids.push(id) }
+    }
+    ids
+}
+
+/// Fails with `usage` when a request both adds and removes one value.
+priv fn refuse_both(what: str, add: Vec<str>, remove: Vec<str>) fails { Error } {
+    for value in add {
+        if remove.contains(value) { fail Error.new(.Usage, "the $what $value is both added and removed") }
+    }
+}
+
+/// The changes to write for `wanted` at the time `now`: the named issue first, unless it stays as
+/// it is, then the issues that lose a `related` link. Reports faults in a fixed order: the issue,
+/// the body edits, the relations, then the closing rules.
+pub fn plan_update(prefix: str, graph: Graph, wanted: ValidUpdate, now: str) -> Vec<Change> fails { Error } {
+    let at = graph.resolve(wanted.id)?
+    let .Some(before) = graph.issue(wanted.id) else { return [] }
+    let issue: Issue = before.to_owned()
+    if wanted.title is .Some(title) { issue.title = title.clone() }
+    issue.status = wanted.status ?? issue.status
+    issue.issue_type = wanted.issue_type ?? issue.issue_type
+    issue.priority = wanted.priority ?? issue.priority
+    edit_list(mut issue.tags, wanted.add_tags, wanted.remove_tags)
+    edit_value(mut issue.parent, wanted.parent)
+    edit_list(mut issue.blocked_by, wanted.add_blocked_by, wanted.remove_blocked_by)
+    // A removal that fails on a damaged issue is reported with the other relations, after the body
+    // edits.
+    let others: Vec<str> = []
+    let failed: Option<Error> = .None
+    for other in wanted.remove_related {
+        match move (try graph.remove_related(wanted.id, mut issue, other)) {
+            .Ok(stored_there) => { if stored_there { others.push(other.clone()) } }
+            .Err(error) => { if failed.is_none() { failed = .Some(error) } }
+        }
+    }
+    for other in wanted.add_related { graph.add_related(wanted.id, mut issue, other) }
+    edit_value(mut issue.discovered_from, wanted.discovered_from)
+    issue.body = edited_body(before.body, wanted, now)?
+    graph.check(wanted.id, before, issue)?
+    if move failed is .Some(error) { fail error }
+
+    let changes: Vec<Change> = []
+    if issue != before {
+        if !wanted.force && issue.status != before.status { refuse_unfinished(graph, wanted.id, issue)? }
+        changes.push(change_to(prefix, graph.files[at].raw, before, issue, now)?)
+    }
+    for other in others {
+        let stored_at = graph.resolve(other)?
+        if graph.issue(other) is .Some(found) {
+            let unlinked: Issue = found.to_owned()
+            unlinked.related.retain { related => related != wanted.id }
+            changes.push(change_to(prefix, graph.files[stored_at].raw, found, unlinked, now)?)
+        }
+    }
+    changes
+}
+
+priv fn edit_value(mut slot: Option<str>, edit: Edit) {
+    match edit {
+        .Set(value) => slot = .Some(value.clone())
+        .Remove => slot = .None
+        .Keep => {}
+    }
+}
+
+priv fn edit_list(mut list: Vec<str>, add: Vec<str>, remove: Vec<str>) {
+    list.retain { value => !remove.contains(value) }
+    for value in add {
+        if !list.contains(value) { list.push(value.clone()) }
+    }
+}
+
+/// Applies the body edits in order: the new body, the replacements, the appended text, then the
+/// handoff change (`REQ-BODY-EDITS`).
+priv fn edited_body(old: str, wanted: ValidUpdate, now: str) -> str fails { Error } {
+    let body = if wanted.body is .Some(text) { stored(text) } else { old.clone() }
+    for i in 0..wanted.replace_old.len() { body = replace_once(body, wanted.replace_old[i], wanted.replace_new[i])? }
+    if wanted.append is .Some(text) { body = joined(body, text) }
+    match wanted.handoff {
+        .Set(text) => write_handoff(body, text, now)?
+        .Remove => remove_handoff(body)?
+        .Keep => body
+    }
+}
+
+/// Replaces the one occurrence of `old` in `body` with `new`. Fails with `text_not_found` or
+/// `text_ambiguous` otherwise. Overlapping occurrences count separately.
+priv fn replace_once(body: str, old: str, new: str) -> str fails { Error } {
+    if old.is_empty() { fail Error.new(.Usage, "the text to replace must not be empty") }
+    let at = body.find(old) catch {
+        NotFound { .. } => fail Error.new(.TextNotFound, "the body does not contain ${debug_text(old)}")
+    }
+    let past_first = at + std.text.decode_char(old, 0).len
+    if (try body.find_from(old, past_first)).is_ok() {
+        fail Error.new(
+            .TextAmbiguous,
+            "the body contains ${debug_text(old)} more than once; include more of the surrounding text",
+        )
+    }
+    "${body[0..at]}$new${body[at + old.len()..]}"
+}
+
+/// The change that turns `file` from `before` into `issue`. Sets `closed_at` when the status
+/// changes from open to closed and removes it when it changes back. Only such a change moves the
+/// file, so one that a hand edit misplaced stays where it is (`REQ-AUTO-ARCHIVE`).
+priv fn change_to(prefix: str, file: RawFile, before: Issue, issue: Issue, now: str) -> Change fails { Error } {
+    let after = issue.clone()
+    let was_closed = before.status.is_closed()
+    let closed = after.status.is_closed()
+    after.closed_at = if !closed {
+        .None
+    } else if was_closed {
+        before.closed_at.clone()
+    } else {
+        .Some(now.clone())
+    }
+    let archive = if closed == was_closed { file.archived } else { closed }
+    Change { file: file.clone(), bytes: std.bytes.of_str(after.encode(prefix)?), archive }
+}
+
+/// Refuses closing `issue` while its work is unfinished: `done` with unchecked task items, or
+/// `done` or `cancelled` with open children (`REQ-CLOSE-CHECKLIST`).
+priv fn refuse_unfinished(graph: Graph, id: str, issue: Issue) fails { Error } {
+    let progress = checklist(issue.body)
+    let unchecked = progress.total - progress.checked
+    if issue.status == Status.Done && unchecked > 0 {
+        let items = if unchecked == 1 { "item" } else { "items" }
+        fail Error.new(
+            .UncheckedItems,
+            "$id has $unchecked unchecked task $items; check them first, or force setting done",
+        )
+    }
+    if !issue.status.is_closed() { return }
+    let children = graph.open_children(id)
+    if children.is_empty() { return }
+    let names = std.text.join(children, ", ")
+    let status = issue.status.as_str()
+    fail Error.new(
+        .OpenChildren,
+        "$id has open children: $names; close or cancel each child first, or force setting $status",
+    )
+}

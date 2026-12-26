@@ -1,0 +1,123 @@
+/// The two adapters. Parsing arguments is pure. The tests of whole commands use a file system in
+/// memory, so they run every time.
+namespace zban
+
+/// The fault in the arguments of an `update` command, or an empty text.
+priv fn argument_fault(line: str) -> str {
+    try {
+        let _ = Arguments.parse(line.split(" "))?.request()?
+        ""
+    } catch { e => {
+        assert e.code == .Usage
+        e.message.clone()
+    } }
+}
+
+test "options are accepted in every form" {
+    let words: Vec<str> = [
+        "--json", "-C", "/p", "update", "-sdone", "-t=bug", "--priority=low", "--add-tag", "a", "--add-tag=b"
+        "--title", "-x", "--append", "--force", "--replace-old", "--", "--replace-new=", "--parent", "-", "--", "--id"
+    ]
+    let arguments = Arguments.parse(words)?
+    assert arguments.has("--json") && arguments.one("--directory") == .Some("/p") && !arguments.has("--force")
+    let request = arguments.request()?
+    assert request.id == "--id" && request.status == .Some("done") && request.issue_type == .Some("bug")
+    assert request.priority == .Some("low") && request.add_tags == ["a", "b"] && request.title == .Some("-x")
+    assert request.append == .Some("--force") && request.replace_old == ["--"] && request.replace_new == [""]
+    assert request.parent == .Some("-") && request.body.is_none()
+}
+
+test "arguments that clap rejects are usage errors" {
+    let rows: [(str, str); 13] = [
+        ("update", "the following required arguments were not provided: <ID>"),
+        ("update a b", "unexpected argument 'b' found"),
+        ("update a --nope", "unexpected argument '--nope' found"),
+        ("update a -é", "unexpected argument '-é' found"),
+        ("update a --version", "unexpected argument '--version' found"),
+        ("update a --parent", "a value is required for '--parent' but none was supplied"),
+        ("update a --parent -x", "a value is required for '--parent' but none was supplied"),
+        ("-C= update a", "a value is required for '--directory' but none was supplied"),
+        ("update a --force=x", "the argument '--force' takes no value"),
+        ("update a -s x --status y", "the argument '--status' cannot be used multiple times"),
+        ("--json update a --json", "the argument '--json' cannot be used multiple times"),
+        ("update a --parent b --no-parent", "the argument '--parent' cannot be used with '--no-parent'"),
+        ("list", "the command \"list\" is not ported to Blood; this build has only `update` and `mcp`"),
+    ]
+    for row in rows { assert argument_fault(row.0) == row.1 }
+}
+
+/// The error that the arguments `raw` of a tool call give, or an empty text.
+priv fn tool_fault(raw: str) -> str {
+    try {
+        let _ = parse_arguments(raw)?
+        ""
+    } catch { e => {
+        assert e.code == .Usage
+        e.message.clone()
+    } }
+}
+
+test "tool arguments of the wrong shape are usage errors" {
+    let rows: [(str, str); 6] = [
+        ("{}", "missing field `id`"), (r#"{"id":"a","nope":1}"#, "unknown field `nope`"),
+        (r#"{"id":"a","force":"yes"}"#, "`force`: expected bool"), (r#"{"id":5}"#, "`id`: expected str"),
+        (r#"{"id":"a","add_tag":"x"}"#, "`add_tag`: expected a list"), (r#"{"id":"a","force":null}"#, "`force`: expected bool"),
+    ]
+    for row in rows { assert tool_fault(row.0) == "invalid arguments: ${row.1}" }
+    let arguments = parse_arguments(r#"{"id":"a","type":"bug","add_tag":["x"],"parent":null,"no_parent":true}"#)?
+    assert arguments.request.issue_type == .Some("bug") && arguments.request.add_tags == ["x"]
+    assert arguments.request.parent.is_none() && arguments.request.no_parent && arguments.directory.is_none()
+}
+
+/// Two linked issues in `/w`.
+priv fn put_linked() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/w/.zban/archive")?
+    put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+    let files = [raw_issue("zb-aaaaaa", "todo", "", ""), raw_issue("zb-bbbbbb", "todo", "related: [zb-aaaaaa]\n", "")]
+    for file in files { std.sys.Fs.write("/w/.zban/${std.path.file_name_view(file.path) ?? ""}", file.bytes)? }
+}
+
+test "an update writes both issues and shows the closed one in the archive" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+        put_linked()?
+        let status = run_command(["--json", "-C", "/w", "update", "ZB-aaaaaa", "-s", "done", "--remove-related", "zb-bbbbbb"])
+        let printed = std.sys.Stdio.Capture.stdout_text()?
+        assert status == 0 && printed.contains(r#""path":"/w/.zban/archive/zb-aaaaaa.md""#)
+        assert text_at("/w/.zban/archive/zb-aaaaaa.md").contains("closed_at: ")
+        assert !std.sys.Fs.exists("/w/.zban/zb-aaaaaa.md")? && !text_at("/w/.zban/zb-bbbbbb.md").contains("related")
+    }
+}
+
+test "standard input stands for one text" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+        put_linked()?
+        std.sys.Stdio.Capture.feed_text("From input\n\n")
+        assert run_command(["update", "zb-aaaaaa", "--append", "-", "-C", "/w"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "Updated zb-aaaaaa: T\n"
+        assert text_at("/w/.zban/zb-aaaaaa.md").ends_with("---\n\nFrom input\n")
+        // This fault comes before the search for the project.
+        assert run_command(["update", "zb-aaaaaa", "--body", "-", "--append", "-", "-C", "/none"]) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "error: --body and --append both read standard input; at most one option can [usage]\n"
+    }
+}
+
+test "the server updates an issue and marks failures as tool errors" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+        put_linked()?
+        std.sys.Stdio.Capture.feed_text(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_issue","arguments":{"id":"zb-aaaaaa","append":"Hi","directory":"/w"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"update_issue","arguments":{"id":"zb-aaaaaa"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"update_issue","arguments":{"id":"zb-aaaaaa","directory":"w"}}}
+"#)
+        assert run_command(["mcp", "-C", "/"]) == 0
+        let replies = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert replies.len() == 4
+        assert replies[0].contains("No zban project")
+        assert replies[1].contains(r#""structuredContent":{"id":"zb-aaaaaa""#) && !replies[1].contains(r#""isError":true"#)
+        assert replies[2].contains("project_not_found") && replies[2].contains("To work on a project elsewhere")
+        assert replies[2].contains(r#""isError":true"#) && replies[3].contains("must be an absolute path, not")
+        assert text_at("/w/.zban/zb-aaaaaa.md").ends_with("\n\nHi\n")
+    }
+}

@@ -1,0 +1,378 @@
+/// Relations between issues (`REQ-RELATIONS`) and readiness (`REQ-READY`), computed over one
+/// load of the project. Everything here is pure.
+namespace zban
+
+/// One issue file: `id` is `.None` for a filename that is not an ID, and `issue` when the file
+/// has an error, whose message `problem` holds.
+pub struct IssueFile {
+    pub raw: RawFile
+    pub id: Option<str>
+    pub issue: Option<Issue>
+    pub problem: str = ""
+}
+
+/// Reads the issue in `raw`.
+pub fn IssueFile.read(prefix: str, move raw: RawFile) -> IssueFile {
+    let name = std.path.file_name_view(raw.path) ?? ""
+    let stem = if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" }
+    let id = parse_id(prefix, stem)
+    if raw.unreadable is .Some(reason) {
+        let problem = "cannot read the file: $reason"
+        return IssueFile { raw, id, issue: .None, problem }
+    }
+    if id.is_none() {
+        let problem = "the filename is not `<id>.md` with an ID like $prefix-a1b2c3"
+        return IssueFile { raw, id, issue: .None, problem }
+    }
+    let text = std.bytes.to_str(raw.bytes) catch {
+        std.Malformed { .. } => return IssueFile { raw, id, issue: .None, problem: "not valid UTF-8" }
+    }
+    let Parsed { issue, problems } = Issue.parse(prefix, text)
+    let problem = ""
+    for found in problems {
+        if problem.is_empty() && found.code.is_error() { problem = found.message.clone() }
+    }
+    IssueFile { raw, id, issue, problem }
+}
+
+/// What an ID names, by the index of its file.
+@derive(Copy)
+priv enum Named {
+    Readable(u64)
+    /// A file that cannot be read (`REQ-DAMAGED-DATA`).
+    Unreadable(u64)
+    /// The ID names a file in both `.zban/` and `.zban/archive/`.
+    Ambiguous
+}
+
+/// The files of one project load, indexed by ID.
+pub struct Graph {
+    pub files: Vec<IssueFile>
+    priv entries: Map<str, Named>
+}
+
+/// Progress of an issue's direct children.
+@derive(Copy, Eq, std.Json)
+pub struct ChildCounts {
+    pub closed: u64 = 0
+    pub total: u64 = 0
+}
+
+/// A reference that an issue stores: the header key and the ID it names.
+@derive(Eq)
+priv struct Reference { key: str, target: str }
+
+pub fn Graph.new(move files: Vec<IssueFile>) -> Graph {
+    let entries: Map<str, Named> = Map.new()
+    for i in 0..files.len() {
+        if files[i].id is .Some(id) {
+            let entry: Named = if entries.contains(id) {
+                .Ambiguous
+            } else if files[i].issue.is_some() {
+                .Readable(i)
+            } else {
+                .Unreadable(i)
+            }
+            entries.insert(id.clone(), entry)
+        }
+    }
+    Graph { files, entries }
+}
+
+/// The index in `files` of the readable issue `id`. Fails with `not_found`, `ambiguous_id` or
+/// `unreadable` otherwise. The `not_found` message hints that the issue may exist on another
+/// branch or worktree, without looking there.
+pub fn Graph.resolve(graph: Graph, id: str) -> u64 fails { Error } {
+    match graph.entries.lookup(id) {
+        .Some(.Readable(at)) => at
+        .Some(.Unreadable(at)) => {
+            let file: view IssueFile = graph.files[at]
+            let reason = if file.problem.is_empty() { "" } else { ": ${file.problem}" }
+            fail Error.new(.Unreadable, "${file.raw.path} cannot be read$reason; fix it by hand first")
+        }
+        .Some(.Ambiguous) => fail Error.new(
+            .AmbiguousId,
+            "$id names a file in both .zban/ and .zban/archive/; remove one and run `zban check`",
+        )
+        .None => fail Error.new(
+            .NotFound,
+            "issue $id does not exist in this project; it may exist on another branch or worktree",
+        )
+    }
+}
+
+/// The issue `id`, when it is readable and its ID names one file.
+pub fn Graph.issue(graph: Graph, id: str) -> Option<view Issue> from { graph } {
+    if graph.entries.lookup(id) is .Some(.Readable(at)) {
+        if graph.files[at].issue is .Some(issue) { return .Some(issue) }
+    }
+    .None
+}
+
+/// Whether `id` names a readable issue that is closed. Unknown and unreadable issues count as
+/// open.
+priv fn is_closed_issue(graph: Graph, id: str) -> bool {
+    graph.issue(id) is .Some(issue) && issue.status.is_closed()
+}
+
+/// The progress of the direct children of issue `id`. An issue that names itself as parent is
+/// not its own child.
+pub fn Graph.child_counts(graph: Graph, id: str) -> ChildCounts {
+    let counts = ChildCounts {}
+    for child in graph.entries.keys_view() {
+        if child == id { continue }
+        if graph.issue(child) is .Some(issue) && issue.parent == .Some(id.clone()) {
+            counts.total += 1
+            if issue.status.is_closed() { counts.closed += 1 }
+        }
+    }
+    counts
+}
+
+/// The IDs of the readable issues with a unique ID in listing order: priority, then
+/// `created_at`, then ID.
+priv fn listing(graph: Graph) -> Vec<str> {
+    let ids: Vec<str> = []
+    for id in graph.entries.keys_view() {
+        if graph.issue(id).is_some() { ids.push(id.clone()) }
+    }
+    ids.sort_by { a, b => listing_order(graph, a, b) }
+    ids
+}
+
+priv fn listing_order(graph: Graph, a: str, b: str) -> Ordering {
+    if graph.issue(a) is .Some(first) && graph.issue(b) is .Some(second) {
+        if first.priority != second.priority { return first.priority.cmp(second.priority) }
+        if first.created_at != second.created_at { return first.created_at.cmp(second.created_at) }
+    }
+    a.cmp(b)
+}
+
+/// Every reason why issue `id`, in the state `issue`, is not ready. The issue is ready when there
+/// is none. Reasons come grouped by kind: blockers in `blocked_by` order, ancestors nearest
+/// first.
+pub fn Graph.not_ready(graph: Graph, id: str, issue: Issue) -> Vec<str> {
+    let reasons: Vec<str> = []
+    if issue.status != Status.Todo { reasons.push("status") }
+    if issue.issue_type == IssueType.Epic { reasons.push("epic") }
+    for blocker in issue.blocked_by {
+        if !is_closed_issue(graph, blocker) { reasons.push("blocked_by:$blocker") }
+    }
+    let closed: Vec<str> = []
+    let blocked: Vec<str> = []
+    let drafts: Vec<str> = []
+    for above in chain_above(graph, id, issue, .None) {
+        // An unknown or unreadable parent ends the chain.
+        let .Some(ancestor) = graph.issue(above) else { break }
+        if ancestor.status.is_closed() { closed.push("ancestor_closed:$above") }
+        if ancestor.blocked_by.any({ blocker => !is_closed_issue(graph, blocker) }) {
+            blocked.push("ancestor_blocked:$above")
+        }
+        if ancestor.status == Status.Draft { drafts.push("ancestor_draft:$above") }
+    }
+    reasons.append_move(closed)
+    reasons.append_move(blocked)
+    reasons.append_move(drafts)
+    reasons
+}
+
+/// The open issues whose parent is `id`, sorted by ID. An issue whose ID names two files counts
+/// too.
+pub fn Graph.open_children(graph: Graph, id: str) -> Vec<str> {
+    let children: Vec<str> = []
+    for file in graph.files {
+        if file.id is .Some(child) && file.issue is .Some(issue) {
+            let below = child != id && issue.parent == .Some(id.clone())
+            if below && !issue.status.is_closed() && !children.contains(child) { children.push(child.clone()) }
+        }
+    }
+    children.sort()
+    children
+}
+
+/// The state `state` that a request gives issue `id`.
+priv struct Edited {
+    id: str
+    parent: Option<str>
+}
+
+/// The IDs in the `parent` chain above issue `subject` in the state `issue`, nearest first, with
+/// the parent of `edited` in place of the stored one. The chain includes an unknown or unreadable
+/// parent before it ends. It ends before a repeated ID, which only hand-edited data can contain.
+priv fn chain_above(graph: Graph, subject: str, issue: Issue, edited: Option<Edited>) -> Vec<str> {
+    let chain: Vec<str> = []
+    let next = issue.parent.clone()
+    while next is .Some(parent) {
+        let above = parent.clone()
+        if above == subject || chain.contains(above) { break }
+        next = if edited is .Some(edit) && edit.id == above {
+            edit.parent.clone()
+        } else if graph.issue(above) is .Some(found) {
+            found.parent.clone()
+        } else {
+            .None
+        }
+        chain.push(above)
+    }
+    chain
+}
+
+/// The references of `issue` in the order `parent`, `blocked_by`, `related`, `discovered_from`.
+priv fn references_of(issue: Issue) -> Vec<Reference> {
+    let references = edges_of(issue)
+    for target in issue.related { references.push(Reference { key: "related", target: target.clone() }) }
+    if issue.discovered_from is .Some(target) {
+        references.push(Reference { key: "discovered_from", target: target.clone() })
+    }
+    references
+}
+
+/// The references that must not form a cycle: `parent`, then `blocked_by`.
+priv fn edges_of(issue: Issue) -> Vec<Reference> {
+    let edges: Vec<Reference> = []
+    if issue.parent is .Some(target) { edges.push(Reference { key: "parent", target: target.clone() }) }
+    for target in issue.blocked_by { edges.push(Reference { key: "blocked_by", target: target.clone() }) }
+    edges
+}
+
+/// Checks the relations that an update gives issue `id` (`REQ-RELATIONS`): `before` is the issue
+/// as loaded and `after` as the request leaves it. Only what the request adds is checked, so
+/// problems already in the project do not block unrelated changes (`REQ-DAMAGED-DATA`).
+///
+/// Fails with `invalid_reference` for a reference to an unknown issue or to the issue itself,
+/// `unreadable` or `ambiguous_id` for a reference to such an issue, and `cycle` for a cycle
+/// through `parent` and `blocked_by` or a `blocked_by` on an ancestor.
+pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { Error } {
+    let known = references_of(before)
+    for reference in references_of(after) {
+        if known.contains(reference) { continue }
+        let Reference { key, target } = reference
+        if target == id { fail Error.new(.InvalidReference, "`$key` names $target, the issue itself") }
+        let _ = graph.resolve(target) catch {
+            e => {
+                if e.code != .NotFound { fail e }
+                fail Error.new(.InvalidReference, "`$key` names $target, which does not exist")
+            }
+        }
+    }
+    let new_blocker = after.blocked_by.any({ blocker => !before.blocked_by.contains(blocker) })
+    if before.parent == after.parent && !new_blocker { return }
+    // Listing order breaks ties between siblings. Each issue keeps its blocker order.
+    let order = listing(graph)
+    check_cycles(graph, id, known, after)?
+    check_blocked_by_ancestor(graph, order, id, before, after)?
+}
+
+/// Fails when an edge that issue `id` gains closes a cycle through `parent` and `blocked_by`.
+priv fn check_cycles(graph: Graph, id: str, known: Vec<Reference>, after: Issue) fails { Error } {
+    for edge in edges_of(after) {
+        if known.contains(edge) { continue }
+        let path = path_between(graph, edge.target, id)
+        if path.is_empty() { continue }
+        let Reference { key, target } = edge
+        let cycle = std.text.join(path, " -> ")
+        fail Error.new(
+            .Cycle,
+            "`$key` $target would form a cycle through `parent` and `blocked_by`: $id -> $cycle",
+        )
+    }
+}
+
+/// A shortest path from issue `from` to issue `to` over the edges of `edges_of`, both included,
+/// or nothing without one. The edges of `to` itself cannot be on it. Among several shortest paths
+/// the Rust version may name another one.
+priv fn path_between(graph: Graph, from: str, to: str) -> Vec<str> {
+    let reached: Vec<str> = [from.clone()]
+    // The index in `reached` from which each ID was reached.
+    let origins: Vec<u64> = [0]
+    let seen: Set<str> = Set.new()
+    seen.insert(from.clone())
+    let at: u64 = 0
+    while at < reached.len() {
+        if reached[at] == to {
+            let path: Vec<str> = [to.clone()]
+            while at > 0 {
+                at = origins[at]
+                path.push(reached[at].clone())
+            }
+            path.reverse()
+            return path
+        }
+        if graph.issue(reached[at]) is .Some(issue) {
+            for edge in edges_of(issue) {
+                if seen.insert(edge.target.clone()) {
+                    reached.push(edge.target.clone())
+                    origins.push(at)
+                }
+            }
+        }
+        at += 1
+    }
+    []
+}
+
+/// Fails when the request makes an issue blocked by one of its own ancestors: issue `id` itself
+/// through a new blocker or parent, or one of its descendants through a new parent of `id`.
+priv fn check_blocked_by_ancestor(graph: Graph, order: Vec<str>, id: str, before: Issue, after: Issue) fails { Error } {
+    refuse_ancestor(graph, id, id, before, after, before, after)?
+    // The ancestors of `id`'s descendants change only with its parent.
+    if before.parent == after.parent { return }
+    let subjects: Vec<str> = [id.clone()]
+    let at: u64 = 0
+    while at < subjects.len() {
+        let above = subjects[at].clone()
+        for child in order {
+            if graph.issue(child) is .Some(issue) && issue.parent == .Some(above.clone()) && !subjects.contains(child) {
+                subjects.push(child.clone())
+            }
+        }
+        at += 1
+    }
+    for subject in subjects {
+        if subject == id { continue }
+        if graph.issue(subject) is .Some(issue) { refuse_ancestor(graph, subject, id, before, after, issue, issue)? }
+    }
+}
+
+/// Fails when `subject`, whose state changes from `then` to `now` while that of issue `id`
+/// changes from `before` to `after`, is newly blocked by one of its ancestors.
+priv fn refuse_ancestor(
+    graph: Graph, subject: str, id: str, before: Issue, after: Issue, then: Issue, now: Issue,
+) fails { Error } {
+    let chain = chain_above(graph, subject, now, .Some(Edited { id: id.clone(), parent: after.parent.clone() }))
+    let old_chain = chain_above(graph, subject, then, .Some(Edited { id: id.clone(), parent: before.parent.clone() }))
+    for blocker in now.blocked_by {
+        let was_blocked = then.blocked_by.contains(blocker) && old_chain.contains(blocker)
+        if chain.contains(blocker) && !was_blocked {
+            fail Error.new(
+                .Cycle,
+                "$subject would be blocked by $blocker, one of its own ancestors, which cannot close before it",
+            )
+        }
+    }
+}
+
+/// Adds a `related` link from issue `id`, in the state `issue`, to `other`, unless either issue
+/// already stores it (`REQ-RELATIONS`). `Graph.check` then validates the new reference.
+pub fn Graph.add_related(graph: Graph, id: str, mut issue: Issue, other: str) {
+    let stored_there = graph.issue(other) is .Some(found) && found.related.contains(id)
+    if !stored_there && !issue.related.contains(other) { issue.related.push(other.clone()) }
+}
+
+/// Removes the `related` link between issue `id`, in the state `issue`, and `other` from whichever
+/// issue stores it (`REQ-RELATIONS`). Returns whether `other` stores it, for the caller to write
+/// `other` without the link. An unknown `other` stores nothing.
+///
+/// When `issue` does not store the link, `other` may, so an `other` that is unreadable or whose ID
+/// names two files fails with `unreadable` or `ambiguous_id` (`REQ-DAMAGED-DATA`). When `issue`
+/// stores it, the link is removed from `issue` all the same, so that a link to a broken issue can
+/// be cleaned up. A link from `id` to itself, which only a hand edit can write, is stored on
+/// `issue` alone, so that the caller writes the issue once.
+pub fn Graph.remove_related(graph: Graph, id: str, mut issue: Issue, other: str) -> bool fails { Error } {
+    let stored_here = issue.related.contains(other)
+    issue.related.retain { related => related != other }
+    if other == id || !graph.entries.contains(other) { return false }
+    if graph.issue(other) is .Some(found) { return found.related.contains(id) }
+    if !stored_here { let _ = graph.resolve(other)? }
+    false
+}
