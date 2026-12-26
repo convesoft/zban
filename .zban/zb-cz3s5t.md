@@ -22,7 +22,7 @@ Decide whether zban can move from Rust to Blood. zban is the pilot for moving th
 - [x] Trial in Blood: locked, crash-safe updates, YAML parsing, one MCP tool and all four release targets
 - [x] Compare time, CPU, memory and tests rerun for the same edits in Rust and Blood
 - [x] Interrogate the design, and draft the Mara decisions that the port changes
-- [ ] Report the plan and results, and stop
+- [x] Report the plan and results, and stop
 
 ## Done when
 

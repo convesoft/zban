@@ -335,7 +335,7 @@ const mcp = [
   session('update-refused', PROJECT, call('update_issue', { id: 'zb-bbbbbb', status: 'done' }), call('update_issue', { id: 'zb-zzzzzz', status: 'todo' }), call('update_issue', { id: 'zb-aaaaaa', add_blocked_by: ['zb-bbbbbb'] }), call('update_issue', { id: 'zb-eeeeee', status: 'done' })),
   session('delete-and-check', PROJECT, call('delete_issue', { id: 'zb-dddddd' }), call('delete_issue', { id: 'zb-aaaaaa' }), call('check_issues', { fix: true })),
   session('create-large-body', EMPTY, call('create_issue', { title: 'First' }), call('create_issue', { title: 'Second', blocked_by: ['$1'], body: 'x'.repeat(2 ** 17) })),
-  // Rust ignores a message of 16 MiB or more, counted with its line feed.
+  // Rust ignores a message of more than 16 MiB, counted with its line feed.
   session('update-longest-message', PROJECT, { line: longUpdate(2 ** 24 - 1) }),
   loose('mcp/odd-too-long-message', PROJECT, { mcp: [longUpdate(2 ** 24)] }),
   session('update-large-body', PROJECT, call('update_issue', { id: 'zb-aaaaaa', body: 'x'.repeat(5 * 2 ** 20) })),

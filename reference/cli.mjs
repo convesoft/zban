@@ -102,6 +102,7 @@ function write(root, files) {
  * Replaces what may differ between two correct runs: the project's path, the IDs that successful
  * creates returned, in order, and the times taken from the clock. Anything malformed stays, and a
  * repeated ID keeps its first number, so both mismatch.
+ * Any time during the run counts as equal, so a clock that is off by a second goes unnoticed.
  */
 function normalizer(root, generated, started) {
   return (text) =>
