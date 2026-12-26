@@ -60,6 +60,12 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
   optimized native binaries, not a launcher such as the npm `zban` script. The benchmark
   refuses an executable whose results differ from what the generated project requires
   (`ADR-BENCHMARK-CLI`).
+- The Blood port in `port/` is on trial (`zb-kwegj8`). Run Blood there only through
+  `port/blood`, such as `port/blood check` and `port/blood test` (2 s in a new worktree,
+  16 s without cached results). After a change to `port/files.blood`, also run
+  `node reference/guards.mjs [PATTERN]`, which breaks each guard and requires a failing
+  test (about 10 s each). Compare a build with Rust by
+  `node reference/cli.mjs port/out/zban --accepted reference/accepted.json`.
 - In a fresh checkout, run `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
   `pnpm mara --no-daemon code add rust` and the same with `yaml`. For the benchmark, run
