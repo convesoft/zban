@@ -48,4 +48,5 @@ Changed after the first review:
 - The expected JSON and its order come from the generator. The checkout had served as its own reference.
 - Each verified command must leave every other file unchanged.
 - Cargo reports which executable it built, so another `CARGO_TARGET_DIR` cannot leave an old one in use.
-- The generated projects are in the build directory, because the system's temporary directory may be in memory.
+- The generated projects are in `target/` of the checkout, because the system's temporary directory and Cargo's target directory may be in memory.
+- `--version` must print the complete version line.

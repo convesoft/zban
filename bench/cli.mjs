@@ -195,7 +195,7 @@ function verify(root, benchmarks) {
       try {
         const stdout = execFileSync(file, args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 30 });
         if (output) assert.deepEqual(JSON.parse(stdout), output);
-        else assert.match(stdout, /\d+\.\d+\.\d+/);
+        else assert.match(stdout, /^zban \d+\.\d+\.\d+(-\S+)?\n$/);
         const expected = new Map(before);
         if (changed) expected.set(changed.path, changed.text);
         assert.deepEqual(snapshot(root), expected);
@@ -258,9 +258,11 @@ function row(label, name, samples, reference) {
 const hyperfine = execFileSync('hyperfine', ['--version'], { encoding: 'utf8' }).trim();
 assert.match(hyperfine, /^hyperfine 2\./, 'needs Hyperfine 2');
 
-// Beside the build output, which is on disk. The system's temporary directory may be in memory.
-const target = path.dirname(path.dirname(executables[0].file));
-const scratch = fs.mkdtempSync(path.join(fs.realpathSync(target), 'zban-bench.'));
+// On the disk of the checkout, like a real project. The system's temporary directory and
+// Cargo's target directory may be in memory.
+const ignored = path.join(checkout, 'target');
+fs.mkdirSync(ignored, { recursive: true });
+const scratch = fs.mkdtempSync(path.join(fs.realpathSync(ignored), 'zban-bench.'));
 try {
   const plans = SIZES.map(({ size, runs }) => {
     const root = path.join(scratch, `${size}`);
