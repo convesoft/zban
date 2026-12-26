@@ -20,12 +20,13 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 ## Steps, in order
 
 - [ ] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
-- [ ] **Loading.** If the user accepts the strict header format, replace `port/header.blood` with `port/strict.blood` and update the user guide. Keep the exact bytes of file names and of the `--directory` argument, all problems of a file with their codes and warnings, and find a project whose configuration is damaged. `check`, `list`, `show` and `init` need these, and later steps build on them.
+- [ ] **Blood version.** Move from 0.0.23 to the newest release, at least 0.0.24. Remove the direct C call and the workaround for Intel Macs, and run the macOS checks again.
+- [ ] **Loading.** Use the strict header format, which the user accepted: replace `port/header.blood` with `port/strict.blood` and update the user guide. Keep the exact bytes of file names and of the `--directory` argument, all problems of a file with their codes and warnings, and find a project whose configuration is damaged. `check`, `list`, `show` and `init` need these, and later steps build on them.
 - [ ] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`. Own the lower case of `İ` and a final `Σ`, and compare it with Rust for every code point.
-- [ ] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Provide the hard link at the start of the program. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
+- [ ] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [ ] **MCP.** The five other tools.
 - [ ] **Safety check.** Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
-- [ ] **Releases.** Build Linux for `x86-64` and `generic` processors, keep the ARM sysroot reproducible, and use the workaround for Intel Macs until Blood fixes it. Add the licence notices. Run all cases on each target.
+- [ ] **Releases.** Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
 - [ ] **Trial use.** Use the port on disposable copies next to the Rust version, then publish it. Keep the last Rust release available.
 
 ## Stop conditions
