@@ -1,0 +1,99 @@
+# Port to Blood
+
+Draft decisions of the trial port. They take effect only if the user accepts them, and then replace the Rust decisions they name. `.audit/blood-port.tsv` holds the evidence.
+
+---
+
+<a id="01MASY1QMJ2ZQ72ASB76VHNNKQ"></a>
+
+## Ship Blood binaries for Linux and macOS
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-BLOOD-BINARY |
+| Status | Draft |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Supersedes | [ADR-RUST-BINARY](decisions.mara.md#01M764FJ3ZRYT7TB8RKNHPFM8K) |
+
+Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl.
+
+macOS needs version 14.4 or later, because Blood's runtime waits with `os_sync_wait_on_address`. Blood 0.0.23 cannot compile for Intel Macs. Until a release includes commit e83dea25, merge the LLVM IR of all modules and compile it once.
+
+Ship the notices of Blood's standard library, of musl, and of `saphyr-parser`, from which the header parser derives.
+
+Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Macs, while the workaround holds.
+
+---
+
+<a id="01MASY1QMJQZTWH1RM1D3E9H48"></a>
+
+## Use only Blood's standard library and MCP packages
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-BLOOD-DEPENDENCIES |
+| Status | Draft |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Supersedes | [ADR-DEPENDENCIES](decisions.mara.md#01M779N7PPXZEFMF6M942DMS6H) |
+
+Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban.
+
+Own the header parser, ported from `saphyr-parser` 0.3.4. Blood's `yaml` package rejects headers that zban reads today, accepts some that it refuses, and gives no positions, which keeping unknown entries verbatim needs (REQ-PRESERVE-CONTENT). The cost is about 2,000 lines to maintain.
+
+Declare the FFI capability for one call, `link`. The standard library hides whether a refused hard link means `EPERM`, and a guess lost an issue in the trial (ADR-CREATE-WITHOUT-HARD-LINKS).
+
+Rejected: the `yaml` package with changed behaviour, because existing issue files would stop loading. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
+
+---
+
+<a id="01MASY1QMJJM6RMMV1SRWCRPVN"></a>
+
+## Decide changes in a pure core
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-PURE-CORE |
+| Status | Draft |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Justifies | [REQ-SURFACE-PARITY](cli.mara.md#01M764FJ3ZGF33SBBZTSCZ1FTM) |
+| Supersedes | [ADR-CLI-AND-MCP](decisions.mara.md#01M764FJ3Z27M3C4E700KAKEE6) |
+
+Each operation loads the files, calls a pure function with the files, the request and the current time, and writes the changes that it returns. The command line and MCP adapters stay thin over the same operations.
+
+Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. A small suite drives the real binary.
+
+Rejected: testing every operation on the in-memory file system, because each run would repeat all of it.
+
+---
+
+<a id="01MASY1QMJ7CJWFX9205C40HDX"></a>
+
+## Compare the port with the pinned Rust version
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-REFERENCE-CHECK |
+| Status | Draft |
+| Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
+| Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
+
+`verify:cli` runs the same cases through the port and a build of the last Rust commit, and compares output, exit status and files. The Rust version stays the released `zban` until the port passes this check and the executable tests on every target. Delete the check once the port is released, because the port then defines the behaviour.
+
+Rejected: recorded snapshots, which could be refreshed from the port. Rejected: the Rust suite alone, because half of it runs only Rust code.
+
+---
+
+<a id="01MASY1QMJ71ZNB1YYFPT527A6"></a>
+
+## Blood can change or stop under zban
+
+| Type | Risk |
+| --- | --- |
+| ID | RISK-PRE-ALPHA-LANGUAGE |
+| Status | Draft |
+| Kind | operational |
+| Threatens | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Threatens | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+
+Blood is pre-alpha. The trial met a target that does not compile, valid code that the compiler refuses, and a check that accepts code which a build refuses. An upgrade can demand changes across the code. Keep the Rust version releasable until the port has shipped on all targets.
