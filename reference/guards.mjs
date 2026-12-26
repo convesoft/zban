@@ -89,12 +89,14 @@ const original = readFileSync(file, 'utf8');
 function runTests() {
   const run = spawnSync(join(port, 'blood'), ['test', '--fail-fast'], { encoding: 'utf8' });
   const text = run.stdout + run.stderr;
-  const count = / failed=(\d+) .* refused=0 /.exec(text);
+  const count = / failed=(\d+) .* refused=0\b/.exec(text);
   return { isRun: count !== null, isCaught: Number(count?.[1]) > 0, text };
 }
 
 let missed = 0;
 try {
+  // A machine without the warm store of port/blood has no packages yet.
+  spawnSync(join(port, 'blood'), ['pkg', 'fetch']);
   const before = runTests();
   if (!before.isRun || before.isCaught) throw new Error(`the tests fail before anything is broken:\n${before.text}`);
   for (const [name, guard, broken] of GUARDS) {

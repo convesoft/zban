@@ -38,13 +38,19 @@ forms. The Blood version refuses any other form for the keys that zban knows and
 names the line in `zban check`. The Rust version also reads more of YAML.
 
 ```yaml
-title: Plain text            # one line for each key, starting in the first column
+title: Plain text
+tags: [cli, docs]
+```
+
+```yaml
 title: "Quoted: with a colon, or [ at the start"
-tags: [cli, docs]            # plain words only
 tags:
-  - cli                      # or one item on each line, all indented alike
+  - cli
   - "docs"
 ```
+
+Write each key on one line, starting in the first column. A list in brackets holds
+plain words only and no comment follows it. Indent the items of the other form alike.
 
 Quote a value that contains `: ` or ` #`, or starts with a character that has a
 meaning in YAML, such as `[`, `&`, `@` or a quote. Use each key once. Do not

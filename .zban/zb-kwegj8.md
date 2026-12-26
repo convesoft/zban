@@ -20,15 +20,15 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 ## Steps, in order
 
 - [ ] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
-- [ ] **Blood version.** The trial runs on 0.0.24, without the direct C call and the workaround for Intel Macs. Move to the newest release if there is one, and run the macOS checks again.
+- [x] **Blood version.** 0.0.24 is the newest release on 2026-12-27. The trial runs on 0.0.24, without the direct C call and the workaround for Intel Macs. Move to the newest release if there is one, and run the macOS checks again.
 - [x] **Parallel worktrees.** `port/blood` starts each new worktree from a copy of a warm Blood store, so that its first test run takes about 2 s instead of 14 s. At most 3 agents on the 8 GB laptop.
 - [x] **Loading.** The strict header format, which the user accepted, with all problems of a file with their codes and warnings, and a project whose configuration is damaged.
 - [x] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`.
 - [x] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [x] **MCP.** The five other tools.
-- [x] **Safety check.** `reference/guards.mjs` breaks 45 guards one at a time, and a test fails for each. Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
-- [ ] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it.
-- [ ] **Releases.** Describe the strict header format in the user guide. Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
+- [x] **Safety check.** `reference/guards.mjs` breaks 44 guards one at a time, and a test fails for each. Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
+- [x] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it. The second is the search for Greek words in capitals, recorded in `ADR-BLOOD-DEPENDENCIES`.
+- [x] **Releases.** `port/release.sh` builds each target, and `blood-trial.yml` runs all cases on it. Describe the strict header format in the user guide. Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
 - [ ] **Trial use.** Use the port on disposable copies next to the Rust version, then publish it. Keep the last Rust release available.
 
 ## Stop conditions

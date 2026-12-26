@@ -75,7 +75,7 @@ test "only errors for a missing feature allow a write without a lock or a hard l
         let kind = std.sys.io_of(code, "").kind
         assert is_unsupported(kind) && is_link_unsupported(kind)
         let text = std.text.ascii_lower_str(os_error(kind))
-        assert text.contains("not supported") || text.contains("not implemented")
+        std.test.assert_eq("$code", text.contains("not supported") || text.contains("not implemented"), true)
     }
     // EIO, EACCES, EINTR, EEXIST, EXDEV and EMLINK have these numbers on Linux and macOS.
     for code in [5i32, 13, 4, 17, 18, 31] {

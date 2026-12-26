@@ -139,12 +139,12 @@ function temporaryParent() {
       // Fall through to $HOME/.tmp.
     }
   }
-  const homeTmp = path.join(os.homedir(), '.tmp');
-  fs.mkdirSync(homeTmp, { recursive: true, mode: 0o700 });
-  fs.chmodSync(homeTmp, 0o700);
-  candidates.push(fs.realpathSync(homeTmp));
+  candidates.push(path.join(os.homedir(), '.tmp'));
 
-  for (const dir of candidates) {
+  for (const candidate of candidates) {
+    // Creates only a missing fallback, and never changes a directory that exists.
+    fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
+    const dir = fs.realpathSync(candidate);
     if (/["\\]/.test(dir)) continue;
     let insideProject = false;
     for (let at = dir; ; at = path.dirname(at)) {
@@ -383,15 +383,22 @@ function normalizeTree(value, normalize, isFiles = false) {
   }
   return value;
 }
-/** Normalizes both lowercase and uppercase generated IDs plus root path and current timestamps. */
+/**
+ * Normalizes both lowercase and uppercase generated IDs plus root path and current timestamps.
+ * Only the random part of an ID goes, so that a wrong prefix still differs.
+ */
 function makeSessionNormalizer(root, generated, started) {
   const base = normalizer(root, generated, started, PREFIX_PATTERN);
-  const upperPattern = new RegExp(`\\b(${PREFIX_PATTERN.toUpperCase()})-[0-9A-HJKMNP-TV-Z]{6}\\b`, 'g');
+  const idPattern = new RegExp(`\\b(${PREFIX_PATTERN})-[0-9a-hjkmnp-tv-z]{6}\\b`, 'gi');
   return (text) =>
-    base(text).replace(upperPattern, (id) => {
-      const at = generated.indexOf(id.toLowerCase());
-      return at < 0 ? id : `<NEW ${at + 1}>`;
-    });
+    base(
+      text.replace(idPattern, (id, prefix) => {
+        const at = generated.indexOf(id.toLowerCase());
+        if (at < 0) return id;
+        if (id === id.toLowerCase()) return `<${prefix} new ${at + 1}>`;
+        return id === id.toUpperCase() ? `<${prefix} NEW ${at + 1}>` : id;
+      }),
+    );
 }
 
 /** Executes a single operation on one side (Rust or Candidate) and returns normalized state. */

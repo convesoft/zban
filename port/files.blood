@@ -687,6 +687,7 @@ priv fn unnamed_error(code: i32) -> Option<str> {
             77 => .Some("No locks available")
             84 => .Some("Value too large to be stored in data type")
             94 => .Some("Bad message")
+            102 => .Some("Operation not supported on socket")
             _ => .None
         }
         _ => .None

@@ -20,8 +20,9 @@ case $target in
   aarch64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;
   *) echo "unknown target $target" >&2; exit 2 ;;
 esac
-# Both files get their names only when they are complete, so a failure leaves none, and a link with
-# such a name is replaced and not followed.
+# Both files get their names only when they are complete, the program last, so a failure leaves no
+# program. A link with such a name is replaced and not followed.
+rm -f "$dir/zban" "$dir/THIRD-PARTY-NOTICES.txt"
 new=$(mktemp -d "$dir/.release.XXXXXXXX")
 trap 'rm -rf "$new"' EXIT
 ./blood build --release --target "$target" -o "$new/zban"
@@ -49,4 +50,5 @@ home=$(dirname "$(readlink -f "$(command -v blood)")")
       ;;
   esac
 } > "$new/THIRD-PARTY-NOTICES.txt"
-mv -f "$new/zban" "$new/THIRD-PARTY-NOTICES.txt" "$dir/"
+mv -f "$new/THIRD-PARTY-NOTICES.txt" "$dir/"
+mv -f "$new/zban" "$dir/"
