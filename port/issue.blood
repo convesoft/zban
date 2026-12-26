@@ -370,7 +370,7 @@ priv fn unparseable(message: str) -> Parsed {
     Parsed { issue: .None, problems: [Problem { code: .Unparseable, message: message.clone() }] }
 }
 
-priv fn is_known_key(key: str) -> bool {
+pub fn is_known_key(key: str) -> bool {
     match key {
         "title" | "status" | "type" | "priority" | "tags" | "parent" | "blocked_by" | "related"
         | "discovered_from" | "created_at" | "closed_at" => true

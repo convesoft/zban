@@ -19,7 +19,7 @@ Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-R
 
 macOS needs version 14.4 or later, although the port has not run on a Mac that old, because Blood's runtime waits with `os_sync_wait_on_address`. Blood 0.0.23 cannot compile for Intel Macs. Until a release includes commit e83dea25, merge the LLVM IR of all modules and compile it once.
 
-Ship the notices of Blood's standard library, of musl, and of `saphyr-parser`, from which the header parser derives.
+Ship the notices of Blood's standard library and of musl.
 
 Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Macs, while the workaround holds.
 
@@ -42,11 +42,11 @@ Accept the protocol behaviour of `mcp`, which differs from the Rust version: it 
 
 Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps differently, so that searches keep their results (REQ-LIST-FILTERS).
 
-Own the header parser, ported from `saphyr-parser` 0.3.4. Blood's `yaml` package rejects headers that zban reads today, accepts some that it refuses, and gives no positions, which keeping unknown entries verbatim needs (REQ-PRESERVE-CONTENT). The cost is about 2,000 lines to maintain.
+Read issue headers with a strict parser of about 160 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as `- item` lines or `[a, b]`. The lines below an unknown key are kept as text (REQ-PRESERVE-CONTENT). Anything else is refused with its line number. All 776 different headers of the existing projects read the same, so no issue file has to change.
 
 Call one C function directly, `link`. The FFI capability cannot be limited to it, so a review must refuse any other call. The standard library hides whether a refused hard link means `EPERM`, and a guess lost an issue in the trial (ADR-CREATE-WITHOUT-HARD-LINKS).
 
-Rejected: the `yaml` package with changed behaviour, because existing issue files would stop loading. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
+Rejected: the `yaml` package. It also reads all existing headers, but gives no positions, so zban would still have to split the lines of unknown keys, and it accepts far more than a header needs. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
 ---
 

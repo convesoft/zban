@@ -1,0 +1,31 @@
+/// The strict header format against the parser that follows the Rust version.
+namespace zban
+
+priv fn strict_message(text: str) -> str {
+    try {
+        parse_strict(text, 2) { key => is_known_key(key) }?
+        "accepted"
+    } catch { HeaderError { message } => message }
+}
+
+test "a header as zban writes it reads the same in the strict format" {
+    let header = "title: \"a: \\\"b\\\" # \\u2028\"\nstatus: todo\ntype: task\npriority: low\ntags:\n  - a\n  - b\nparent: zb-aaaaaa\ncreated_at: 2026-01-01T00:00:00Z\nextra:\n  deep:\n    - 1\n\n  more: |\n    text\n"
+    assert parse_strict(header, 2) { key => is_known_key(key) }? == parse_header(header, 2)?
+}
+
+test "written scalars read back from the strict format" {
+    for row in std.json.decode<Vec<ScalarRow>>(SCALARS_CASES)? {
+        let entries = parse_strict("title: ${scalar(row.value)}\n", 2) { key => is_known_key(key) }?
+        assert entries.len() == 1
+        assert entries[0].value is .Scalar { text, .. } && text == row.value
+    }
+}
+
+test "the strict format refuses the rest with a line and a way out" {
+    assert strict_message("tags: [a, b]\n") == "accepted"
+    assert strict_message("title: a: b\n") == "line 2: put the value in double quotes"
+    assert strict_message("status: todo\ntitle: &a b\n") == "line 3: put the value in double quotes"
+    assert strict_message("title: a\ntitle: b\n") == "line 3: duplicate key `title`"
+    assert strict_message("title: |\n  a\n") == "line 2: put the value in double quotes"
+    assert strict_message("title: a\n  b\n") == "line 3: expected `key: value` or `- item`"
+}

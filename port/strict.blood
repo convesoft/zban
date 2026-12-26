@@ -1,0 +1,164 @@
+/// Proposed replacement for `header.blood`, not used yet. A strict subset of YAML: `key: value`
+/// lines, and lists as `- item` lines below a key or as `[a, b]`. The indented lines below an
+/// unknown key are kept as text and never read.
+namespace zban
+
+priv fn refusal(line: u64, what: str) -> HeaderError {
+    HeaderError { message: "line $line: $what" }
+}
+
+/// Parses the lines between the two `---`. `known` tells which keys zban reads.
+pub fn parse_strict(text: str, first_line: u64, known: (str) -> bool) -> Vec<Entry> fails { HeaderError } {
+    let entries: Vec<Entry> = []
+    let number = first_line
+    let items: Vec<Node> = []
+    // The key whose list may follow, and blank or comment lines that may lie inside it.
+    let open = false
+    let skipped = ""
+    for raw in text.split("\n") {
+        let line = if raw.ends_with("\r") { raw[0..raw.len() - 1] } else { raw }
+        let content = std.text.trim(line)
+        if content.is_empty() || content.starts_with("#") {
+            skipped.push(line)
+            skipped.push("\n")
+        } else if line.starts_with(" ") || line == "-" || line.starts_with("- ") {
+            if entries.is_empty() { fail refusal(number, "start with `key: value`") }
+            let last = entries.len() - 1
+            if known(entries[last].key) {
+                if !open || !content.starts_with("- ") { fail refusal(number, "expected `key: value` or `- item`") }
+                items.push(read_scalar(std.text.trim(content[2..]), number)?)
+                entries[last].value = Node.Sequence(items.clone())
+            }
+            entries[last].text.push(skipped)
+            entries[last].text.push("$line\n")
+            skipped = ""
+        } else {
+            let colon = line.find(":") ?? line.len()
+            let key = line[0..colon].clone()
+            if colon == line.len() || !is_key(key) { fail refusal(number, "expected `key: value`") }
+            let rest = line[colon + 1..]
+            if !rest.is_empty() && !rest.starts_with(" ") { fail refusal(number, "put a space after `$key:`") }
+            for entry in entries {
+                if entry.key == key { fail refusal(number, "duplicate key `$key`") }
+            }
+            let value = std.text.trim(rest)
+            open = value.is_empty() || value.starts_with("#")
+            items = []
+            let node = if !known(key) { Node.Mapping } else { read_value(value, number)? }
+            entries.push(Entry { key, value: node, text: "$line\n" })
+            skipped = ""
+        }
+        number += 1
+    }
+    entries
+}
+
+priv fn is_key(key: str) -> bool {
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if !(std.text.is_ascii_lower(b) || std.text.is_ascii_upper(b) || is_ascii_digit(b) || b == '_' || b == '-') { return false }
+    }
+    !key.is_empty()
+}
+
+/// A scalar, or a list of plain items such as `[a, b]`.
+priv fn read_value(value: str, line: u64) -> Node fails { HeaderError } {
+    if !value.starts_with("[") { return read_scalar(value, line)? }
+    if !value.ends_with("]") { fail refusal(line, "close the list with `]`") }
+    let inner = std.text.trim(value[1..value.len() - 1])
+    let items: Vec<Node> = []
+    if inner.is_empty() { return Node.Sequence(items) }
+    for item in inner.split(",") {
+        let trimmed = std.text.trim(item)
+        if trimmed.is_empty() || trimmed.contains("\"") || trimmed.contains("'") { fail refusal(line, "write this list as `- item` lines") }
+        items.push(read_scalar(trimmed, line)?)
+    }
+    Node.Sequence(items)
+}
+
+priv fn read_scalar(value: str, line: u64) -> Node fails { HeaderError } {
+    if value.starts_with("\"") { return read_quoted(value, line)? }
+    if value.starts_with("'") {
+        let text = ""
+        let at: u64 = 1
+        while at < value.len() {
+            let next = (value[at..].find("'") ?? fail refusal(line, "close the quote")) + at
+            text.push(value[at..next])
+            if next + 1 < value.len() && value.byte(next + 1) == '\'' {
+                text.push("'")
+                at = next + 2
+            } else {
+                end_of_value(value[next + 1..], line)?
+                return Node.Scalar { text, plain: false }
+            }
+        }
+        fail refusal(line, "close the quote")
+    }
+    let end = if value.starts_with("#") { 0 } else { value.find(" #") ?? value.len() }
+    let text = std.text.trim(value[0..end])
+    if !text.is_empty() {
+        let first = text.byte(0)
+        let marks = "[]{},&*!|>%@`"
+        for i in 0..marks.len() {
+            if first == marks.byte(i) { fail refusal(line, "put the value in double quotes") }
+        }
+        if text == "-" || text == "?" || text.starts_with("- ") || text.starts_with("? ")
+            || text.contains(": ") || text.ends_with(":") { fail refusal(line, "put the value in double quotes") }
+    }
+    Node.Scalar { text: text.clone(), plain: true }
+}
+
+/// Text in double quotes, with the escapes of JSON and the two that zban also writes.
+priv fn read_quoted(value: str, line: u64) -> Node fails { HeaderError } {
+    let text = ""
+    let at: u64 = 1
+    let from: u64 = 1
+    while at < value.len() {
+        let b = value.byte(at)
+        if b == '"' {
+            text.push(value[from..at])
+            end_of_value(value[at + 1..], line)?
+            return Node.Scalar { text, plain: false }
+        }
+        if b != '\\' {
+            at += 1
+            continue
+        }
+        text.push(value[from..at])
+        if at + 1 >= value.len() { fail refusal(line, "close the quote") }
+        let code = value.byte(at + 1)
+        at += 2
+        if code == 'n' { text.push("\n") }
+        else if code == 't' { text.push("\t") }
+        else if code == 'r' { text.push("\r") }
+        else if code == '0' { text.push_scalar(0) }
+        else if code == '"' { text.push("\"") }
+        else if code == '\\' { text.push("\\") }
+        else if code == '/' { text.push("/") }
+        else if code == 'x' || code == 'u' {
+            let digits: u64 = if code == 'x' { 2 } else { 4 }
+            if at + digits > value.len() { fail refusal(line, "unknown escape") }
+            let scalar: u32 = 0
+            for i in at..at + digits {
+                scalar = scalar * 16 + (hex_digit(value.byte(i)) ?? fail refusal(line, "unknown escape"))
+            }
+            if scalar >= 0xd800 && scalar < 0xe000 { fail refusal(line, "unknown escape") }
+            text.push_scalar(scalar)
+            at += digits
+        } else { fail refusal(line, "unknown escape") }
+        from = at
+    }
+    fail refusal(line, "close the quote")
+}
+
+priv fn hex_digit(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a').to_u32() + 10) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A').to_u32() + 10) }
+    .None
+}
+
+priv fn end_of_value(rest: str, line: u64) fails { HeaderError } {
+    let after = std.text.trim(rest)
+    if !after.is_empty() && !(after.starts_with("#") && rest.starts_with(" ")) { fail refusal(line, "nothing may follow the closing quote") }
+}
