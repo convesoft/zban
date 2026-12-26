@@ -1,8 +1,9 @@
 // Times the zban command line as whole processes, for this checkout's release build and any
 // other executable that implements the same commands, in any language (ADR-BENCHMARK-CLI).
 //
-//   pnpm run benchmark:cli [NAME=PATH...]
+//   pnpm run benchmark:cli [--only COMMAND]... [NAME=PATH...]
 //
+// `--only` limits the run to the commands that an unfinished port has.
 // Every executable must give the output that the generated project requires, and change no
 // other file, before any of them is timed.
 
@@ -11,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 
 // Issues per project and runs per round. Runs on the largest project are slow and vary little.
 const SIZES = [
@@ -23,10 +25,14 @@ const GROUP = 20; // one epic and its children; 80% of every size is a whole num
 const NOTE = 'Benchmark note.';
 const NEEDLE = 'The Needle is here.'; // The body line that the search finds.
 
+const { values: options, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { only: { type: 'string', multiple: true } },
+});
 const checkout = path.resolve(import.meta.dirname, '..');
 const executables = [
   { name: 'rust', file: buildRelease() },
-  ...process.argv.slice(2).map((arg) => {
+  ...positionals.map((arg) => {
     const [, name, file] = arg.match(/^([^=]+)=(.+)$/) ?? [];
     if (!name) throw new Error(`expected NAME=PATH, got ${arg}`);
     return { name, file: path.resolve(process.env.INIT_CWD ?? '.', file) };
@@ -175,6 +181,12 @@ function cases(root, issues) {
   ];
 }
 
+function selected(benchmarks) {
+  const chosen = benchmarks.filter(({ args }) => !options.only || options.only.includes(args[0]));
+  assert.ok(chosen.length, 'no such command');
+  return chosen;
+}
+
 /** The path and text of every file below `root`. */
 function snapshot(root) {
   const entries = fs.readdirSync(root, { recursive: true, withFileTypes: true });
@@ -266,7 +278,7 @@ const scratch = fs.mkdtempSync(path.join(fs.realpathSync(ignored), 'zban-bench.'
 try {
   const plans = SIZES.map(({ size, runs }) => {
     const root = path.join(scratch, `${size}`);
-    return { size, runs, root, benchmarks: cases(root, generate(root, size)) };
+    return { size, runs, root, benchmarks: selected(cases(root, generate(root, size))) };
   });
   for (const { root, benchmarks } of plans) verify(root, benchmarks);
 
