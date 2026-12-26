@@ -22,10 +22,10 @@ jobs:
           fetch-depth: 0
       - name: Install Blood
         env:
-          SHA256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+          SHA256: 092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" \
-            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-macos-arm64.tar.gz
+            https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-macos-arm64.tar.gz
           echo "$SHA256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
           mkdir "$RUNNER_TEMP/blood"
           tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
@@ -44,9 +44,11 @@ jobs:
         run: cd port && blood test
       - name: Build for Intel
         if: ${{ !cancelled() }}
-        run: |
-          brew install llvm@21
-          LLVM_BIN="$(brew --prefix llvm@21)/bin" time port/release/build-macos-x64.sh "$PWD/out/x64/zban"
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.4"
+          # Blood's default needs AVX2, which not every Intel Mac has.
+          BLOOD_CPU: x86-64
+        run: cd port && time blood build --release --target x86_64-apple-darwin -o ../out/x64/zban
       - name: Inspect
         if: ${{ !cancelled() }}
         run: |

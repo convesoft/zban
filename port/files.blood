@@ -79,24 +79,6 @@ priv struct Listed {
     kind: std.sys.FileKind
 }
 
-/// Hard links with the exact error, because `std.sys.Fs` reports both `EPERM` and `EACCES` as
-/// `Denied` and only `EPERM` may lead to the fallback of `ADR-CREATE-WITHOUT-HARD-LINKS`.
-pub service HardLink {
-    fn link(from: str, to: str) fails { std.sys.IoError };
-}
-
-/// Calls the C library. Reports `EPERM` as `.Other`.
-pub layer HardLink.Os(): HardLink needs { std.os.Libc } {
-    fn link(from: str, to: str) fails { std.sys.IoError } {
-        try { std.os.link(from, to)? } catch {
-            std.os.Errno { code } => {
-                if code == std.os.EPERM { fail std.sys.io(.Other(code), to) }
-                fail std.sys.io_of(code, to)
-            }
-        }
-    }
-}
-
 /// Finds the project whose `.zban/config.toml` is nearest above `start`.
 pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Error } {
     let top: str = try {
@@ -229,7 +211,7 @@ pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
 /// `.zban/archive/`. The complete file is hard linked into place, which fails rather than
 /// replacing a file (`ADR-CREATE-WITHOUT-HARD-LINKS`).
 pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, next_id: () -> str fails E)
-    -> RawFile needs { std.sys.Fs, std.sys.Random, HardLink, Pause } fails { Error, E } {
+    -> RawFile needs { std.sys.Fs, std.sys.Random, Pause } fails { Error, E } {
     let dir = if archive { project.archive_dir() } else { project.dir() }
     let other = if archive { project.dir() } else { project.archive_dir() }
     if archive { make_dir(dir)? }
@@ -369,9 +351,9 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 /// `twin` is taken. Where the file system has no hard links, it checks both names and renames
 /// under the exclusive lock, so that no other zban process takes the name in between.
 priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -> bool
-    needs { std.sys.Fs, HardLink } fails { Error } {
+    needs { std.sys.Fs } fails { Error } {
     if is_taken(twin) { return false }
-    let linked = try HardLink.link(staged.path, target)
+    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(staged.path), std.path.OsPath.from_str(target))
     let .Err(refused) = linked else { return true }
     if refused.kind is .Exists { return false }
     if !is_link_unsupported(refused.kind) { fail Error.io(target, refused.kind) }
@@ -385,7 +367,7 @@ priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -
 
 /// Whether a hard link failed because the file system has none: unsupported, or `EPERM` on Linux.
 priv fn is_link_unsupported(kind: std.sys.IoKind) -> bool {
-    is_unsupported(kind) || (kind == .Other(std.os.EPERM) && std.os.target() is .Linux)
+    is_unsupported(kind) || (kind is .NotPermitted && std.os.target() is .Linux)
 }
 
 /// Writes `bytes` to a new temporary file in `dir`, with permissions `mode` unless it is 0, and
@@ -527,11 +509,11 @@ pub fn Error.io(path: str, kind: std.sys.IoKind) -> Error {
     Error.new(.Io, "$path: ${os_error(kind)}")
 }
 
-/// The error as Rust prints it, such as `No such file or directory (os error 2)`. `std.sys.Fs`
-/// reports `EPERM` as `EACCES`, so that one reads `Permission denied (os error 13)`.
+/// The error as Rust prints it, such as `No such file or directory (os error 2)`.
 pub fn os_error(kind: std.sys.IoKind) -> str {
     let code: i32 = match kind {
         .NotFound => std.os.ENOENT
+        .NotPermitted => std.os.EPERM
         .Denied => std.os.EACCES
         .Exists => std.os.EEXIST
         .NotDir => std.os.ENOTDIR

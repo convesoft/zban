@@ -15,9 +15,9 @@ Draft decisions of the trial port. They take effect only if the user accepts the
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 | Supersedes | [ADR-RUST-BINARY](decisions.mara.md#01M764FJ3ZRYT7TB8RKNHPFM8K) |
 
-Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl. Set `BLOOD_CPU` to `x86-64` and `generic` for the Linux builds: by default Blood compiles for newer processors, and the binary crashes on older ones that the Rust version supports, such as the Raspberry Pi 4.
+Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl. Set `BLOOD_CPU` to `x86-64` and `generic` for the Linux builds, and to `x86-64` for Intel Macs: by default Blood compiles for newer processors, and the binary crashes on older ones that the Rust version supports, such as the Raspberry Pi 4.
 
-macOS needs version 14.4 or later, although the port has not run on a Mac that old, because Blood's runtime waits with `os_sync_wait_on_address`. Blood 0.0.23, which the trial used, cannot compile for Intel Macs. Release 0.0.24 can, so start the full port on 0.0.24 or later and drop the workaround that merges the LLVM IR of all modules.
+macOS needs version 14.4 or later, although the port has not run on a Mac that old, because Blood's runtime waits with `os_sync_wait_on_address`. Use Blood 0.0.24 or later: 0.0.23 cannot compile for Intel Macs.
 
 Ship the notices of Blood's standard library and of musl.
 
@@ -44,7 +44,7 @@ Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps diff
 
 Read issue headers with a strict parser of about 160 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as `- item` lines or `[a, b]`. The lines below an unknown key are kept as text (REQ-PRESERVE-CONTENT). Anything else is refused with its line number. All 776 different headers of the existing projects read the same, so no issue file has to change.
 
-Call no C function directly. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. The trial on 0.0.23 calls `link` itself, because a guess lost an issue there.
+Call no C function directly. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs.
 
 Rejected: the `yaml` package. It also reads all existing headers, but gives no positions, so zban would still have to split the lines of unknown keys, and it accepts far more than a header needs. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
