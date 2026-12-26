@@ -1,4 +1,4 @@
-/// Issue bodies against the Rust version's results in `testdata/issue_cases.json`.
+/// Issue bodies against the Rust version's results in `testdata/issue_cases_tests.blood`.
 namespace zban
 
 @derive(std.Json)
