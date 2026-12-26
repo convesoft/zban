@@ -1,0 +1,36 @@
+/// Searching, excerpts and the filters of `list`. `verify:cli` compares whole commands with the
+/// Rust version.
+namespace zban
+
+priv fn repeated(text: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(text) }
+    out
+}
+
+priv fn excerpt_of(body: str, search: str) -> str {
+    if body_excerpt(body, search) is .Some(hit) { hit.text.clone() } else { "none" }
+}
+
+test "excerpts center the match in the original line" {
+    let tail = repeated("🦀", 200)
+    let head = repeated("İ", 200)
+    assert excerpt_of("CAFÉ$tail", "café") == "CAFÉ${repeated("🦀", 135)}…"
+    assert excerpt_of("  ${head}CaFé$tail  ", "café") == "…${repeated("İ", 67)}CaFé${repeated("🦀", 67)}…"
+    assert excerpt_of("${head}Café", "café") == "…${repeated("İ", 135)}Café"
+    let exact = "Café${repeated("界", 136)}"
+    assert excerpt_of(exact, "café") == exact
+}
+
+test "a multiline search shows where the match starts" {
+    let excerpt = body_excerpt("first\nnot here\nİstanbul first\nsecond\n", "first\nsecond")
+    assert excerpt == .Some(MatchExcerpt { field: "body", line: 3, text: "İstanbul first" })
+    assert body_excerpt("a\n\nb", "\n\n") == .Some(MatchExcerpt { field: "body", line: 1, text: "a" })
+    // The match starts at the end of a blank line, which has nothing to show.
+    assert body_excerpt("\n\nb", "\n\n").is_none()
+}
+
+test "a search ignores case in every script" {
+    assert lower_case("ÀÉ İ ΟΔΟΣ ДОМ ẞ") == "àé i\u{307} οδοσ дом ß"
+    assert lower_case("Οδος") == lower_case("ΟΔΟΣ")
+}

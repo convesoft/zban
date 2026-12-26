@@ -64,9 +64,10 @@ jobs:
           node-version: 26
       - run: rustup toolchain install
         if: ${{ !cancelled() }}
-      # The ported slice only. Every mismatch fails the job.
+      # A mismatch fails the job, unless accepted.json lists exactly that output.
       - name: Compare with the pinned Rust version
         if: ${{ !cancelled() }}
         run: |
-          node reference/cli.mjs out/arm64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows.json"
-          node reference/cli.mjs out/x64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows-x64.json"
+          node reference/cli.mjs out/arm64/zban --accepted reference/accepted.json > "$RUNNER_TEMP/rows.json"
+          node reference/cli.mjs out/x64/zban --accepted reference/accepted.json > "$RUNNER_TEMP/rows-x64.json"
+          node reference/headers.mjs out/arm64/zban

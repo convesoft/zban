@@ -1,0 +1,179 @@
+/// The integrity check (`REQ-CHECK`). It changes nothing.
+namespace zban
+
+/// One problem that `zban check` reports.
+@derive(Eq, std.Json)
+pub struct Finding {
+    pub severity: str
+    pub code: str
+    /// The file that the problem is in.
+    pub path: str
+    pub message: str
+}
+
+/// The result of `check`.
+@derive(std.Json)
+pub struct Checked { pub findings: Vec<Finding> }
+
+pub fn Finding.new(path: str, problem: Problem) -> Finding {
+    Finding {
+        severity: if problem.code.is_error() { "error" } else { "warning" }
+        code: problem.code.as_str()
+        path: path.clone()
+        message: problem.message.clone()
+    }
+}
+
+/// Whether any finding is an error, which makes the check fail.
+pub fn Checked.has_errors(checked: Checked) -> bool {
+    checked.findings.any({ finding => finding.severity == "error" })
+}
+
+/// Checks the project that `start` is in. The findings are ordered by path, then code. An invalid
+/// configuration is the only finding.
+pub fn check(start: str) -> Checked needs { std.sys.Fs } fails { Error } {
+    let root = find_root(start)?
+    match move Project.try_open(root)? {
+        .Ok(project) => {
+            let Loaded { issues, temporary } = project.load()?
+            Checked { findings: findings(project, read_graph(project.prefix, issues), temporary) }
+        }
+        .Err(message) => {
+            Checked { findings: [Finding.new(config_path(root), Problem { code: .InvalidConfig, message })] }
+        }
+    }
+}
+
+priv fn findings(project: Project, graph: Graph, temporary: Vec<str>) -> Vec<Finding> needs { std.sys.Fs } {
+    let found: Vec<Finding> = []
+    for path in temporary {
+        let message = "a temporary file that an interrupted write left behind; `zban check --fix` deletes it"
+        found.push(Finding.new(path, Problem { code: .TemporaryFile, message }))
+    }
+    for file in graph.files {
+        for problem in file.problems { found.push(Finding.new(file.raw.path, problem)) }
+        if misplaced(project, file) is .Some(problem) { found.push(Finding.new(file.raw.path, problem)) }
+        if file.id is .Some(id) && graph.is_ambiguous(id) {
+            let other = if file.raw.archived { ".zban/" } else { ".zban/archive/" }
+            let message = "$id also has a file in $other; keep one of the two"
+            found.push(Finding.new(file.raw.path, Problem { code: .DuplicateId, message }))
+        }
+    }
+    for relation in graph.problems() { found.push(Finding.new(graph.files[relation.file].raw.path, relation.problem)) }
+    // A stable sort keeps the order of findings with the same path and code.
+    found.sort_by { a, b =>
+        let by_path = compare_paths(a.path, b.path)
+        if by_path is .Equal { a.code.cmp(b.code) } else { by_path }
+    }
+    found
+}
+
+/// The finding for a readable issue outside the directory that its status requires
+/// (`REQ-ONE-FILE`).
+priv fn misplaced(project: Project, file: IssueFile) -> Option<Problem> needs { std.sys.Fs } {
+    let .Some(issue) = file.issue else { return .None }
+    let closed = issue.status.is_closed()
+    if closed == file.raw.archived { return .None }
+    let dir = if closed { ".zban/archive/" } else { ".zban/" }
+    let place = "the status ${issue.status.as_str()} belongs in $dir"
+    let is_free = (try project.destination(file.raw, closed)) is .Ok(_)
+    let message = if is_free { "$place; `zban check --fix` moves the file" } else { "$place, but a file with this name already exists there" }
+    .Some(Problem { code: .Misplaced, message })
+}
+
+/// A problem of one issue with others, and the index of its file.
+pub struct RelationProblem { pub file: u64, pub problem: Problem }
+
+/// The relation findings across the whole project: references to unknown issues or to the issue
+/// itself, blockers on an ancestor, cycles through `parent` and `blocked_by`, `related` links
+/// stored on both issues, and open issues under a closed parent. A reference to an unreadable or
+/// duplicated issue is not among them, because that file has its own finding.
+pub fn Graph.problems(graph: Graph) -> Vec<RelationProblem> {
+    let found: Vec<RelationProblem> = []
+    for file in 0..graph.files.len() {
+        let .Some(id) = graph.files[file].id else { continue }
+        let .Some(issue) = graph.files[file].issue else { continue }
+        for reference in references_of(issue) {
+            let Reference { key, target } = reference
+            let fault = if target == id { "the issue itself" } else if !graph.entries.contains(target) { "which does not exist" } else { "" }
+            if !fault.is_empty() {
+                found.push(RelationProblem { file, problem: Problem { code: .InvalidReference, message: "`$key` names $target, $fault" } })
+            }
+        }
+        let chain = chain_above(graph, id, issue, .None)
+        for blocker in issue.blocked_by {
+            if !chain.contains(blocker) { continue }
+            let message = "blocked by $blocker, one of its own ancestors, which cannot close before it"
+            found.push(RelationProblem { file, problem: Problem { code: .Cycle, message } })
+        }
+        for other in issue.related {
+            // Reported once, on the issue with the later ID.
+            let stored_twice = other < id && graph.issue(other) is .Some(second) && second.related.contains(id)
+            if !stored_twice { continue }
+            let message = "$other stores the same `related` link to this issue; keep it on one of the two"
+            found.push(RelationProblem { file, problem: Problem { code: .RelatedBothSides, message } })
+        }
+        if !issue.status.is_closed() && issue.parent is .Some(above) && graph.issue(above) is .Some(parent) && parent.status.is_closed() {
+            let message = "the parent $above is ${parent.status.as_str()}, but this issue is still ${issue.status.as_str()}"
+            found.push(RelationProblem { file, problem: Problem { code: .OpenUnderClosed, message } })
+        }
+    }
+    found.append_move(cycle_problems(graph))
+    found
+}
+
+/// A finding for each issue on a cycle through `parent` and `blocked_by`, naming a shortest such
+/// cycle. Where several are equally short, the Rust version may name another one.
+priv fn cycle_problems(graph: Graph) -> Vec<RelationProblem> {
+    let found: Vec<RelationProblem> = []
+    for id in issues_towards_cycles(graph) {
+        let .Some(issue) = graph.issue(id) else { continue }
+        let .Some(.Readable(file)) = graph.entries.lookup(id) else { continue }
+        let cycle: Vec<str> = []
+        for edge in edges_of(issue) {
+            if edge.target == id { continue }
+            let path = path_between(graph, edge.target, id)
+            if !path.is_empty() && (cycle.is_empty() || path.len() < cycle.len()) { cycle = path }
+        }
+        if cycle.is_empty() { continue }
+        let message = "on a cycle through `parent` and `blocked_by`: $id -> ${std.text.join(cycle, " -> ")}"
+        found.push(RelationProblem { file, problem: Problem { code: .Cycle, message } })
+    }
+    found
+}
+
+/// The issues from which `parent` and `blocked_by` lead into a cycle, in listing order: what is
+/// left after taking away, again and again, the issues that lead nowhere. Without a cycle that is
+/// nothing, so a sound project of any size needs no search.
+priv fn issues_towards_cycles(graph: Graph) -> Vec<str> {
+    let ids = graph.listing()
+    // How many edges of each issue lead to one that is still there, and the issues behind them.
+    let ways: Map<str, u64> = Map.new()
+    let sources: Map<str, Vec<str>> = Map.new()
+    let ends: Vec<str> = []
+    for id in ids {
+        let count: u64 = 0
+        if graph.issue(id) is .Some(issue) {
+            for edge in edges_of(issue) {
+                if edge.target == id || graph.issue(edge.target).is_none() { continue }
+                count += 1
+                let behind = sources.remove(edge.target) ?? []
+                behind.push(id.clone())
+                sources.insert(edge.target.clone(), behind)
+            }
+        }
+        ways.insert(id.clone(), count)
+        if count == 0 { ends.push(id.clone()) }
+    }
+    let at: u64 = 0
+    while at < ends.len() {
+        for source in sources.remove(ends[at]) ?? [] {
+            let left = (ways.lookup(source) ?? 1) - 1
+            ways.insert(source.clone(), left)
+            if left == 0 { ends.push(source.clone()) }
+        }
+        at += 1
+    }
+    ids.retain { id => (ways.lookup(id) ?? 0) > 0 }
+    ids
+}

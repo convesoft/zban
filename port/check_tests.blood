@@ -1,0 +1,45 @@
+/// The relation findings of `check`. `verify:cli` compares whole checks with the Rust version.
+namespace zban
+
+/// The findings of a project with one issue for each row: its ID and more header lines.
+priv fn relation_findings(rows: Vec<(str, str)>) -> str {
+    let files: Vec<RawFile> = []
+    for row in rows { files.push(raw_issue(row.0, "todo", row.1, "")) }
+    let graph = read_graph("zb", files)
+    let text = ""
+    for found in graph.problems() {
+        text.push("${graph.files[found.file].id ?? ""} ${found.problem.code.as_str()}: ${found.problem.message}\n")
+    }
+    text
+}
+
+test "each issue on a cycle names a shortest cycle" {
+    // a -> b -> c -> a and a -> c, with d outside the cycle and e naming itself.
+    let findings = relation_findings([
+        ("zb-aaaaaa", "blocked_by: [zb-bbbbbb, zb-cccccc]\n")
+        ("zb-bbbbbb", "blocked_by: [zb-cccccc]\n")
+        ("zb-cccccc", "blocked_by: [zb-aaaaaa]\n")
+        ("zb-dddddd", "blocked_by: [zb-aaaaaa]\n")
+        ("zb-eeeeee", "blocked_by: [zb-eeeeee, zb-dddddd]\n")
+    ])
+    let start = "cycle: on a cycle through `parent` and `blocked_by`:"
+    let expected = "zb-eeeeee invalid_reference: `blocked_by` names zb-eeeeee, the issue itself\nzb-aaaaaa $start zb-aaaaaa -> zb-cccccc -> zb-aaaaaa\nzb-bbbbbb $start zb-bbbbbb -> zb-cccccc -> zb-aaaaaa -> zb-bbbbbb\nzb-cccccc $start zb-cccccc -> zb-aaaaaa -> zb-cccccc\n"
+    std.test.assert_eq("cycles", findings, expected)
+}
+
+test "issues without a cycle need no search" {
+    let rows: Vec<(str, str)> = [
+        ("zb-aaaaaa", "parent: zb-bbbbbb\nblocked_by: [zb-cccccc]\n"), ("zb-bbbbbb", "parent: zb-cccccc\n"), ("zb-cccccc", "")
+    ]
+    let files: Vec<RawFile> = []
+    for row in rows { files.push(raw_issue(row.0, "todo", row.1, "")) }
+    assert issues_towards_cycles(read_graph("zb", files)).is_empty()
+}
+
+test "paths sort by component" {
+    assert compare_paths("/p/a/x", "/p/a.md") is .Less
+    assert compare_paths("/p/a.md", "/p/a/x") is .Greater
+    assert compare_paths("/p/a", "/p/a/x") is .Less
+    assert compare_paths("/p/b", "/p/a/x") is .Greater
+    assert compare_paths("/p/a", "/p/a") is .Equal
+}

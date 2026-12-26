@@ -98,7 +98,7 @@ pub fn update(project: Project, request: UpdateRequest, surface: Surface) -> Iss
     let wanted = request.check(project.prefix, surface)?
     let Loaded { issues, .. } = project.load()?
     let graph = read_graph(project.prefix, issues)
-    let now = timestamp_from_unix((std.time.wall_ns() / 1_000_000_000).to_u64())
+    let now = timestamp_from_unix(now())
     let changes = plan_update(project.prefix, graph, wanted, now)?
     let paths = [change.file.path.clone() for change in changes]
     let written = project.replace_and_place(changes)?
@@ -131,7 +131,11 @@ pub fn with_written(prefix: str, move graph: Graph, paths: Vec<str>, move writte
 pub fn IssueView.of(graph: Graph, id: str) -> IssueView fails { Error } {
     let at = graph.resolve(id)?
     let .Some(issue) = graph.issue(id) else { fail Error.new(.NotFound, "issue $id does not exist") }
-    let not_ready = graph.not_ready(id, issue)
+    IssueView.new(graph, id, issue, graph.files[at].raw.path, graph.not_ready(id, issue))
+}
+
+/// The view of `issue` with the reasons that `Graph.not_ready` gives for it.
+pub fn IssueView.new(graph: Graph, id: str, issue: Issue, path: str, move not_ready: Vec<str>) -> IssueView {
     IssueView {
         id: id.clone()
         title: issue.title.clone()
@@ -145,7 +149,7 @@ pub fn IssueView.of(graph: Graph, id: str) -> IssueView fails { Error } {
         discovered_from: issue.discovered_from.clone()
         created_at: issue.created_at.clone()
         closed_at: issue.closed_at.clone()
-        path: graph.files[at].raw.path.clone()
+        path: path.clone()
         checklist: checklist(issue.body)
         child_counts: graph.child_counts(id)
         ready: not_ready.is_empty()
@@ -180,10 +184,7 @@ pub fn UpdateRequest.check(request: UpdateRequest, prefix: str, surface: Surface
     let remove_related = named_issues(prefix, "related", request.remove_related)?
     let discovered_from =
         edit_reference(prefix, "discovered_from", request.discovered_from, request.no_discovered_from)?
-    let .Some(id) = parse_id_input(prefix, request.id) else {
-        let given = debug_text(request.id)
-        fail Error.new(.NotFound, "issue $given does not exist: IDs look like $prefix-a1b2c3")
-    }
+    let id = wanted_issue(prefix, request.id)?
     refuse_both("tag", request.add_tags, request.remove_tags)?
     refuse_both("blocker", add_blocked_by, remove_blocked_by)?
     refuse_both("related issue", add_related, remove_related)?
@@ -229,6 +230,14 @@ priv fn edit_reference(prefix: str, key: str, value: Option<str>, remove: bool) 
         .Remove => .Remove
         .Keep => .Keep
     }
+}
+
+/// The ID of an issue that a request asks for. Fails with `not_found`.
+pub fn wanted_issue(prefix: str, value: str) -> str fails { Error } {
+    let .Some(id) = parse_id_input(prefix, value) else {
+        fail Error.new(.NotFound, "issue ${debug_text(value)} does not exist: IDs look like $prefix-a1b2c3")
+    }
+    id
 }
 
 /// The ID in `value`, which the request gives for `key`.

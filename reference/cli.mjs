@@ -1,11 +1,14 @@
 // Compares a zban executable with the pinned Rust version, on the same disposable projects.
 //
-//   pnpm run verify:cli [CANDIDATE] [--only PREFIX]...
+//   pnpm run verify:cli [CANDIDATE] [--only PREFIX]... [--accepted FILE [--accept REASON]]
 //
 // Without a candidate it builds and compares this checkout's Rust version.
 // Every expected value comes from the executable built from REFERENCE, never from the candidate.
 // It prints one JSON array with a row {id, expected, actual} per case, explains each mismatch on
 // stderr, and exits with 0 only when every row matches, 1 on a mismatch and 2 on broken setup.
+// FILE lists the cases in which a candidate differs on purpose, such as accepted.json for the
+// Blood port. Each still fails when its output changes or matches again. With REASON, the
+// mismatches of this run are added to FILE.
 
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,7 +26,7 @@ const cases = defined.flatMap((test) =>
 const checkout = path.resolve(import.meta.dirname, '..');
 
 /** Builds the pinned Rust version once, in the ignored build directory. */
-function buildReference() {
+export function buildReference() {
   const git = (...args) => execFileSync('git', args, { cwd: checkout, maxBuffer: 2 ** 28 });
   const commit = git('rev-parse', '--verify', `${REFERENCE}^{commit}`).toString().trim();
   const root = path.join(checkout, 'target/reference', commit);
@@ -292,7 +295,11 @@ function explain({ id, expected, actual }) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { only: { type: 'string', multiple: true } },
+    options: {
+      only: { type: 'string', multiple: true },
+      accepted: { type: 'string' },
+      accept: { type: 'string' },
+    },
   });
   if (positionals.length > 1) throw new Error('name one candidate');
   const given = positionals.length
@@ -300,6 +307,11 @@ async function main() {
     : buildCheckout();
   fs.accessSync(given, fs.constants.X_OK);
   if (process.getuid() === 0) throw new Error('root can read every file, so run this as a user');
+
+  if (values.accept && !values.accepted) throw new Error('--accept needs --accepted');
+  const accepted = values.accepted
+    ? JSON.parse(fs.readFileSync(path.resolve(process.env.INIT_CWD ?? '.', values.accepted), 'utf8'))
+    : {};
 
   const selected = cases.filter(({ id }) => !values.only || values.only.some((prefix) => id.startsWith(prefix)));
   if (!selected.length) throw new Error('no case matches');
@@ -335,16 +347,32 @@ async function main() {
     };
     await Promise.all([worker(), worker()]);
     process.stdout.write(`${JSON.stringify(rows)}\n`);
-    const wrong = rows.filter((row) => row.expected !== row.actual);
-    wrong.forEach(explain);
-    console.error(`${rows.length - wrong.length} of ${rows.length} cases match`);
+    const digest = (row) => createHash('sha256').update(row.actual).digest('hex').slice(0, 16);
+    const differs = (row) => row.expected !== row.actual;
+    if (values.accept) {
+      for (const row of rows.filter(differs)) {
+        if (accepted[row.id]?.actual !== digest(row)) accepted[row.id] = { reason: values.accept, actual: digest(row) };
+      }
+      const file = path.resolve(process.env.INIT_CWD ?? '.', values.accepted);
+      fs.writeFileSync(file, `${JSON.stringify(sorted(accepted), null, 2)}\n`);
+    }
+    const isAccepted = (row) => differs(row) && accepted[row.id]?.actual === digest(row);
+    const stale = rows.filter((row) => accepted[row.id] && !differs(row));
+    stale.forEach(({ id }) => console.error(`${id}\n  matches again: remove it from the accepted differences`));
+    const wrong = [...rows.filter((row) => differs(row) && !isAccepted(row)), ...stale];
+    wrong.filter(differs).forEach(explain);
+    const known = rows.filter(isAccepted).length;
+    const note = known ? `, and ${known} differ as accepted` : '';
+    console.error(`${rows.filter((row) => !differs(row)).length} of ${rows.length} cases match${note}`);
     if (wrong.length) process.exitCode = 1;
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
 }
 
-main().catch((error) => {
-  console.error(`broken setup: ${error.message}`);
-  process.exitCode = 2;
-});
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(`broken setup: ${error.message}`);
+    process.exitCode = 2;
+  });
+}

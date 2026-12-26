@@ -28,7 +28,7 @@ test "options are accepted in every form" {
 }
 
 test "arguments that clap rejects are usage errors" {
-    let rows: [(str, str); 15] = [
+    let rows: [(str, str); 17] = [
         ("update", "the following required arguments were not provided: <ID>"),
         ("update a b", "unexpected argument 'b' found"),
         ("update a --nope", "unexpected argument '--nope' found"),
@@ -43,7 +43,9 @@ test "arguments that clap rejects are usage errors" {
         ("update a --replace-old b", "the following required arguments were not provided: --replace-new <TEXT>"),
         ("-- update a", "unexpected argument 'update' found"),
         ("update a --parent b --no-parent", "the argument '--parent' cannot be used with '--no-parent'"),
-        ("list", "the command \"list\" is not ported to Blood; this build has only `update` and `mcp`"),
+        ("nope", "unrecognized subcommand 'nope'"),
+        ("help list show", "unexpected argument 'show' found"),
+        ("--json", "'zban' requires a subcommand but one was not provided; `zban --help` lists them"),
     ]
     for row in rows { assert argument_fault(row.0) == row.1 }
 }

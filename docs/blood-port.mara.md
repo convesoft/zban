@@ -38,11 +38,13 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban.
 
-Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. `verify:cli` must list each accepted difference before the port is released.
+Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [accepted.json](../reference/accepted.json) lists each accepted difference with its exact output for `verify:cli`, and nothing in it may still say `Not ported yet.` when the port is released.
 
-Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps differently, so that searches keep their results (REQ-LIST-FILTERS).
+Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot above, which `std.text.lower` maps differently, and a final `ς` equals `σ`. The Rust version tells the two sigmas apart, so a search there can miss a Greek word written in capitals.
 
-Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. Below an unknown key, blank lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text and not checked (REQ-PRESERVE-CONTENT). A carriage return without a line feed is refused everywhere, because YAML ends a line there. Anything else is refused with its line number. All 777 different headers of the existing projects read the same, so no issue file has to change.
+Refuse a project whose path is not valid UTF-8 with a clear error, because Blood resolves only text paths. The Rust version accepts one.
+
+Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. Below an unknown key, blank lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text and not checked (REQ-PRESERVE-CONTENT). A carriage return without a line feed is refused everywhere, because YAML ends a line there. Anything else is refused with its line number. All 777 different headers of the existing projects read the same, so no issue file has to change. `reference/headers.mjs` compares about 40,000 generated headers with the Rust version: whatever the port reads must be the same issue.
 
 Call no C function directly. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs.
 

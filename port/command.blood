@@ -1,5 +1,6 @@
 /// The command line (`ADR-CLI-AND-MCP`): turns arguments into operation requests, and results into
-/// output and an exit status. The trial ports only `update` and `mcp`.
+/// output and an exit status. `init`, `create`, `delete` and `check --fix` parse but are not ported
+/// yet.
 namespace zban
 
 /// What an option takes.
@@ -20,6 +21,30 @@ priv struct OptionSpec {
     repeats: bool = false
 }
 
+/// The options of a command and how many operands it takes.
+priv struct CommandSpec {
+    options: Vec<OptionSpec> = []
+    /// The operand as usage errors name it.
+    operand: str = ""
+    least: u64 = 0
+    most: u64 = 0
+}
+
+/// What `command` accepts, or nothing for an unknown command.
+priv fn command_spec(command: str) -> Option<CommandSpec> {
+    match command {
+        "init" => .Some(CommandSpec { options: [OptionSpec { name: "--prefix" }] })
+        "create" => .Some(CommandSpec { options: create_options(), operand: "<TITLE>", least: 1, most: 1 })
+        "delete" => .Some(CommandSpec { operand: "<ID>", least: 1, most: 1 })
+        "list" => .Some(CommandSpec { options: list_options() })
+        "show" => .Some(CommandSpec { operand: "<ID>...", least: 1, most: std.u64.MAX })
+        "update" => .Some(CommandSpec { options: update_options(), operand: "<ID>", least: 1, most: 1 })
+        "check" => .Some(CommandSpec { options: [OptionSpec { name: "--fix", takes: .Nothing }] })
+        "prime" | "mcp" => .Some(CommandSpec {})
+        _ => .None
+    }
+}
+
 priv const VERSION: str = "1.0.0"
 
 /// The options accepted both before and after the command.
@@ -27,6 +52,34 @@ priv fn global_options() -> Vec<OptionSpec> {
     [
         OptionSpec { name: "--json", takes: .Nothing }
         OptionSpec { name: "--directory", short: "-C" }
+    ]
+}
+
+priv fn create_options() -> Vec<OptionSpec> {
+    [
+        OptionSpec { name: "--type", short: "-t" }
+        OptionSpec { name: "--status", short: "-s" }
+        OptionSpec { name: "--priority", short: "-p" }
+        OptionSpec { name: "--tag", repeats: true }
+        OptionSpec { name: "--parent" }
+        OptionSpec { name: "--blocked-by", repeats: true }
+        OptionSpec { name: "--related", repeats: true }
+        OptionSpec { name: "--discovered-from" }
+        OptionSpec { name: "--body", takes: .Text }
+    ]
+}
+
+priv fn list_options() -> Vec<OptionSpec> {
+    [
+        OptionSpec { name: "--status", short: "-s", repeats: true }
+        OptionSpec { name: "--type", short: "-t", repeats: true }
+        OptionSpec { name: "--priority", short: "-p", repeats: true }
+        OptionSpec { name: "--tag", repeats: true }
+        OptionSpec { name: "--not-tag", repeats: true }
+        OptionSpec { name: "--parent" }
+        OptionSpec { name: "--ready", takes: .Nothing }
+        OptionSpec { name: "--search", takes: .Text }
+        OptionSpec { name: "--all", takes: .Nothing }
     ]
 }
 
@@ -87,10 +140,13 @@ pub fn Arguments.one(arguments: Arguments, name: str) -> Option<str> {
     found
 }
 
-/// Reads `args`, which exclude the program's name. Fails with `usage`.
+/// Reads `args`, which exclude the program's name. A request for help or for the version is the
+/// command `--help`, with the command to explain as its operand, or `--version`. Fails with
+/// `usage`.
 pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
     let arguments = Arguments {}
     let options = global_options()
+    let spec = CommandSpec {}
     let only_operands = false
     let at: u64 = 0
     while at < args.len() {
@@ -102,17 +158,19 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
         }
         if only_operands || !arg.starts_with("-") || arg == "-" {
             if !arguments.command.is_empty() {
+                if arguments.operands.len() == spec.most { fail unexpected_argument(arg) }
                 arguments.operands.push(arg)
                 continue
             }
             if only_operands { fail unexpected_argument(arg) }
-            if arg == "update" {
-                options.append_move(update_options())
-            } else if arg != "mcp" {
-                fail Error.new(.Usage, "the command ${debug_text(arg)} is not ported to Blood; this build has only `update` and `mcp`")
-            }
+            if arg == "help" { return Arguments.help(args.slice(at, args.len()))? }
+            spec = command_spec(arg) ?? fail unknown_command(arg)
+            options.append_move(std.mem.take(mut spec.options))
             arguments.command = arg
             continue
+        }
+        if arg == "--help" || arg == "-h" {
+            return Arguments { command: "--help", operands: [arguments.command.clone()] }
         }
         if arguments.command.is_empty() && (arg == "--version" || arg == "-V") {
             arguments.command = "--version"
@@ -144,8 +202,24 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
         if option.name == "--directory" && value.is_empty() { fail missing_value(option.name) }
         arguments.given.push(Given { name: option.name.clone(), value, before_command })
     }
+    if arguments.command.is_empty() {
+        fail Error.new(.Usage, "'zban' requires a subcommand but one was not provided; `zban --help` lists them")
+    }
+    if arguments.operands.len() < spec.least {
+        fail Error.new(.Usage, "the following required arguments were not provided: ${spec.operand}")
+    }
     arguments
 }
+
+/// The arguments of `help`, which names at most one command.
+priv fn Arguments.help(names: Vec<str>) -> Arguments fails { Error } {
+    if names.len() > 1 { fail unexpected_argument(names[1]) }
+    let command = if names.is_empty() { "" } else { names[0].clone() }
+    if help_of(command).is_none() { fail unknown_command(command) }
+    Arguments { command: "--help", operands: [command] }
+}
+
+priv fn unknown_command(name: str) -> Error { Error.new(.Usage, "unrecognized subcommand '$name'") }
 
 /// The name of an option and the value attached to it: `--name=value`, `-nvalue` or `-n=value`.
 priv fn split_option(arg: str) -> (str, Option<str>) {
@@ -179,10 +253,6 @@ pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } 
             fail Error.new(.Usage, "the following required arguments were not provided: ${pair.1} <TEXT>")
         }
     }
-    if arguments.operands.is_empty() {
-        fail Error.new(.Usage, "the following required arguments were not provided: <ID>")
-    }
-    if arguments.operands.len() > 1 { fail unexpected_argument(arguments.operands[1]) }
     UpdateRequest {
         id: arguments.operands[0].clone()
         title: arguments.one("--title")
@@ -206,6 +276,21 @@ pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } 
         handoff: arguments.one("--handoff")
         no_handoff: arguments.has("--no-handoff")
         force: arguments.has("--force")
+    }
+}
+
+/// The request of a `list` command.
+pub fn Arguments.list_request(arguments: Arguments) -> ListRequest {
+    ListRequest {
+        statuses: arguments.all("--status")
+        types: arguments.all("--type")
+        priorities: arguments.all("--priority")
+        tags: arguments.all("--tag")
+        not_tags: arguments.all("--not-tag")
+        parent: arguments.one("--parent")
+        ready: arguments.has("--ready")
+        search: arguments.one("--search")
+        all: arguments.has("--all")
     }
 }
 
@@ -255,33 +340,104 @@ priv fn lossy(args: Vec<std.bytes.Bytes>) -> Vec<str> {
     words
 }
 
+/// What a command that ran prints.
+priv struct Reply {
+    /// The JSON document with `--json`, or text for humans.
+    text: str
+    /// Printed to standard error without `--json`. With it they are part of the document.
+    warnings: Vec<Warning> = []
+    /// Whether the command exits with status 1 although it ran, as `check` does when it finds
+    /// errors.
+    failed: bool = false
+}
+
+/// The result of `prime`: the guide, or nothing outside a project.
+@derive(std.Json)
+priv struct Guide { guide: Option<str> }
+
 /// Runs the command in `words` and returns the exit status.
 pub fn run_command(words: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } {
+    if words.is_empty() {
+        write_err(ZBAN_HELP)
+        return 2
+    }
     let json = json_requested(words)
     try {
         let arguments = Arguments.parse(words)?
-        if arguments.command == "--version" {
-            print_line("zban $VERSION")
-            return 0
+        let reply = execute(arguments, mut json)?
+        if !json {
+            for warning in reply.warnings {
+                write_err("warning: skipped ${warning.path}: ${warning.message} [${warning.code}]\n")
+            }
         }
-        let start = arguments.one("--directory") ?? "."
-        if arguments.command == "update" {
-            let request = arguments.request()?
-            // From here on `--json` counts only as an option, not as another option's value.
-            json = arguments.has("--json")
-            read_input(mut request)?
-            let issue = update(Project.discover(start)?, request, .Cli)?
-            print_line(if json { std.json.encode(issue) } else { "Updated ${issue.id}: ${issue.title}" })
-        } else if arguments.command == "mcp" {
-            if arguments.operands.len() > 0 { fail unexpected_argument(arguments.operands[0]) }
-            if arguments.has("--json") { fail Error.new(.Usage, "`mcp` takes no --json") }
-            serve_mcp(start)?
-        } else {
-            fail Error.new(.Usage, "name a command: `update` or `mcp`")
-        }
-        0
+        write_out(reply.text)
+        if !reply.text.is_empty() && !reply.text.ends_with("\n") { write_out("\n") }
+        if reply.failed { 1 } else { 0 }
     } catch { e => report_error(json, e) }
+}
+
+/// Runs one command. Sets `json` once the arguments are valid, because from then on `--json`
+/// counts only as an option, not as another option's value.
+priv fn execute(arguments: Arguments, mut json: bool) -> Reply
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } fails { Error } {
+    if arguments.command == "--version" { return Reply { text: "zban $VERSION" } }
+    if arguments.command == "--help" { return Reply { text: help_of(arguments.operands[0]) ?? "" } }
+    let start = arguments.one("--directory") ?? "."
+    if arguments.command == "update" {
+        let request = arguments.request()?
+        json = arguments.has("--json")
+        read_input(mut request)?
+        let issue = update(Project.discover(start)?, request, .Cli)?
+        return Reply { text: if json { std.json.encode(issue) } else { changed_line("Updated", issue) } }
+    }
+    json = arguments.has("--json")
+    match arguments.command {
+        "list" => {
+            let Listing { issues, warnings } = list(Project.discover(start)?, arguments.list_request())?
+            if json { return Reply { text: std.json.encode(Listing { issues, warnings }) } }
+            Reply { text: list_text(issues, now()), warnings }
+        }
+        "show" => {
+            let Shown { issues, warnings } = show(Project.discover(start)?, arguments.operands)?
+            if json { return Reply { text: std.json.encode(Shown { issues, warnings }) } }
+            Reply { text: show_text(issues, now()), warnings }
+        }
+        "check" => {
+            if arguments.has("--fix") { fail Error.new(.Usage, "`check --fix` is not ported to Blood yet") }
+            let checked = check(start)?
+            let failed = checked.has_errors()
+            if json { return Reply { text: std.json.encode(checked), failed } }
+            let cwd = std.path.resolve(".") catch { std.sys.IoError { .. } => "" }
+            Reply { text: findings_text(checked.findings, cwd), failed }
+        }
+        "prime" => {
+            let guide: Option<str> = if has_project(start)? { .Some(CLI_GUIDE) } else { .None }
+            Reply { text: if json { std.json.encode(Guide { guide }) } else { guide ?? "" } }
+        }
+        "mcp" => {
+            if json { fail Error.new(.Usage, "`mcp` takes no --json") }
+            serve_mcp(start)?
+            Reply { text: "" }
+        }
+        _ => fail Error.new(.Usage, "`${arguments.command}` is not ported to Blood yet")
+    }
+}
+
+/// Seconds since the Unix epoch.
+pub fn now() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1_000_000_000).to_u64() }
+
+/// Whether a project is found from `start`. One whose configuration is invalid counts, because
+/// the guide does not depend on it.
+pub fn has_project(start: str) -> bool needs { std.sys.Fs } fails { Error } {
+    let root = find_root(start) catch {
+        e => {
+            if e.code == .ProjectNotFound { return false }
+            fail e
+        }
+    }
+    let _ = Project.try_open(root)?
+    true
 }
 
 /// Whether `--json` appears among the options of arguments that may fail to parse.
@@ -307,15 +463,14 @@ pub fn error_json(error: Error) -> str {
 /// Prints `error` and returns its exit status: 2 for invalid usage, 1 otherwise.
 priv fn report_error(json: bool, error: Error) -> u8 needs { std.sys.Stdio } {
     if json {
-        print_line(error_json(error))
+        write_out("${error_json(error)}\n")
     } else {
-        let line = "error: ${error.message} [${error.code.as_str()}]\n"
-        let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(line)
+        write_err("error: ${error.message} [${error.code.as_str()}]\n")
     }
     if error.code == .Usage { 2 } else { 1 }
 }
 
-/// Prints to standard output, ignoring a closed pipe such as `| head`.
-priv fn print_line(text: str) needs { std.sys.Stdio } {
-    let _ = try std.sys.Stdio.write_out_no_sigpipe("$text\n")
-}
+/// Writes to standard output, ignoring a closed pipe such as `| head`.
+priv fn write_out(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out_no_sigpipe(text) }
+
+priv fn write_err(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(text) }

@@ -1,0 +1,185 @@
+/// The help texts of the command line. `verify:cli` compares them with those of the Rust version.
+namespace zban
+
+/// The help of `command`, or of the program for an empty one. Nothing for an unknown command.
+pub fn help_of(command: str) -> Option<str> {
+    match command {
+        "" => .Some(ZBAN_HELP)
+        "init" => .Some(INIT_HELP)
+        "create" => .Some(CREATE_HELP)
+        "list" => .Some(LIST_HELP)
+        "show" => .Some(SHOW_HELP)
+        "update" => .Some(UPDATE_HELP)
+        "delete" => .Some(DELETE_HELP)
+        "check" => .Some(CHECK_HELP)
+        "prime" => .Some(PRIME_HELP)
+        "mcp" => .Some(MCP_HELP)
+        _ => .None
+    }
+}
+
+priv const ZBAN_HELP: str = r###"A file-based issue tracker for you and your coding agents
+
+Usage: zban [OPTIONS] <COMMAND>
+
+Commands:
+  init    Create a project: `.zban/` and its configuration in this directory
+  create  Create an issue
+  list    List open issues in priority order, or the issues matching the filters
+  show    Show issues in full, with their body and the issues that refer to them
+  update  Change an issue's fields, relations or body
+  delete  Delete an issue that no other issue refers to
+  check   Report problems in `.zban/`; exits with status 1 when any is an error
+  prime   Print the workflow guide for coding agents; outside a project, print nothing
+  mcp     Serve zban to MCP clients over stdio
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+  -V, --version          Print version
+"###
+
+priv const INIT_HELP: str = r###"Create a project: `.zban/` and its configuration in this directory
+
+Usage: zban init [OPTIONS]
+
+Options:
+      --json             Print one JSON document instead of text for humans
+      --prefix <P>       ID prefix: 1-8 lowercase ASCII letters or digits, starting with a letter
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###
+
+priv const CREATE_HELP: str = r###"Create an issue
+
+Usage: zban create [OPTIONS] <TITLE>
+
+Arguments:
+  <TITLE>  A single line
+
+Options:
+      --json                  Print one JSON document instead of text for humans
+  -t, --type <TYPE>           epic, feature, bug or task [default: task]
+  -C, --directory <DIR>       Run as if zban was started in DIR
+  -s, --status <STATUS>       draft, todo, in-progress, done or cancelled [default: todo]
+  -p, --priority <PRIORITY>   critical, high, normal, low or deferred [default: normal]
+      --tag <T>               
+      --parent <ID>           
+      --blocked-by <ID>       
+      --related <ID>          
+      --discovered-from <ID>  
+      --body <TEXT|->         The body, or `-` to read it from standard input
+  -h, --help                  Print help
+"###
+
+priv const LIST_HELP: str = r###"List open issues in priority order, or the issues matching the filters
+
+Usage: zban list [OPTIONS]
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -s, --status <S>       
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -t, --type <T>         
+  -p, --priority <P>     
+      --tag <T>          
+      --not-tag <T>      Leave out issues carrying this tag, even when they match `--tag`
+      --parent <ID>      Direct children of this issue
+      --ready            Issues that can be started now
+      --search <TEXT>    Text to find in the title or body, ignoring case
+      --all              Include closed issues
+  -h, --help             Print help
+"###
+
+priv const SHOW_HELP: str = r###"Show issues in full, with their body and the issues that refer to them
+
+Usage: zban show [OPTIONS] <ID>...
+
+Arguments:
+  <ID>...  
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###
+
+priv const UPDATE_HELP: str = r###"Change an issue's fields, relations or body
+
+Usage: zban update [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --json                    Print one JSON document instead of text for humans
+  -s, --status <STATUS>         
+  -C, --directory <DIR>         Run as if zban was started in DIR
+  -t, --type <TYPE>             
+  -p, --priority <PRIORITY>     
+      --title <TITLE>           
+      --add-tag <T>             
+      --remove-tag <T>          
+      --parent <ID>             
+      --no-parent               
+      --add-blocked-by <ID>     
+      --remove-blocked-by <ID>  
+      --add-related <ID>        
+      --remove-related <ID>     
+      --discovered-from <ID>    
+      --no-discovered-from      
+      --body <TEXT|->           Replace the body; `-` reads it from standard input
+      --append <TEXT|->         Append to the body after a blank line; `-` reads standard input
+      --replace-old <TEXT>      Text that occurs exactly once in the body; repeatable, paired in order with `--replace-new`
+      --replace-new <TEXT>      The replacement for the `--replace-old` at the same position
+      --handoff <TEXT|->        Write the handoff note, replacing any earlier one; `-` reads standard input
+      --no-handoff              Remove the handoff note
+      --force                   Close even with unchecked task items or open children
+  -h, --help                    Print help
+"###
+
+priv const DELETE_HELP: str = r###"Delete an issue that no other issue refers to
+
+Usage: zban delete [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###
+
+priv const CHECK_HELP: str = r###"Report problems in `.zban/`; exits with status 1 when any is an error
+
+Usage: zban check [OPTIONS]
+
+Options:
+      --fix              Move misplaced files into the directory their status requires, and delete temporary files left by interrupted writes
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###
+
+priv const PRIME_HELP: str = r###"Print the workflow guide for coding agents; outside a project, print nothing
+
+Usage: zban prime [OPTIONS]
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###
+
+priv const MCP_HELP: str = r###"Serve zban to MCP clients over stdio
+
+Usage: zban mcp [OPTIONS]
+
+Options:
+      --json             Print one JSON document instead of text for humans
+  -C, --directory <DIR>  Run as if zban was started in DIR
+  -h, --help             Print help
+"###

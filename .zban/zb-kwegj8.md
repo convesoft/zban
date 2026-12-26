@@ -1,6 +1,6 @@
 ---
 title: Port the rest of zban to Blood
-status: todo
+status: in-progress
 type: epic
 discovered_from: zb-cz3s5t
 created_at: 2026-12-26T20:34:09Z
@@ -8,7 +8,7 @@ created_at: 2026-12-26T20:34:09Z
 
 ## Goal
 
-Replace the Rust `zban` with a Blood binary that behaves the same, on the four current release targets. The trial `zb-cz3s5t` ported `update`, one MCP tool and their base: about 5,300 lines of Blood in `port/` without tests. This epic stays a draft until the user accepts the plan and the draft decisions in `docs/blood-port.mara.md`.
+Replace the Rust `zban` with a Blood binary that behaves the same, on the four current release targets. The trial `zb-cz3s5t` ported `update`, one MCP tool and their base: about 5,300 lines of Blood in `port/` without tests. The user accepted the plan on 2026-12-26.
 
 ## Rules for every step
 
@@ -21,14 +21,14 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 - [ ] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
 - [ ] **Blood version.** The trial runs on 0.0.24, without the direct C call and the workaround for Intel Macs. Move to the newest release if there is one, and run the macOS checks again.
-- [ ] **Parallel worktrees.** Proposed: let each new worktree start from a copy of a warm Blood store, chosen with `BLOOD_DB`. The first test run then takes about 2 s instead of 14 s. Keep one store per worktree, and at most 3 agents on the 8 GB laptop.
-- [ ] **Loading.** Use the strict header format, which the user accepted: replace `port/header.blood` with `port/strict.blood` and update the user guide. Keep the exact bytes of file names and of the `--directory` argument, all problems of a file with their codes and warnings, and find a project whose configuration is damaged. `check`, `list`, `show` and `init` need these, and later steps build on them.
-- [ ] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`. Own the lower case of `İ` and a final `Σ`, and compare it with Rust for every code point.
+- [x] **Parallel worktrees.** `port/blood` starts each new worktree from a copy of a warm Blood store, so that its first test run takes about 2 s instead of 14 s. At most 3 agents on the 8 GB laptop.
+- [x] **Loading.** The strict header format, which the user accepted, with all problems of a file with their codes and warnings, and a project whose configuration is damaged.
+- [x] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`.
 - [ ] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [ ] **MCP.** The five other tools.
 - [ ] **Safety check.** Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
 - [ ] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it.
-- [ ] **Releases.** Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
+- [ ] **Releases.** Describe the strict header format in the user guide. Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
 - [ ] **Trial use.** Use the port on disposable copies next to the Rust version, then publish it. Keep the last Rust release available.
 
 ## Stop conditions

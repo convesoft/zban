@@ -14,7 +14,7 @@ priv struct UpdateArguments {
 /// project from `start`.
 pub fn serve_mcp(start: str)
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } fails { Error } {
-    let instructions = mcp_instructions(start)?
+    let instructions = if has_project(start)? { MCP_GUIDE } else { MCP_NOTE }
     try {
         let config = mcp.Session.Config.new("zban", VERSION.clone())
         config.instructions = .Some(instructions)
@@ -36,19 +36,6 @@ pub fn serve_mcp(start: str)
         mcp.Error { message, .. } => fail Error.new(.Io, "the MCP server failed: $message")
         mcp.stdio.Error { message, .. } => fail Error.new(.Io, "the MCP server failed: $message")
     }
-}
-
-/// The guide when a project is found from `start`, and a note otherwise. A project whose
-/// configuration is invalid counts as found, because the guide does not depend on it.
-priv fn mcp_instructions(start: str) -> str needs { std.sys.Fs } fails { Error } {
-    let _ = Project.discover(start) catch {
-        e => {
-            if e.code == .ProjectNotFound { return MCP_NOTE }
-            if e.code != .InvalidConfig { fail e }
-            return MCP_GUIDE
-        }
-    }
-    MCP_GUIDE
 }
 
 /// The tool result: the document as structured content and as text, or the error object as a tool

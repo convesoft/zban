@@ -2,37 +2,45 @@
 /// load of the project. Everything here is pure.
 namespace zban
 
-/// One issue file: `id` is `.None` for a filename that is not an ID, and `issue` when the file
-/// has an error, whose message `problem` holds.
+/// One issue file: `id` is `.None` for a filename that is not an ID, and `issue` when the filename
+/// or the file has an error.
 pub struct IssueFile {
     pub raw: RawFile
     pub id: Option<str>
     pub issue: Option<Issue>
-    pub problem: str = ""
+    /// Every problem found in the file alone.
+    pub problems: Vec<Problem>
 }
 
 /// Reads the issue in `raw`.
 pub fn IssueFile.read(prefix: str, move raw: RawFile) -> IssueFile {
     let name = std.path.file_name_view(raw.path) ?? ""
-    let stem = if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" }
-    let id = parse_id(prefix, stem)
+    let id = parse_id(prefix, if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" })
     if raw.unreadable is .Some(reason) {
-        let problem = "cannot read the file: $reason"
-        return IssueFile { raw, id, issue: .None, problem }
+        let problems: Vec<Problem> = [Problem { code: .Unparseable, message: "cannot read the file: $reason" }]
+        return IssueFile { raw, id, issue: .None, problems }
     }
+    let problems: Vec<Problem> = []
     if id.is_none() {
-        let problem = "the filename is not `<id>.md` with an ID like $prefix-a1b2c3"
-        return IssueFile { raw, id, issue: .None, problem }
+        problems.push(Problem {
+            code: .InvalidFilename
+            message: "the filename is not `<id>.md` with an ID like $prefix-a1b2c3"
+        })
     }
-    let text = std.bytes.to_str(raw.bytes) catch {
-        std.Malformed { .. } => return IssueFile { raw, id, issue: .None, problem: "not valid UTF-8" }
+    let parsed = try { Issue.parse(prefix, std.bytes.to_str(raw.bytes)?) } catch {
+        std.Malformed { .. } => unparseable("not valid UTF-8")
     }
-    let Parsed { issue, problems } = Issue.parse(prefix, text)
-    let problem = ""
-    for found in problems {
-        if problem.is_empty() && found.code.is_error() { problem = found.message.clone() }
+    let Parsed { issue, problems: found } = move parsed
+    problems.append_move(found)
+    IssueFile { raw, issue: if id.is_some() { issue } else { .None }, id, problems }
+}
+
+/// Why the file has no readable issue: its first error.
+pub fn IssueFile.fault(file: IssueFile) -> Option<Problem> {
+    for problem in file.problems {
+        if problem.code.is_error() { return .Some(problem.clone()) }
     }
-    IssueFile { raw, id, issue, problem }
+    .None
 }
 
 /// What an ID names, by the index of its file.
@@ -49,6 +57,8 @@ priv enum Named {
 pub struct Graph {
     pub files: Vec<IssueFile>
     priv entries: Map<str, Named>
+    /// The progress of each issue that is a parent, by its ID.
+    priv progress: Map<str, ChildCounts>
 }
 
 /// Progress of an issue's direct children.
@@ -76,7 +86,24 @@ pub fn Graph.new(move files: Vec<IssueFile>) -> Graph {
             entries.insert(id.clone(), entry)
         }
     }
-    Graph { files, entries }
+    let graph = Graph { files, entries, progress: Map.new() }
+    graph.progress = child_progress(graph)
+    graph
+}
+
+/// The progress of the direct children of every parent. An issue that names itself as parent is
+/// not its own child.
+priv fn child_progress(graph: Graph) -> Map<str, ChildCounts> {
+    let progress: Map<str, ChildCounts> = Map.new()
+    for child in graph.entries.keys_view() {
+        if graph.issue(child) is .Some(issue) && issue.parent is .Some(parent) && parent != child {
+            let counts = progress.lookup(parent) ?? ChildCounts {}
+            counts.total += 1
+            if issue.status.is_closed() { counts.closed += 1 }
+            progress.insert(parent.clone(), counts)
+        }
+    }
+    progress
 }
 
 /// The index in `files` of the readable issue `id`. Fails with `not_found`, `ambiguous_id` or
@@ -87,7 +114,7 @@ pub fn Graph.resolve(graph: Graph, id: str) -> u64 fails { Error } {
         .Some(.Readable(at)) => at
         .Some(.Unreadable(at)) => {
             let file: view IssueFile = graph.files[at]
-            let reason = if file.problem.is_empty() { "" } else { ": ${file.problem}" }
+            let reason = if file.fault() is .Some(fault) { ": ${fault.message}" } else { "" }
             fail Error.new(.Unreadable, "${file.raw.path} cannot be read$reason; fix it by hand first")
         }
         .Some(.Ambiguous) => fail Error.new(
@@ -115,23 +142,15 @@ priv fn is_closed_issue(graph: Graph, id: str) -> bool {
     graph.issue(id) is .Some(issue) && issue.status.is_closed()
 }
 
-/// The progress of the direct children of issue `id`. An issue that names itself as parent is
-/// not its own child.
-pub fn Graph.child_counts(graph: Graph, id: str) -> ChildCounts {
-    let counts = ChildCounts {}
-    for child in graph.entries.keys_view() {
-        if child == id { continue }
-        if graph.issue(child) is .Some(issue) && issue.parent == .Some(id.clone()) {
-            counts.total += 1
-            if issue.status.is_closed() { counts.closed += 1 }
-        }
-    }
-    counts
-}
+/// The progress of the direct children of issue `id`.
+pub fn Graph.child_counts(graph: Graph, id: str) -> ChildCounts { graph.progress.lookup(id) ?? ChildCounts {} }
+
+/// Whether `id` names a file in both `.zban/` and `.zban/archive/`.
+pub fn Graph.is_ambiguous(graph: Graph, id: str) -> bool { graph.entries.lookup(id) is .Some(.Ambiguous) }
 
 /// The IDs of the readable issues with a unique ID in listing order: priority, then
 /// `created_at`, then ID.
-priv fn listing(graph: Graph) -> Vec<str> {
+pub fn Graph.listing(graph: Graph) -> Vec<str> {
     let ids: Vec<str> = []
     for id in graph.entries.keys_view() {
         if graph.issue(id).is_some() { ids.push(id.clone()) }
@@ -258,7 +277,7 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
     let new_blocker = after.blocked_by.any({ blocker => !before.blocked_by.contains(blocker) })
     if before.parent == after.parent && !new_blocker { return }
     // Listing order breaks ties between siblings. Each issue keeps its blocker order.
-    let order = listing(graph)
+    let order = graph.listing()
     check_cycles(graph, id, known, after)?
     check_blocked_by_ancestor(graph, order, id, before, after)?
 }

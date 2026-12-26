@@ -3,7 +3,7 @@
 /// end of the body. Headings inside fenced code blocks do not count.
 namespace zban
 
-@derive(Eq)
+@derive(Eq, std.Json)
 pub struct Handoff {
     /// The time in the heading, or `.None` for a heading without one.
     pub written_at: Option<str>

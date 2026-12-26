@@ -81,17 +81,27 @@ priv struct Listed {
 
 /// Finds the project whose `.zban/config.toml` is nearest above `start`.
 pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Error } {
+    Project.open(find_root(start)?)?
+}
+
+/// The nearest directory at or above `start` that holds `.zban/config.toml`. Fails with
+/// `project_not_found` when there is none.
+pub fn find_root(start: str) -> str needs { std.sys.Fs } fails { Error } {
     let top: str = try {
         let found = std.sys.Fs.resolve(start)?
         // `resolve` accepts a missing last component, which has no project.
         let _ = std.sys.Fs.stat(found)?
         found
     } catch {
-        e => fail Error.io(start, e.kind)
+        e => {
+            // The kernel accepts any bytes, so this is Blood refusing a path that is not text.
+            if e.kind is .Invalid { fail Error.new(.Io, "$start: the path of the project must be valid UTF-8") }
+            fail Error.io(start, e.kind)
+        }
     }
     let root: str = top.clone()
     loop {
-        if is_regular_file(config_path(root)) { return Project.open(root)? }
+        if is_regular_file(config_path(root)) { return root }
         let above = std.path.parent(root) ?? ""
         if above.is_empty() || above == root { break }
         root = above
@@ -104,15 +114,24 @@ pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Erro
 
 /// Opens the project rooted at `root`.
 pub fn Project.open(root: str) -> Project needs { std.sys.Fs } fails { Error } {
+    match move Project.try_open(root)? {
+        .Ok(project) => project
+        .Err(message) => fail Error.new(.InvalidConfig, "${config_path(root)}: $message")
+    }
+}
+
+/// Opens the project rooted at `root`. The inner error says why its configuration is invalid,
+/// without naming the file.
+pub fn Project.try_open(root: str) -> Result<Project, str> needs { std.sys.Fs } fails { Error } {
     let path = config_path(root)
     let bytes = try { std.sys.Fs.read(path)? } catch { e => fail Error.io(path, e.kind) }
-    let config = try {
-        Config.parse(std.bytes.to_str(bytes)?)?
+    try {
+        let config = Config.parse(std.bytes.to_str(bytes)?)?
+        .Ok(Project { root: root.clone(), prefix: config.prefix.clone() })
     } catch {
-        std.Malformed { .. } => fail Error.new(.InvalidConfig, "$path: not valid UTF-8")
-        ConfigError { message } => fail Error.new(.InvalidConfig, "$path: $message")
+        std.Malformed { .. } => .Err("not valid UTF-8")
+        ConfigError { message } => .Err(message)
     }
-    Project { root: root.clone(), prefix: config.prefix.clone() }
 }
 
 /// The `.zban/` directory, which holds open issues.
@@ -132,7 +151,7 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Err
         defer std.sys.Fs.close_quiet(move lock)
         let entries = list_directory(project.dir(), false)?
         entries.append_move(list_directory(project.archive_dir(), true)?)
-        entries.sort_by { a, b => path_order(a, b) }
+        entries.sort_by { a, b => compare_paths(a.path, b.path) }
         for entry in entries {
             if entry.name.ends_with(".md") && is_issue_kind(entry) {
                 issues.push(read_listed(entry))
@@ -620,10 +639,14 @@ priv fn read_listed(entry: Listed) -> RawFile needs { std.sys.Fs } {
     }
 }
 
-/// Orders by path one component at a time, as Rust does: `archive/x.md` sorts at `archive`.
-priv fn path_order(a: Listed, b: Listed) -> Ordering {
-    let first_a: str = if a.archived { ARCHIVE } else { a.name.clone() }
-    let first_b: str = if b.archived { ARCHIVE } else { b.name.clone() }
-    let first = first_a.cmp(first_b)
-    if first is .Equal { a.name.cmp(b.name) } else { first }
+/// Orders by path one component at a time, as Rust does: `a/x` sorts before `a.md`.
+pub fn compare_paths(a: str, b: str) -> Ordering {
+    let shared = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..shared {
+        if a.byte(i) == b.byte(i) { continue }
+        if a.byte(i) == '/' { return .Less }
+        if b.byte(i) == '/' { return .Greater }
+        return a.byte(i).cmp(b.byte(i))
+    }
+    a.len().cmp(b.len())
 }

@@ -1,8 +1,9 @@
 ---
 title: Trial a Blood port of zban against the pinned Rust reference
-status: in-progress
+status: done
 type: task
 created_at: 2026-12-26T19:03:39Z
+closed_at: 2026-12-26T22:34:27Z
 ---
 
 ## Goal
@@ -28,4 +29,8 @@ Decide whether zban can move from Rust to Blood. zban is the pilot for moving th
 
 - [x] The reference check passes for Rust against itself, and fails for a known defect
 - [x] Each trial result names the command that produced it
-- [ ] The user has the plan and decides whether to continue
+- [x] The user has the plan and decides whether to continue
+
+## Summary of Changes
+
+The trial succeeded, and the user decided on 2026-12-26 to continue with zb-kwegj8. `docs/blood-port.mara.md` holds the draft decisions and `.audit/blood-port.tsv` the log. Checks: `cargo test`, `check`, `check:assumptions`, the port's own tests, and `verify:cli` for `update` on Linux and macOS.
