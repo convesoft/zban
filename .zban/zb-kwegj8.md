@@ -1,6 +1,6 @@
 ---
 title: Port the rest of zban to Blood
-status: draft
+status: todo
 type: epic
 discovered_from: zb-cz3s5t
 created_at: 2026-12-26T20:34:09Z

@@ -1,5 +1,5 @@
-/// Header entries and scalars. `issue_tests.blood` checks headers against the Rust version, which
-/// shows its private entries only for unknown keys.
+/// Header entries and scalars. `issue_tests.blood` checks headers against the Rust version, and
+/// `reference/headers.mjs` compares generated ones.
 namespace zban
 
 @derive(std.Json)
@@ -20,16 +20,28 @@ test "written scalars read back unchanged" {
     }
 }
 
+test "only plain null texts are null" {
+    for text in ["", "~", "null", "Null", "NULL"] {
+        assert Node.Scalar { text: text.clone(), plain: true }.is_null()
+        assert !Node.Scalar { text: text.clone(), plain: false }.is_null()
+    }
+    assert !Node.Scalar { text: "nULL", plain: true }.is_null()
+    assert !Node.Mapping.is_null()
+}
+
 test "entries hold their key, value and text" {
-    let header = "# leading comment\ntitle: 'Quoted' # trailing\nestimate:\n  low: 1\n# inside\n  high: 3\n\n# about tags\ntags: [a, b]\nnotes: |\n  text\n  # kept\n"
-    let entries = parse_header(header, 2)?
+    let header = "# leading comment\ntitle: 'Quoted' # trailing\nestimate:\n  low: 1\n# inside\n  high: 3\n\n# about tags\ntags: [a, b]\nblocked_by: # why\n  - c\n"
     let expected: Vec<Entry> = [
         Entry {
             key: "title"
             value: Node.Scalar { text: "Quoted", plain: false }
             text: "title: 'Quoted' # trailing\n"
         }
-        Entry { key: "estimate", value: Node.Mapping, text: "estimate:\n  low: 1\n# inside\n  high: 3\n" }
+        Entry {
+            key: "estimate"
+            value: Node.Mapping
+            text: "estimate:\n  low: 1\n# inside\n  high: 3\n\n# about tags\n"
+        }
         Entry {
             key: "tags"
             value: Node.Sequence([
@@ -39,28 +51,49 @@ test "entries hold their key, value and text" {
             text: "tags: [a, b]\n"
         }
         Entry {
-            key: "notes"
-            value: Node.Scalar { text: "text\n# kept\n", plain: false }
-            text: "notes: |\n  text\n  # kept\n"
+            key: "blocked_by"
+            value: Node.Sequence([Node.Scalar { text: "c", plain: true }])
+            text: "blocked_by: # why\n  - c\n"
         }
     ]
-    assert entries == expected
+    assert parse_header(header, 2)? == expected
 }
 
-test "entries written back read as the same entries" {
-    let header = "  kept: |+\n    text\n\n\n  folded: >\n    a\n    # b\n\n  # comment\n  flow: [\n    a,\n    ]  # c\n  last: |\n    l\n"
-    let entries = parse_header(header, 2)?
-    let rewritten = ""
-    for entry in entries { rewritten.push(entry.text) }
-    assert rewritten == "kept: |+\n  text\n\n\nfolded: >\n  a\n  # b\n\nflow: [\n  a,\n  ]  # c\nlast: |\n  l\n"
-    assert parse_header(rewritten, 2)? == entries
+priv fn header_message(text: str) -> str {
+    try {
+        parse_header(text, 2)?
+        "accepted"
+    } catch { HeaderError { message } => message }
 }
 
-test "only plain null texts are null" {
-    for text in ["", "~", "null", "Null", "NULL"] {
-        assert Node.Scalar { text: text.clone(), plain: true }.is_null()
-        assert !Node.Scalar { text: text.clone(), plain: false }.is_null()
+test "the reader refuses the rest with a line and a way out" {
+    assert header_message("tags: [a, b]\n") == "accepted"
+    assert header_message("title: a: b\n") == "unsupported header on line 2: put the value in double quotes"
+    assert header_message("status: todo\ntitle: &a b\n") == "unsupported header on line 3: put the value in double quotes"
+    assert header_message("title: a\ntitle: b\n") == "unsupported header on line 3: duplicate key `title`"
+    assert header_message("title: |\n  a\n") == "unsupported header on line 2: put the value in double quotes"
+    assert header_message("title: a\n  b\n") == "unsupported header on line 3: expected `key: value` or `- item`"
+}
+
+test "lines below an unknown key are kept up to the next key" {
+    for block in ["notes: |\n  text\n  # kept\n", "notes: |+\n  text\n\n\n", "notes: >-\n  a\n # b\n\n  c\n", "notes: |\r\n  a\r\n  # b\r\n", "notes: [\n  a,\n]\n"] {
+        for after in ["", "status: todo\n"] {
+            let entries = parse_header("title: a\n$block$after", 2)?
+            assert entries[1].text == block
+        }
     }
-    assert !Node.Scalar { text: "nULL", plain: true }.is_null()
-    assert !Node.Mapping.is_null()
+}
+
+test "the reader refuses what YAML reads in another way" {
+    assert header_message("title: hello\t# comment\n") == "unsupported header on line 2: put the value in double quotes"
+    assert header_message("tags:\n  - one\n    - two\n") == "unsupported header on line 4: indent all items of a list with the same spaces"
+    assert header_message("tags: [a # note, b]\n") == "unsupported header on line 2: write this list as `- item` lines"
+    assert header_message("title: a\rstatus: done\n") == "unsupported header on line 2: remove the carriage return"
+    assert header_message("notes: |\n  a\rpriority: high\n") == "unsupported header on line 3: remove the carriage return"
+    assert header_message("title: hello\r") == "unsupported header on line 2: remove the carriage return"
+    assert header_message("notes: |\n  a\r") == "unsupported header on line 3: remove the carriage return"
+    assert header_message("title: hello\r\n") == "accepted"
+    assert header_message("title: x\0y\n") == "unsupported header on line 2: remove the control character"
+    assert header_message("title: \u{feff}one\n") == "unsupported header on line 2: remove the control character"
+    assert header_message("tags:\n  - one\n \t- two\n") == "unsupported header on line 4: indent all items of a list with the same spaces"
 }
