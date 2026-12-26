@@ -201,36 +201,3 @@ was found where this server started, so pass `directory`, the absolute path
 of a directory inside the project, to every tool. Run `zban prime -C <dir>`
 to read the full zban workflow guide for that project.
 "###
-
-/// The input schema of `update_issue`. Its properties are the only accepted arguments.
-pub const UPDATE_SCHEMA: str = r###"{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "required": ["id"],
-  "type": "object",
-  "properties": {
-    "add_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "add_related": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "add_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "append": {"description": "Append to the body after a blank line.", "type": ["string", "null"]},
-    "body": {"description": "Replace the body.", "type": ["string", "null"]},
-    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
-    "discovered_from": {"type": ["string", "null"]},
-    "force": {"default": false, "description": "Close even with unchecked task items or open children.", "type": "boolean"},
-    "handoff": {"description": "Write the handoff note, replacing any earlier one.", "type": ["string", "null"]},
-    "id": {"type": "string"},
-    "no_discovered_from": {"default": false, "description": "Remove `discovered_from`.", "type": "boolean"},
-    "no_handoff": {"default": false, "description": "Remove the handoff note.", "type": "boolean"},
-    "no_parent": {"default": false, "description": "Remove the parent.", "type": "boolean"},
-    "parent": {"type": ["string", "null"]},
-    "priority": {"description": "critical, high, normal, low or deferred.", "type": ["string", "null"]},
-    "remove_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "remove_related": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "remove_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
-    "replace_new": {"default": [], "description": "The replacement for the `replace_old` text at the same position.", "items": {"type": "string"}, "type": "array"},
-    "replace_old": {"default": [], "description": "Texts that each occur exactly once in the body, replaced by the\n`replace_new` text at the same position.", "items": {"type": "string"}, "type": "array"},
-    "status": {"description": "draft, todo, in-progress, done or cancelled.", "type": ["string", "null"]},
-    "title": {"type": ["string", "null"]},
-    "type": {"description": "epic, feature, bug or task.", "type": ["string", "null"]}
-  }
-}"###

@@ -54,7 +54,7 @@ test "arguments that clap rejects are usage errors" {
 /// The error that the arguments `raw` of a tool call give, or an empty text.
 priv fn tool_fault(raw: str) -> str {
     try {
-        let _ = parse_arguments(raw)?
+        let _ = parse_arguments<UpdateRequest>("update_issue", raw)?
         ""
     } catch { e => {
         assert e.code == .Usage
@@ -69,9 +69,9 @@ test "tool arguments of the wrong shape are usage errors" {
         (r#"{"id":"a","add_tag":"x"}"#, "`add_tag`: expected a list"), (r#"{"id":"a","force":null}"#, "`force`: expected bool"),
     ]
     for row in rows { assert tool_fault(row.0) == "invalid arguments: ${row.1}" }
-    let arguments = parse_arguments(r#"{"id":"a","type":"bug","add_tag":["x"],"parent":null,"no_parent":true}"#)?
-    assert arguments.request.issue_type == .Some("bug") && arguments.request.add_tags == ["x"]
-    assert arguments.request.parent.is_none() && arguments.request.no_parent && arguments.directory.is_none()
+    let request = parse_arguments<UpdateRequest>("update_issue", r#"{"id":"a","type":"bug","add_tag":["x"],"parent":null,"no_parent":true,"directory":"/w"}"#)?
+    assert request.issue_type == .Some("bug") && request.add_tags == ["x"]
+    assert request.parent.is_none() && request.no_parent
 }
 
 /// Two linked issues in `/w`.
@@ -124,5 +124,27 @@ test "the server updates an issue and marks failures as tool errors" {
         assert replies[2].contains("project_not_found") && replies[2].contains("To work on a project elsewhere")
         assert replies[2].contains(r#""isError":true"#) && replies[3].contains("must be an absolute path, not")
         assert text_at("/w/.zban/zb-aaaaaa.md").ends_with("\n\nHi\n")
+    }
+}
+
+test "each tool runs its operation and refuses arguments that it does not name" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
+        put_linked()?
+        let rows: Vec<(str, str, str)> = [
+            ("list_issues", r#"{"status":["todo"],"tags":[]}"#, r#"{"issues":[{"id":"zb-aaaaaa""#)
+            ("list_issues", r#"{"tag":["x"]}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `tag`"}}"#)
+            ("show_issues", r#"{"ids":["zb-bbbbbb"]}"#, r#"{"issues":[{"id":"zb-bbbbbb""#)
+            ("show_issues", "{}", r#"{"error":{"code":"usage","message":"invalid arguments: missing field `ids`"}}"#)
+            ("create_issue", r#"{"title":"New","type":"bug","status":"draft"}"#, r#"{"id":"zb-"#)
+            ("delete_issue", r#"{"id":"zb-aaaaaa"}"#, r#"{"error":{"code":"referenced""#)
+            ("delete_issue", r#"{"id":"zb-bbbbbb"}"#, r#"{"id":"zb-bbbbbb""#)
+            ("check_issues", "{}", r#"{"findings":[]}"#)
+            ("check_issues", r#"{"directory":5}"#, r#"{"error":{"code":"usage","message":"invalid arguments: `directory`: expected str"}}"#)
+        ]
+        for row in rows {
+            let result = call_tool("/w", row.0, row.1)?
+            assert result.content[0] is .Text(text) && text.starts_with(row.2)
+            assert result.is_error() == row.2.starts_with(r#"{"error""#)
+        }
     }
 }

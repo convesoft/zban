@@ -1,14 +1,19 @@
-/// The MCP adapter (`REQ-MCP-STDIO`): `zban mcp` serves the operations as tools over stdio. The
-/// trial serves only `update_issue`.
+/// The MCP adapter (`REQ-MCP-STDIO`): `zban mcp` serves the operations as tools over stdio. Like
+/// the command line, it only turns arguments into requests and results into the same JSON.
 namespace zban
 
-/// The arguments of `update_issue`.
+/// The argument that every tool takes.
 @derive(std.Json)
-priv struct UpdateArguments {
-    directory: Option<str>
-    @std.Json(flatten: true)
-    request: UpdateRequest
-}
+priv struct Place { directory: Option<str> = .None }
+
+@derive(std.Json)
+priv struct ShowRequest { ids: Vec<str> }
+
+@derive(std.Json)
+priv struct DeleteRequest { id: str }
+
+@derive(std.Json)
+priv struct CheckRequest { fix: bool = false }
 
 /// Serves MCP until the client disconnects. Without a `directory` argument, tools search for the
 /// project from `start`.
@@ -21,14 +26,18 @@ pub fn serve_mcp(start: str)
         // As in the Rust version. The package's default of 4 MiB refuses bodies that zban accepts.
         // Rust counts the line feed, and the package does not.
         config.max_message_bytes = 16 * 1024 * 1024 - 1
-        let description = "Change an issue's fields, relations or body. If an error lists applied changes, do not repeat the update. Inspect the files and apply only the missing edits."
-        let tool = mcp.Tool.new("update_issue", description, mcp.Schema.parse(UPDATE_SCHEMA)?)
-        let session = mcp.Session.new(config, mcp.Catalog.new(tools: [tool])?)?
+        let tools: Vec<mcp.Tool> = []
+        for spec in tool_specs() {
+            let tool = mcp.Tool.new(spec.name.clone(), spec.description.clone(), mcp.Schema.parse(spec.schema)?)
+            if spec.is_read_only { tool.annotations = .Some(mcp.Tool.Annotations { read_only_hint: .Some(true) }) }
+            tools.push(tool)
+        }
+        let session = mcp.Session.new(config, mcp.Catalog.new(tools: tools)?)?
         let runner = mcp.stdio.Runner.new()
         while runner.next(mut session)? is .Some(event) {
-            // The catalog has one tool, and the session answers calls of any other.
+            // The session itself answers calls of tools that the catalog does not have.
             if event is .CallTool(call) {
-                let result = call_update(start, call.arguments_raw)?
+                let result = call_tool(start, call.name, call.arguments_raw)?
                 let _ = session.reply_tool(call.id, result)
             }
         }
@@ -40,13 +49,10 @@ pub fn serve_mcp(start: str)
 
 /// The tool result: the document as structured content and as text, or the error object as a tool
 /// error.
-priv fn call_update(start: str, raw: str) -> mcp.Tool.Result
+priv fn call_tool(start: str, name: str, raw: str) -> mcp.Tool.Result
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { mcp.Error } {
     let status: mcp.Tool.Status = .Ok
-    let text = try {
-        let arguments = parse_arguments(raw)?
-        std.json.encode(update_from(start, arguments)?)
-    } catch {
+    let text = try { run_tool(start, name, raw)? } catch {
         e => {
             status = .Error
             error_json(e)
@@ -56,15 +62,54 @@ priv fn call_update(start: str, raw: str) -> mcp.Tool.Result
     mcp.Tool.Result { content: [.Text(text)], structured: .Some(structured), status }
 }
 
-priv fn update_from(start: str, arguments: UpdateArguments) -> IssueView
+/// Runs the operation of tool `name` and returns its document.
+priv fn run_tool(start: str, name: str, raw: str) -> str
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { Error } {
-    if arguments.directory is .Some(directory) {
+    match name {
+        "list_issues" => {
+            let request = parse_arguments<ListRequest>(name, raw)?
+            std.json.encode(list(find_project(start, raw)?, request)?)
+        }
+        "show_issues" => {
+            let request = parse_arguments<ShowRequest>(name, raw)?
+            std.json.encode(show(find_project(start, raw)?, request.ids)?)
+        }
+        "create_issue" => {
+            let request = parse_arguments<CreateRequest>(name, raw)?
+            std.json.encode(create(find_project(start, raw)?, request)?)
+        }
+        "update_issue" => {
+            let request = parse_arguments<UpdateRequest>(name, raw)?
+            std.json.encode(update(find_project(start, raw)?, request, .Mcp)?)
+        }
+        "delete_issue" => {
+            let request = parse_arguments<DeleteRequest>(name, raw)?
+            std.json.encode(delete(find_project(start, raw)?, request.id)?)
+        }
+        "check_issues" => {
+            let request = parse_arguments<CheckRequest>(name, raw)?
+            // From the root on, `check` reports an invalid configuration as a finding.
+            std.json.encode(check(project_root(start, raw)?, request.fix)?)
+        }
+        _ => fail Error.new(.Usage, "zban has no tool `$name`")
+    }
+}
+
+priv fn find_project(start: str, raw: str) -> Project needs { std.sys.Fs } fails { Error } {
+    Project.open(project_root(start, raw)?)?
+}
+
+/// The root of the project that a call works on, found afresh from its absolute `directory` or
+/// else from `start`.
+priv fn project_root(start: str, raw: str) -> str needs { std.sys.Fs } fails { Error } {
+    let place = decode_arguments<Place>(raw)?
+    if place.directory is .Some(directory) {
         if !directory.starts_with("/") {
             fail Error.new(.Usage, "`directory` must be an absolute path, not ${debug_text(directory)}")
         }
-        return update(Project.discover(directory)?, arguments.request, .Mcp)?
+        return find_root(directory)?
     }
-    let project = Project.discover(start) catch {
+    find_root(start) catch {
         e => {
             if e.code != .ProjectNotFound { fail e }
             fail Error.new(
@@ -73,33 +118,41 @@ priv fn update_from(start: str, arguments: UpdateArguments) -> IssueView
             )
         }
     }
-    update(project, arguments.request, .Mcp)?
 }
 
-/// Tool arguments of the wrong shape are a `usage` failure, as on the command line.
-priv fn parse_arguments(raw: str) -> UpdateArguments fails { Error } {
-    try {
-        refuse_unknown_arguments(raw)?
-        std.json.decode<UpdateArguments>(raw)?
-    } catch {
-        std.json.Bad { field, expected, found, .. } => {
-            let key = field ?? "arguments"
-            let fault = if found is .Missing { "missing field `$key`" } else { "`$key`: expected $expected" }
-            fail Error.new(.Usage, "invalid arguments: $fault")
+/// The request in the arguments of tool `name`. Wrong names and shapes are a `usage` failure, as on
+/// the command line.
+priv fn parse_arguments<T: std.Json>(name: str, raw: str) -> T fails { Error } {
+    refuse_unknown_arguments(name, raw)?
+    // A wrong `directory` is a fault of the arguments too, before the project is looked for.
+    let _ = decode_arguments<Place>(raw)?
+    decode_arguments<T>(raw)?
+}
+
+/// The arguments that `T` names. Decoding ignores the others.
+priv fn decode_arguments<T: std.Json>(raw: str) -> T fails { Error } {
+    try { std.json.decode<T>(raw)? } catch { e => fail bad_arguments(e) }
+}
+
+priv fn bad_arguments(bad: std.json.Bad) -> Error {
+    let std.json.Bad { field, expected, found, .. } = bad
+    let key = field ?? "arguments"
+    let fault = if found is .Missing { "missing field `$key`" } else { "`$key`: expected $expected" }
+    Error.new(.Usage, "invalid arguments: $fault")
+}
+
+/// Fails with `usage` for an argument that the tool's schema does not name.
+priv fn refuse_unknown_arguments(name: str, raw: str) fails { Error } {
+    for spec in tool_specs() {
+        if spec.name != name { continue }
+        let (schema, given) = try { (std.json.Doc.parse(spec.schema)?, std.json.Doc.parse(raw)?) } catch {
+            e => fail bad_arguments(e)
         }
-        Error { code, message } => fail Error.new(code, message)
-    }
-}
-
-/// Fails with `usage` for an argument that the schema does not name. A type with a flattened field
-/// cannot refuse unknown keys itself.
-priv fn refuse_unknown_arguments(raw: str) fails { Error, std.json.Bad } {
-    let schema = std.json.Doc.parse(UPDATE_SCHEMA)?
-    let given = std.json.Doc.parse(raw)?
-    let .Some(known) = schema.root().get("properties") else { return }
-    let fields = given.root().fields()
-    while fields.next(given.root()) is .Some(field) {
-        let key = field.key_str()
-        if known.get(key).is_none() { fail Error.new(.Usage, "invalid arguments: unknown field `$key`") }
+        let .Some(known) = schema.root().get("properties") else { return }
+        let fields = given.root().fields()
+        while fields.next(given.root()) is .Some(field) {
+            let key = field.key_str()
+            if known.get(key).is_none() { fail Error.new(.Usage, "invalid arguments: unknown field `$key`") }
+        }
     }
 }

@@ -71,33 +71,9 @@
     "actual": "1e38af06a8bd2d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
-  "mcp/create": {
-    "actual": "5453f43f67cb703e",
-    "reason": "Not ported yet."
-  },
-  "mcp/create-large-body": {
-    "actual": "5453f43f67cb703e",
-    "reason": "Not ported yet."
-  },
-  "mcp/delete-and-check": {
-    "actual": "383a82154437c226",
-    "reason": "Not ported yet."
-  },
-  "mcp/directory-argument": {
-    "actual": "dae11988b138d934",
-    "reason": "Not ported yet."
-  },
-  "mcp/directory-option": {
-    "actual": "7d6fc2fdf809f2b2",
-    "reason": "Not ported yet."
-  },
   "mcp/end-of-input": {
     "actual": "80c71472fda43a5e",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
-  },
-  "mcp/list": {
-    "actual": "b02dc1174541329d",
-    "reason": "Not ported yet."
   },
   "mcp/odd-client-response": {
     "actual": "9add73d870fb3ed4",
@@ -127,10 +103,6 @@
     "actual": "e60a01fde3287e81",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
-  "mcp/outside-project": {
-    "actual": "75881f1c295867cc",
-    "reason": "Not ported yet."
-  },
   "mcp/protocol-2024-11-05": {
     "actual": "766f1ee0e407c51b",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
@@ -138,10 +110,6 @@
   "mcp/protocol-2025-03-26": {
     "actual": "766f1ee0e407c51b",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
-  },
-  "mcp/tools": {
-    "actual": "87eb8f94eed2edab",
-    "reason": "Not ported yet."
   },
   "wording/file/anchor": {
     "actual": "2004cc950887ac43",

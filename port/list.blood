@@ -2,10 +2,14 @@
 namespace zban
 
 /// A `list` request, with values as given. Repeated values of one filter match any of them, and
-/// every given filter must match.
+/// every given filter must match. The JSON keys are the arguments of the MCP tool.
+@derive(std.Json)
 pub struct ListRequest {
+    @std.Json(rename: "status")
     pub statuses: Vec<str> = []
+    @std.Json(rename: "type")
     pub types: Vec<str> = []
+    @std.Json(rename: "priority")
     pub priorities: Vec<str> = []
     pub tags: Vec<str> = []
     /// Excludes every issue that carries any of these tags, even one that `tags` selects.
