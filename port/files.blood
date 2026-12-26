@@ -1,0 +1,60 @@
+/// The files of a project, as bytes (`REQ-PRESERVE-CONTENT`, `REQ-NO-LOST-UPDATES`). This module
+/// owns every lock, write, rename and sync, and knows nothing about issues.
+namespace zban
+
+/// A project: the directory that holds `.zban/`.
+@derive(Eq)
+pub struct Project {
+    pub root: str
+    pub prefix: str
+}
+
+/// One `*.md` file as read under the shared lock.
+@derive(Eq)
+pub struct RawFile {
+    pub path: str
+    /// Whether the file is in `.zban/archive/`.
+    pub archived: bool
+    pub bytes: Vec<u8>
+    /// Why the file could not be read, with `bytes` empty.
+    pub unreadable: Option<str>
+}
+
+/// The files of one load, each list ordered by path.
+pub struct Loaded {
+    pub issues: Vec<RawFile>
+    /// Temporary files that interrupted writes left.
+    pub temporary: Vec<str>
+}
+
+/// One replacement: the file as it was read, its new bytes, and whether the archive must hold it
+/// afterwards.
+pub struct Change {
+    pub file: RawFile
+    pub bytes: Vec<u8>
+    pub archive: bool
+}
+
+/// Where a write stops for a test (`ADR-DEBUG-PAUSE-POINT`). A release build provides `Off`.
+pub service Pause {
+    fn at(path: str) fails { Error };
+}
+
+pub layer Pause.Off: Pause {
+    fn at(_path: str) fails { Error } {}
+}
+
+/// Reads every issue file under one shared lock on `.zban/`.
+pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
+    let _ = project
+    fail Error.new(.Io, "not implemented")
+}
+
+/// Replaces every file, then moves those whose directory changes. Compares all files before the
+/// first rename. Returns the written files in the same order.
+pub fn Project.replace_and_place(project: Project, changes: Vec<Change>) -> Vec<RawFile>
+    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    let _ = project
+    let _ = changes
+    fail Error.new(.Io, "not implemented")
+}

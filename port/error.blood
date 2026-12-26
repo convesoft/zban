@@ -1,0 +1,60 @@
+/// Operation errors with the stable codes of `REQ-JSON-OUTPUT`.
+namespace zban
+
+/// A stable error code that agents can branch on.
+@derive(Copy, Eq, Show)
+pub enum ErrorCode {
+    Usage
+    ProjectNotFound
+    ProjectExists
+    InvalidConfig
+    NotFound
+    AmbiguousId
+    Unreadable
+    InvalidValue
+    InvalidReference
+    Cycle
+    UncheckedItems
+    OpenChildren
+    Referenced
+    TextNotFound
+    TextAmbiguous
+    InvalidHandoff
+    Conflict
+    Io
+}
+
+/// The code as it appears in JSON output.
+pub fn ErrorCode.as_str(code: ErrorCode) -> str {
+    match code {
+        .Usage => "usage"
+        .ProjectNotFound => "project_not_found"
+        .ProjectExists => "project_exists"
+        .InvalidConfig => "invalid_config"
+        .NotFound => "not_found"
+        .AmbiguousId => "ambiguous_id"
+        .Unreadable => "unreadable"
+        .InvalidValue => "invalid_value"
+        .InvalidReference => "invalid_reference"
+        .Cycle => "cycle"
+        .UncheckedItems => "unchecked_items"
+        .OpenChildren => "open_children"
+        .Referenced => "referenced"
+        .TextNotFound => "text_not_found"
+        .TextAmbiguous => "text_ambiguous"
+        .InvalidHandoff => "invalid_handoff"
+        .Conflict => "conflict"
+        .Io => "io"
+    }
+}
+
+/// A failed operation: a stable code and a message for humans.
+@derive(Eq)
+pub struct Error {
+    pub code: ErrorCode
+    pub message: str
+}
+
+pub fn Error.new(code: ErrorCode, move message: str) -> Error {
+    Error { code, message }
+}

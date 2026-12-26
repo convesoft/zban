@@ -1,0 +1,83 @@
+/// The issue model and the issue file format (`REQ-ONE-FILE`). Everything here is pure: it takes
+/// text and returns values, so its tests need no file system.
+namespace zban
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Status { Draft, Todo, InProgress, Done, Cancelled }
+
+@derive(Copy, Eq, Ord, Show)
+pub enum IssueType { Epic, Feature, Bug, Task }
+
+/// Ordered highest first.
+@derive(Copy, Eq, Ord, Show)
+pub enum Priority { Critical, High, Normal, Low, Deferred }
+
+@derive(Copy, Eq, Show)
+pub enum ProblemCode {
+    InvalidFilename
+    Unparseable
+    MissingField
+    InvalidValue
+    UnknownKey
+    InvalidConfig
+    DuplicateId
+    InvalidReference
+    Cycle
+    RelatedBothSides
+    OpenUnderClosed
+    Misplaced
+    TemporaryFile
+}
+
+/// A problem in one issue file, with a code from `REQ-CHECK`.
+@derive(Eq)
+pub struct Problem {
+    pub code: ProblemCode
+    pub message: str
+}
+
+/// An issue's header fields and body. IDs and timestamps are canonical text that a parser checked.
+/// The issue's own ID is only in its filename.
+@derive(Eq)
+pub struct Issue {
+    pub title: str
+    pub status: Status
+    pub issue_type: IssueType
+    pub priority: Priority
+    pub tags: Vec<str>
+    pub parent: Option<str>
+    pub blocked_by: Vec<str>
+    pub related: Vec<str>
+    pub discovered_from: Option<str>
+    pub created_at: str
+    pub closed_at: Option<str>
+    /// Header entries with keys zban does not know, verbatim, each ending with a newline.
+    pub unknown: Vec<str>
+    pub body: str
+}
+
+/// `issue` is `.None` when any problem is an error. The problems list every finding either way.
+pub struct Parsed {
+    pub issue: Option<Issue>
+    pub problems: Vec<Problem>
+}
+
+/// Reads the text of an issue file in a project with ID prefix `prefix`.
+pub fn Issue.parse(prefix: str, text: str) -> Parsed {
+    let _ = prefix
+    let _ = text
+    Parsed { issue: .None, problems: [] }
+}
+
+/// The issue file in canonical form.
+pub fn Issue.render(issue: Issue) -> str {
+    let _ = issue
+    ""
+}
+
+/// The bytes to write for `issue`, once it is valid and reads back unchanged.
+pub fn Issue.encode(issue: Issue, prefix: str) -> str fails { Error } {
+    let _ = issue
+    let _ = prefix
+    fail Error.new(.Io, "not implemented")
+}

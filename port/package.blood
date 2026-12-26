@@ -1,0 +1,13 @@
+/// The trial port of zban to Blood. `docs/decisions.mara.md` pins the toolchain.
+Package {
+    name: "zban"
+    version: "1.0.0"
+    entry: "zban.main"
+    toolchain: "0.0.23"
+    deps: [
+        Dep { name: "yaml", source: .Blood, caps: [] }
+        Dep { name: "mcp", source: .Blood, caps: [] }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+    caps: [.Fs, .Clock, .Random, .Env, .Stdio]
+}
