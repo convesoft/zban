@@ -17,8 +17,11 @@ pub fn parse_strict(text: str, first_line: u64, known: (str) -> bool) -> Vec<Ent
     let open = false
     let indent: u64 = 0
     let lines = (if text.ends_with("\n") { text[0..text.len() - 1] } else { text }).clone()
-    for raw in lines.split("\n") {
-        let line = if raw.ends_with("\r") { raw[0..raw.len() - 1] } else { raw }
+    let raws = lines.split("\n")
+    // Only an LF makes a CR part of the line end, and the last line may have none.
+    let unended = if text.ends_with("\n") { 0 } else { first_line + raws.len() - 1 }
+    for raw in raws {
+        let line = if raw.ends_with("\r") && number != unended { raw[0..raw.len() - 1] } else { raw }
         // YAML ends a line here, so the rest could be a key.
         if line.contains("\r") { fail refusal(number, "remove the carriage return") }
         let content = trim_blanks(line)

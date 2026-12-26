@@ -26,7 +26,7 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 - [ ] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [ ] **MCP.** The five other tools.
 - [ ] **Safety check.** Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
-- [ ] **Unreadable names.** Fix zb-gjm8z6 in the port too: only a missing name is free when a file is placed.
+- [ ] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it.
 - [ ] **Releases.** Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
 - [ ] **Trial use.** Use the port on disposable copies next to the Rust version, then publish it. Keep the last Rust release available.
 

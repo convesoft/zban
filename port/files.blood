@@ -151,7 +151,7 @@ pub fn Project.destination(project: Project, file: RawFile, archive: bool) -> Op
     if archive == file.archived { return .None }
     let dir = if archive { project.archive_dir() } else { project.dir() }
     let target = std.path.join(dir, std.path.file_name(file.path) ?? "")
-    if is_taken(target) {
+    if is_taken(target)? {
         fail Error.new(
             .AmbiguousId,
             "${file.path} cannot move to $target, which already exists; keep one of the two files",
@@ -352,14 +352,14 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 /// under the exclusive lock, so that no other zban process takes the name in between.
 priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -> bool
     needs { std.sys.Fs } fails { Error } {
-    if is_taken(twin) { return false }
+    if is_taken(twin)? { return false }
     let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(staged.path), std.path.OsPath.from_str(target))
     let .Err(refused) = linked else { return true }
     if refused.kind is .Exists { return false }
     if !is_link_unsupported(refused.kind) { fail Error.io(target, refused.kind) }
     let lock = lock_project(project, .Exclusive)?
     defer std.sys.Fs.close_quiet(move lock)
-    if is_taken(target) || is_taken(twin) { return false }
+    if is_taken(target)? || is_taken(twin)? { return false }
     try { std.sys.Fs.rename(staged.path, target)? } catch { e => fail Error.io(target, e.kind) }
     staged.renamed = true
     true
@@ -549,7 +549,10 @@ priv fn make_dir(dir: str) needs { std.sys.Fs } fails { Error } {
     try { std.sys.Fs.make_dir_all(dir)? } catch { e => fail Error.io(dir, e.kind) }
 }
 
-priv fn is_taken(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+/// Only a missing name is free. A rename would replace a file that merely cannot be checked.
+priv fn is_taken(path: str) -> bool needs { std.sys.Fs } fails { Error } {
+    try { std.sys.Fs.exists(path)? } catch { e => fail Error.io(path, e.kind) }
+}
 
 priv fn is_missing(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
 
