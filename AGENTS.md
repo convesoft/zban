@@ -41,12 +41,17 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 | `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
 | `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
 | `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, the same toolchain, Node 26 and Hyperfine 2 on `PATH`. | 32 s, 18 s, or 49 s with a second executable | None | None. Markdown tables go to the terminal. |
+| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares a zban executable with the Rust version pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, the same toolchain and a user other than root. | 12 s, after a first build of 42 s on 4 threads | 414 | One JSON array of `{id, expected, actual}` on stdout. |
 
 - Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
   file with `cargo test --locked --test suite <name>::`, such as `relations::`. The filter
   matches anywhere in a name, so add `-- --skip lifecycle_cli::` for `cli::`. Add a
   test file as a module of `tests/suite/main.rs`. A file directly under `tests/`
   becomes another binary to link.
+- To run the suite against another executable, such as a port, set `ZBAN_BIN` to its
+  absolute path: `ZBAN_BIN=/path/to/zban cargo test --locked`. Half of the tests exercise
+  only Rust code and pass regardless. `.audit/rust-only-tests.md` lists them. Start zban
+  in a test only through `tests/suite/common/`.
 - Where Berth queues builds, run debug builds, tests and checks without the `berth`
   prefix. `.berth.toml` exempts them because they take seconds and the queue can take
   minutes. Release builds, `cargo mutants`, `cargo install` and benchmarks still queue.
