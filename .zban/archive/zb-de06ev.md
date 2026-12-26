@@ -31,8 +31,8 @@ Measure how fast `zban` is for its users, with a benchmark that can time any exe
 ## Summary of Changes
 
 - `pnpm run benchmark:cli` builds the release binary and times seven commands with Hyperfine 2 on generated projects of 100, 1,000 and 10,000 issues. `NAME=PATH` arguments add other executables. Decision: ADR-BENCHMARK-CLI.
-- Each executable must give the results that the generated project requires before any is timed. Each row has 50 runs in five rounds, and the order of the executables rotates by round.
-- Ran it on this checkout alone (31 s) and beside the published 1.0.0 binary (72 s). Four wrapper scripts with an empty list, a changed field, an update that wrote nothing and a wrong exit status were all refused before any time was reported.
+- Each executable must give the results that the generated project requires before any is timed. The rounds form whole rotations, so each executable runs equally often in each position. A row has 50 runs or more, and 20 or more at 10,000 issues.
+- Ran it on this checkout alone (18 s) and beside the published 1.0.0 binary (49 s). It refused wrapper scripts with reversed lists, lists of bare IDs, an update that wrote nothing, an update that deleted other issues and a wrong exit status before it timed anything.
 - `cargo test --locked` (234 passed), `pnpm run check` and `pnpm run check:assumptions` passed.
 
 Tried and ruled out:
@@ -42,3 +42,10 @@ Tried and ruled out:
 - A time limit in CI. Times depend on the machine.
 
 Not covered: the MCP server, `create`, macOS, and a Blood port, which does not exist yet. The slower musl release binaries are in zb-g4magg.
+
+Changed after the first review:
+
+- The expected JSON and its order come from the generator. The checkout had served as its own reference.
+- Each verified command must leave every other file unchanged.
+- Cargo reports which executable it built, so another `CARGO_TARGET_DIR` cannot leave an old one in use.
+- The generated projects are in the build directory, because the system's temporary directory may be in memory.

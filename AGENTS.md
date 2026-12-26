@@ -40,7 +40,7 @@ machine, first with an empty build directory, then after an edit to `src/lib.rs`
 | `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 234 | None. Results go to the terminal. |
 | `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
 | `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
-| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, the same toolchain, Node 26 and Hyperfine 2 on `PATH`. | 45 s, 31 s, and about 40 s more for each further executable | None | None. Markdown tables go to the terminal. |
+| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, the same toolchain, Node 26 and Hyperfine 2 on `PATH`. | 32 s, 18 s, or 49 s with a second executable | None | None. Markdown tables go to the terminal. |
 
 - Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
   file with `cargo test --locked --test suite <name>::`, such as `relations::`. The filter
