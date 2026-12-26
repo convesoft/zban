@@ -19,6 +19,8 @@ shared = [
 exclusive = [
   "cargo bench",
   "hyperfine",
+  "node bench/cli.mjs",
+  "pnpm run benchmark:*",
   "nx bench",
   "nx *:bench",
   "nx *:bench:*",
