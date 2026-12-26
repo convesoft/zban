@@ -89,18 +89,17 @@ function write(root, files) {
 }
 
 /**
- * Replaces what may differ between two correct runs: the project's path, the IDs that zban
- * generated and the times it took from the clock. Anything malformed stays, and so mismatches.
+ * Replaces what may differ between two correct runs: the project's path, the IDs that successful
+ * creates returned, in order, and the times taken from the clock. Anything malformed stays, and a
+ * repeated ID keeps its first number, so both mismatch.
  */
-function normalizer(root, known, started) {
-  const generated = new Map();
+function normalizer(root, generated, started) {
   return (text) =>
     text
       .replaceAll(root, '<root>')
       .replace(/\b(zb|app)-[0-9a-hjkmnp-tv-z]{6}\b/g, (id) => {
-        if (known.has(id)) return id;
-        if (!generated.has(id)) generated.set(id, `<new ${generated.size + 1}>`);
-        return generated.get(id);
+        const at = generated.indexOf(id);
+        return at < 0 ? id : `<new ${at + 1}>`;
       })
       .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, (time) => {
         const at = Date.parse(time);
@@ -110,8 +109,14 @@ function normalizer(root, known, started) {
 
 const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
 
+function created(generated, number) {
+  const id = generated[number - 1];
+  if (!id) throw new Error(`the case names $${number}, but fewer issues were created`);
+  return id;
+}
+
 function runCommand(file, cwd, step, generated) {
-  const args = step.args.map((arg) => arg.replace(/^\$(\d)$/, (_, n) => generated[n - 1]));
+  const args = step.args.map((arg) => arg.replace(/^\$(\d)$/, (_, n) => created(generated, n)));
   const result = spawnSync(file, args, {
     cwd,
     input: step.stdin ?? '',
@@ -121,8 +126,8 @@ function runCommand(file, cwd, step, generated) {
   });
   if (result.error) throw new Error(`${file} ${args.join(' ')}: ${result.error.message}`);
   const stdout = result.stdout.toString();
-  const created = args.includes('create') && result.status === 0 && stdout.match(/\b(zb|app)-\w{6}\b/);
-  if (created) generated.push(created[0]);
+  const id = args.includes('create') && result.status === 0 && stdout.match(/\b(zb|app)-\w{6}\b/);
+  if (id) generated.push(id[0]);
   return { args: step.args, status: result.status ?? result.signal, stdout, stderr: result.stderr.toString() };
 }
 
@@ -130,6 +135,8 @@ function runCommand(file, cwd, step, generated) {
 async function runSession(file, cwd, step, generated) {
   const child = spawn(file, [...(step.args ?? []), 'mcp'], { cwd, env: environment });
   const timer = setTimeout(() => child.kill('SIGKILL'), DEADLINE);
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   let output = '';
   let errors = '';
   let wake = () => {};
@@ -163,8 +170,8 @@ async function runSession(file, cwd, step, generated) {
         ? { method: 'tools/call', params: { name: tool, arguments: values } }
         : rest;
       let line = JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++id }), ...body });
-      line = line.replace(/"\$(\d)"/g, (_, n) => `"${generated[n - 1]}"`);
-      child.stdin.write(`${line}\n`);
+      line = line.replace(/"\$(\d)"/g, (_, n) => `"${created(generated, n)}"`);
+      child.stdin.write(`${line.replaceAll('$ROOT', cwd)}\n`);
       if (notification) continue;
     }
     expected += 1;
@@ -172,8 +179,8 @@ async function runSession(file, cwd, step, generated) {
     if (ended) break;
     const last = answers().at(-1);
     if (message.tool === 'create_issue') {
-      const created = JSON.parse(last).result?.structuredContent?.id;
-      if (created) generated.push(created);
+      const id = JSON.parse(last).result?.structuredContent?.id;
+      if (id) generated.push(id);
     }
   }
   child.stdin.end();
@@ -183,7 +190,10 @@ async function runSession(file, cwd, step, generated) {
   // The order of the keys means nothing in a message. In the text content it is kept, so
   // that it equals the document that the command line prints.
   const parsed = answers().map((line) => sorted(JSON.parse(line)));
-  return { mcp: parsed, status, stderr: errors };
+  // Everything that is not a line with a message: empty lines and an unfinished last line.
+  const lines = output.split('\n');
+  const stray = [...lines.slice(0, -1).filter((line) => !line), ...lines.slice(-1).filter(Boolean)];
+  return { mcp: parsed, stray, status, stderr: errors };
 }
 
 function sorted(value) {
@@ -192,7 +202,7 @@ function sorted(value) {
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])]));
 }
 
-const YAML_REASON = /(invalid YAML on line \d+: )(?:(?!\\+"|\\+n| \[).)*/g;
+const YAML_REASON = /(invalid YAML on line \d+: )(?:(?!\\+"|\\+n| \[|; fix it by hand).)*/g;
 
 /**
  * Hides the wording that a parser library chose: of clap and serde for arguments, and of saphyr
@@ -201,7 +211,7 @@ const YAML_REASON = /(invalid YAML on line \d+: )(?:(?!\\+"|\\+n| \[).)*/g;
  */
 function loosen(step) {
   const usage = (document) => {
-    if (document?.error?.code !== 'usage') return false;
+    if (document?.error?.code !== 'usage' || !document.error.message) return false;
     document.error.message = '<wording>';
     return true;
   };
@@ -212,7 +222,7 @@ function loosen(step) {
       usage(text);
       content[0].text = JSON.stringify(text);
     }
-    if (message.error) message.error = { code: message.error.code };
+    if (message.error) message.error.message = message.error.message ? '<wording>' : message.error.message;
   }
   if (step.status !== 2) return;
   if (step.stdout.startsWith('{')) {
@@ -227,9 +237,8 @@ function loosen(step) {
 async function observe(file, base, test) {
   const root = fs.mkdtempSync(path.join(base, 'case-'));
   write(root, test.files);
-  const known = new Set(JSON.stringify([test.files, test.steps]).match(/\b(zb|app)-\w{6}\b/g));
-  const normalize = normalizer(root, known, Date.now());
   const generated = [];
+  const normalize = normalizer(root, generated, Date.now());
   const steps = [];
   for (const step of test.steps) {
     const cwd = path.join(root, step.cwd ?? '.');
@@ -275,8 +284,15 @@ async function main() {
   if (!selected.length) throw new Error('no case matches');
   if (new Set(cases.map(({ id }) => id)).size !== cases.length) throw new Error('case IDs repeat');
 
+  const temporary = fs.realpathSync(os.tmpdir());
+  // Cases without a project would find, and change, one that encloses them.
+  for (let at = temporary; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, '.zban'))) throw new Error(`${at} is a zban project; set TMPDIR to a directory outside it`);
+    if (at === path.dirname(at)) break;
+  }
+  if (/["\\]/.test(temporary)) throw new Error('the temporary directory has a quote or a backslash in its path');
   const built = buildReference();
-  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'zban-reference-'));
+  const base = fs.mkdtempSync(path.join(temporary, 'zban-reference-'));
   try {
     // Usage messages name the executable, so both run under the same name.
     const [reference, candidate] = [built, given].map((file, index) => {

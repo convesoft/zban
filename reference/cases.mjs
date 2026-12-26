@@ -70,13 +70,17 @@ const create = [
   test('create/subdirectory', { ...EMPTY, 'a/b/': null }, { args: ['create', 'T', '--json'], cwd: 'a/b' }),
   test('create/directory-option', { 'p/.zban/config.toml': CONFIG }, json('-C', 'p', 'create', 'T')),
   ...[
-    ['colon', 'fix: a colon'], ['hash', 'a #hash'], ['quote', `it's "quoted"`], ['leading-dash', '- dash'],
+    ['colon', 'fix: a colon'], ['hash', 'a #hash'], ['quote', `it's "quoted"`],
     ['number', '123'], ['bool', 'true'], ['null', '~'], ['date', '2026-01-01'], ['spaces', '  padded  '],
     ['emoji', '🩸 done'], ['backslash', 'a\\b'], ['tab', 'a\tb'], ['bracket', '[x] {y}'], ['star', '*alias'],
     ['bang', '!tag'], ['percent', '%x'], ['at', '@x'], ['long', 'word '.repeat(60).trim()], ['question', '? x'],
     ['nel', 'a\u0085b'], ['line-separator', 'a\u2028b'], ['bom', '\ufeffa'], ['del', 'a\u007fb'], ['trailing-colon', 'end:'],
-    ['octal', '0o17'], ['float', '1e3'], ['yes', 'yes'], ['comma', 'a, b'], ['empty', ''], ['newline', 'a\nb'],
+    ['octal', '0o17'], ['float', '1e3'], ['yes', 'yes'], ['comma', 'a, b'],
   ].map(([name, title]) => test(`create/title-${name}`, EMPTY, json('create', title), json('show', '$1'))),
+  test('create/title-leading-dash', EMPTY, json('create', '--', '- dash'), json('show', '$1')),
+  test('create/title-empty', EMPTY, json('create', '')),
+  test('create/title-newline', EMPTY, json('create', 'a\nb')),
+  test('create/several', EMPTY, json('create', 'One'), json('create', 'Two', '--blocked-by', '$1'), json('update', '$1', '-s', 'done'), json('create', 'Three'), json('show', '$1', '$2', '$3')),
 ];
 
 const invalid = [
@@ -95,8 +99,8 @@ const invalid = [
   test('invalid/show-one-unknown', PROJECT, json('show', 'zb-aaaaaa', 'zb-zzzzzz')),
   ...both('invalid/no-project', ['list'], {}),
   test('invalid/no-directory', EMPTY, json('-C', 'missing', 'list')),
-  test('invalid/fault-order', PROJECT, json('update', 'zb-000000', '--add-blocked-by', 'nonsense', '-s', 'nope')),
-  test('invalid/stdin-twice', PROJECT, json('update', 'zb-aaaaaa', '--body', '-', '--append', '-')),
+  test('update/fault-order', PROJECT, json('update', 'zb-000000', '--add-blocked-by', 'nonsense', '-s', 'nope')),
+  test('update/stdin-twice', PROJECT, json('update', 'zb-aaaaaa', '--body', '-', '--append', '-')),
   test('invalid/mcp-json', PROJECT, json('mcp')),
 ];
 
@@ -131,6 +135,9 @@ const read = [
   test('list/filters', PROJECT, json('list', '-s', 'todo', '-s', 'draft', '-t', 'task', '-p', 'low', '--tag', 'cli')),
   test('list/not-tag', PROJECT, json('list', '--not-tag', 'cli')),
   test('list/parent', PROJECT, json('list', '--parent', 'zb-eeeeee', '--all')),
+  test('list/search-empty', PROJECT, json('list', '--search', '')),
+  test('list/search-multiline', PROJECT, json('list', '--search', 'it.\nTabs')),
+  test('list/nearest-project', { ...PROJECT, 'inner/.zban/config.toml': 'format_version = 1\nprefix = "app"\n', 'inner/deep/': null }, { args: ['--json', 'list'], cwd: 'inner/deep' }, { args: ['--json', 'create', 'T'], cwd: 'inner/deep' }),
   ...both('list/empty', ['list'], EMPTY),
   ...both('show/one', ['show', 'zb-bbbbbb']),
   ...both('show/several', ['show', 'zb-eeeeee', 'zb-aaaaaa', 'zb-ffffff']),
@@ -175,9 +182,13 @@ const update = [
   test('update/replace-ambiguous', PROJECT, json('update', 'zb-bbbbbb', '--replace-old', '- [', '--replace-new', 'x')),
   test('update/replace-empty', PROJECT, json('update', 'zb-bbbbbb', '--replace-old', '', '--replace-new', 'x')),
   test('update/replace-second-fails', PROJECT, json('update', 'zb-bbbbbb', '--replace-old', 'Done', '--replace-new', 'x', '--replace-old', 'absent', '--replace-new', 'y')),
-  test('update/handoff', PROJECT, json('update', 'zb-cccccc', '--handoff', '- Next: x'), json('update', 'zb-cccccc', '--append', 'Before the note'), json('show', 'zb-cccccc'), json('update', 'zb-cccccc', '--no-handoff')),
+  test('update/handoff', PROJECT, json('update', 'zb-cccccc', '--handoff', '- Next: x'), json('update', 'zb-cccccc', '--append', 'Before the note'), json('update', 'zb-cccccc', '--no-handoff')),
   test('update/handoff-invalid', PROJECT, json('update', 'zb-cccccc', '--handoff', '- x\n## Next')),
   test('update/append-and-close', PROJECT, json('update', 'zb-aaaaaa', '--append', '## Summary of Changes\n\nDone.', '-s', 'done', '--no-handoff')),
+  test('update/body-stages', PROJECT, json('update', 'zb-cccccc', '--handoff', '- Note', '--append', 'Tail', '--replace-old', 'New', '--replace-new', 'Newer', '--body', 'New body')),
+  test('update/open-children-force', PROJECT, json('update', 'zb-eeeeee', '-s', 'done', '--force')),
+  test('update/ancestor-draft', PROJECT, json('update', 'zb-aaaaaa', '--parent', 'zb-dddddd')),
+  test('update/ancestor-blocked', PROJECT, json('update', 'zb-eeeeee', '--add-blocked-by', 'zb-dddddd'), json('update', 'zb-cccccc', '-p', 'low')),
   test('update/in-archive', PROJECT, json('update', 'zb-ffffff', '--append', 'Late note')),
   ...both('delete/free', ['delete', 'zb-dddddd']),
   ...both('delete/referenced', ['delete', 'zb-aaaaaa']),
@@ -300,6 +311,9 @@ const mcp = [
   test('mcp/directory-argument', { 'a/.zban/config.toml': CONFIG, 'b/': null }, {
     cwd: 'b', mcp: [call('create_issue', { title: 'T', directory: 'relative' }), call('list_issues', {})],
   }),
+  test('mcp/update-directory-argument', { ...PROJECT, 'other/.zban/config.toml': CONFIG, 'other/.zban/zb-aaaaaa.md': issue('Other', 9) }, {
+    mcp: [call('update_issue', { id: 'zb-aaaaaa', status: 'done', directory: '$ROOT/other' }), call('update_issue', { id: 'zb-aaaaaa', status: 'draft' })],
+  }),
   test('mcp/directory-option', { 'a/.zban/config.toml': CONFIG }, { args: ['-C', 'a'], mcp: [call('create_issue', { title: 'T' })] }),
   session('create', EMPTY, call('create_issue', { title: 'New', type: 'bug', tags: ['a'], body: 'Body\n' }), call('show_issues', { ids: ['$1'] })),
   session('list', PROJECT, call('list_issues', {}), call('list_issues', { ready: true }), call('list_issues', { status: ['done'], search: 'fin' })),
@@ -307,7 +321,7 @@ const mcp = [
   session('update-fields', PROJECT, call('update_issue', { id: 'zb-aaaaaa', title: 'New', priority: 'high', add_tag: ['x'], remove_tag: ['cli'], add_related: ['zb-dddddd'] })),
   session('update-refused', PROJECT, call('update_issue', { id: 'zb-bbbbbb', status: 'done' }), call('update_issue', { id: 'zb-zzzzzz', status: 'todo' }), call('update_issue', { id: 'zb-aaaaaa', add_blocked_by: ['zb-bbbbbb'] }), call('update_issue', { id: 'zb-eeeeee', status: 'done' })),
   session('delete-and-check', PROJECT, call('delete_issue', { id: 'zb-dddddd' }), call('delete_issue', { id: 'zb-aaaaaa' }), call('check_issues', { fix: true })),
-  session('null-options', PROJECT, call('update_issue', { id: 'zb-aaaaaa', title: null, status: 'draft' })),
+  session('update-null-options', PROJECT, call('update_issue', { id: 'zb-aaaaaa', title: null, status: 'draft' })),
   ...[
     ['unknown-argument', call('update_issue', { id: 'zb-aaaaaa', nope: 1 })],
     ['wrong-type', call('update_issue', { id: 'zb-aaaaaa', force: 'yes' })],
@@ -317,7 +331,7 @@ const mcp = [
     ['conflicting', call('update_issue', { id: 'zb-aaaaaa', parent: 'zb-eeeeee', no_parent: true })],
     ['unknown-tool', call('nope', {})],
     ['unknown-method', { method: 'nope/nope', params: {} }],
-  ].map(([id, message]) => loose(`mcp/${id}`, PROJECT, { mcp: [message, call('show_issues', { ids: ['zb-aaaaaa'] })] })),
+  ].map(([id, message]) => loose(`mcp/update-${id}`, PROJECT, { mcp: [message, call('update_issue', { id: 'zb-aaaaaa', priority: 'high' })] })),
   ...['2025-11-25', '2024-11-05', '1999-01-01'].map((protocolVersion) => test(`mcp/protocol-${protocolVersion}`, EMPTY, {
     raw: true,
     mcp: [{ method: 'initialize', params: { protocolVersion, capabilities: {}, clientInfo: { name: 'x', version: '0' } } }, { method: 'ping' }],

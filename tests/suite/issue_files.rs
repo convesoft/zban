@@ -1,12 +1,12 @@
 //! Issue files round-trip through the core library.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::common::{
-    CONFIG, Running, copy_repository_backlog, empty_project, id, json_error_code, library_project,
-    load_one, ok, racing_updates, shown, stderr, temp_dir, zban, zban_bin,
+    CONFIG, Running, archived, copy_repository_backlog, empty_project, id, json_error_code,
+    library_project, load_one, ok, open, racing_updates, shown, stderr, temp_dir, zban, zban_bin,
 };
 use zban::{
     ErrorCode, Id, Issue, IssueType, Prefix, Priority, ProblemCode, Project, Status, Timestamp,
@@ -800,7 +800,14 @@ fn update_renames_a_new_file_over_the_issue() {
     let created = ok(&root, &["create", "Original"]);
     let id = created["id"].as_str().unwrap();
     let original = root.join("original.md");
-    let path = || PathBuf::from(shown(&root, id)["path"].as_str().unwrap());
+    // Not the path that zban reports, which would hide a file in the wrong place.
+    let path = || {
+        [open(id), archived(id)]
+            .map(|path| root.join(path))
+            .into_iter()
+            .find(|path| path.is_file())
+            .expect("the issue file is in `.zban/` or its archive")
+    };
 
     for args in [
         &["update", id, "--title", "Renamed"][..],
@@ -823,6 +830,7 @@ fn update_renames_a_new_file_over_the_issue() {
         );
     }
     assert_eq!(shown(&root, id)["status"], "done");
+    assert!(root.join(archived(id)).is_file());
     assert_no_temporary_files(&root.join(".zban"));
     assert_no_temporary_files(&root.join(".zban/archive"));
 }
