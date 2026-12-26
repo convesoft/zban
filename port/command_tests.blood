@@ -83,7 +83,7 @@ priv fn put_linked() needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "an update writes both issues and shows the closed one in the archive" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         put_linked()?
         let status = run_command(["--json", "-C", "/w", "update", "ZB-aaaaaa", "-s", "done", "--remove-related", "zb-bbbbbb"])
         let printed = std.sys.Stdio.Capture.stdout_text()?
@@ -94,7 +94,7 @@ test "an update writes both issues and shows the closed one in the archive" {
 }
 
 test "standard input stands for one text" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         put_linked()?
         std.sys.Stdio.Capture.feed_text("From input\n\n")
         assert run_command(["update", "zb-aaaaaa", "--append", "-", "-C", "/w"]) == 0
@@ -108,7 +108,7 @@ test "standard input stands for one text" {
 }
 
 test "the server updates an issue and marks failures as tool errors" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         put_linked()?
         std.sys.Stdio.Capture.feed_text(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -128,7 +128,7 @@ test "the server updates an issue and marks failures as tool errors" {
 }
 
 test "each tool runs its operation and refuses arguments that it does not name" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, RemovalInFs } {
         put_linked()?
         let rows: Vec<(str, str, str)> = [
             ("list_issues", r#"{"status":["todo"],"tags":[]}"#, r#"{"issues":[{"id":"zb-aaaaaa""#)

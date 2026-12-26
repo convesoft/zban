@@ -44,10 +44,14 @@ test "issues that only lead into a cycle need no search" {
     assert issues_near_cycles(read_graph("zb", [file.clone() for file in files])) == ["zb-aaaaaa", "zb-bbbbbb"]
 }
 
+priv fn compare_text(a: str, b: str) -> Ordering {
+    compare_paths(std.path.OsPath.from_str(a).view_of(), std.path.OsPath.from_str(b).view_of())
+}
+
 test "paths sort by component" {
-    assert compare_paths("/p/a/x", "/p/a.md") is .Less
-    assert compare_paths("/p/a.md", "/p/a/x") is .Greater
-    assert compare_paths("/p/a", "/p/a/x") is .Less
-    assert compare_paths("/p/b", "/p/a/x") is .Greater
-    assert compare_paths("/p/a", "/p/a") is .Equal
+    assert compare_text("/p/a/x", "/p/a.md") is .Less
+    assert compare_text("/p/a.md", "/p/a/x") is .Greater
+    assert compare_text("/p/a", "/p/a/x") is .Less
+    assert compare_text("/p/b", "/p/a/x") is .Greater
+    assert compare_text("/p/a", "/p/a") is .Equal
 }

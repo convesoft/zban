@@ -5,7 +5,7 @@ namespace zban.debug
 /// Writes pause in the directory that `ZBAN_TEST_PAUSE` names.
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     match std.sys.Env.var_non_empty("ZBAN_TEST_PAUSE") {
-        .Some(directory) => provide { zban.Pause.Dir(directory.clone()) } { zban.run_program() }
-        .None => provide { zban.Pause.Off } { zban.run_program() }
+        .Some(directory) => provide { zban.Pause.Dir(directory.clone()), std.os.Libc, zban.Removal.Live } { zban.run_program() }
+        .None => provide { zban.Pause.Off, std.os.Libc, zban.Removal.Live } { zban.run_program() }
     }
 }

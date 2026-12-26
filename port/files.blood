@@ -44,6 +44,25 @@ pub layer Pause.Off: Pause {
     fn at(_path: str) fails { Error } {}
 }
 
+/// Removes one kind of entry and refuses any other. `Fs.remove` removes files and empty
+/// directories alike, so it could take what another program has just put in the place of a file.
+pub service Removal {
+    fn file(path: std.path.OsPath) fails { std.sys.IoError };
+    /// Removes a directory only while it is empty.
+    fn empty_dir(path: str) fails { std.sys.IoError };
+}
+
+pub layer Removal.Live: Removal needs { std.os.Libc } {
+    fn file(path: std.path.OsPath) fails { std.sys.IoError } {
+        try { std.os.unlink_bytes(path.view_of())? } catch {
+            e => fail std.sys.io_of(e.code, path.to_str_lossy())
+        }
+    }
+    fn empty_dir(path: str) fails { std.sys.IoError } {
+        try { std.os.rmdir(path)? } catch { e => fail std.sys.io_of(e.code, path) }
+    }
+}
+
 /// The project directory inside the project root.
 priv const DIR: str = ".zban"
 /// The directory of closed issues inside `DIR`.
@@ -131,7 +150,7 @@ priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } {
 /// anything is created. When writing the configuration fails, the new `.zban/` is removed again
 /// if it is still empty, so that `init` can run again.
 pub fn Project.init(directory: str, prefix: str) -> Project
-    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    needs { std.sys.Fs, std.sys.Random, Pause, Removal } fails { Error } {
     if !is_valid_prefix(prefix) { fail Error.new(.InvalidValue, invalid_prefix(prefix)) }
     let project = Project { root: resolve_dir(directory)?, prefix: prefix.clone() }
     let dir = project.dir()
@@ -145,7 +164,7 @@ pub fn Project.init(directory: str, prefix: str) -> Project
         e => {
             // Only an empty directory goes. What someone else has put into it stays, and so does
             // the directory.
-            let _ = try std.sys.Fs.remove(dir)
+            let _ = try Removal.empty_dir(dir)
             fail e
         }
     }
@@ -161,7 +180,7 @@ priv fn write_config(project: Project) needs { std.sys.Fs, std.sys.Random, Pause
         // The temporary name goes before the directory is synced.
         let staged = Staged { path: stage(project.dir(), std.bytes.of_str(text), 0)? }
         defer discard(staged)
-        if !add_file(project, mut staged, path, .None)? { fail Error.new(.Io, "$path already exists") }
+        if !add_file(project, mut staged, path, .None)? { fail Error.new(.Io, "$path: entity already exists") }
     }
     sync_after([project.dir()], "wrote $path")?
 }
@@ -214,7 +233,7 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Err
         defer std.sys.Fs.close_quiet(move lock)
         let entries = list_directory(project.dir(), false)?
         entries.append_move(list_directory(project.archive_dir(), true)?)
-        entries.sort_by { a, b => compare_paths(a.path, b.path) }
+        entries.sort_by { a, b => compare_paths(a.raw.view_of(), b.raw.view_of()) }
         for entry in entries {
             if entry.name.ends_with(".md") && is_issue_kind(entry) {
                 issues.push(read_listed(entry))
@@ -321,20 +340,22 @@ pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, n
 }
 
 /// Deletes `file`. Fails with `conflict` if it changed or vanished since it was read.
-pub fn Project.delete_file(project: Project, file: RawFile) needs { std.sys.Fs } fails { Error } {
+pub fn Project.delete_file(project: Project, file: RawFile) needs { std.sys.Fs, Removal } fails { Error } {
     {
         let lock = lock_project(project, .Exclusive)?
         defer std.sys.Fs.close_quiet(move lock)
         check_unchanged(file, false)?
-        try { std.sys.Fs.remove(file.path)? } catch { e => fail Error.io(file.path, e.kind) }
+        try { Removal.file(std.path.OsPath.from_str(file.path))? } catch {
+            e => fail Error.io(file.path, e.kind)
+        }
     }
     sync_after([parent_dir(file.path)], "deleted ${file.path}")?
 }
 
 /// Deletes a temporary file that an interrupted write left. One that is gone already, for example
 /// because the write that made it has just finished, counts as deleted.
-pub fn delete_temporary(path: std.path.OsPath) needs { std.sys.Fs } fails { Error } {
-    let removed = try std.sys.Fs.remove_os(path)
+pub fn delete_temporary(path: std.path.OsPath) needs { Removal } fails { Error } {
+    let removed = try Removal.file(path)
     if removed is .Err(e) && !(e.kind is .NotFound) { fail Error.io(path.to_str_lossy(), e.kind) }
 }
 
@@ -446,8 +467,9 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 }
 
 /// Gives `staged` the name `target`, or returns `false`, changing nothing, when `target` or
-/// `twin`, if there is one, is taken. Where the file system has no hard links, it checks both names and renames
-/// under the exclusive lock, so that no other zban process takes the name in between.
+/// `twin`, if there is one, is taken. Where the file system has no hard links, it checks both
+/// names and renames under the exclusive lock, so that no other zban process takes the name in
+/// between.
 priv fn add_file(project: Project, mut staged: Staged, target: str, twin: Option<str>) -> bool
     needs { std.sys.Fs } fails { Error } {
     if twin is .Some(path) && is_taken(path)? { return false }
@@ -632,7 +654,43 @@ pub fn os_error(kind: std.sys.IoKind) -> str {
         .Other { code } => code
         .UnexpectedEof => return kind.message()
     }
-    "${(std.os.Errno { code }).message()} (os error $code)"
+    let text = unnamed_error(code) ?? (std.os.Errno { code }).message()
+    "$text (os error $code)"
+}
+
+/// The system's text for an error of a file system that std does not name.
+priv fn unnamed_error(code: i32) -> Option<str> {
+    match std.os.target() {
+        .Linux => match code {
+            6 => .Some("No such device or address")
+            19 => .Some("No such device")
+            26 => .Some("Text file busy")
+            31 => .Some("Too many links")
+            35 => .Some("Resource deadlock avoided")
+            37 => .Some("No locks available")
+            74 => .Some("Bad message")
+            75 => .Some("Value too large for defined data type")
+            116 => .Some("Stale file handle")
+            117 => .Some("Structure needs cleaning")
+            121 => .Some("Remote I/O error")
+            122 => .Some("Disk quota exceeded")
+            _ => .None
+        }
+        .MacOs => match code {
+            6 => .Some("Device not configured")
+            11 => .Some("Resource deadlock avoided")
+            19 => .Some("Operation not supported by device")
+            26 => .Some("Text file busy")
+            31 => .Some("Too many links")
+            69 => .Some("Disc quota exceeded")
+            70 => .Some("Stale NFS file handle")
+            77 => .Some("No locks available")
+            84 => .Some("Value too large to be stored in data type")
+            94 => .Some("Bad message")
+            _ => .None
+        }
+        _ => .None
+    }
 }
 
 /// Whether the file system does not support the call: `ENOSYS` or `ENOTSUP`, or macOS's separate
@@ -727,13 +785,13 @@ priv fn read_listed(entry: Listed) -> RawFile needs { std.sys.Fs } {
 }
 
 /// Orders by path one component at a time, as Rust does: `a/x` sorts before `a.md`.
-pub fn compare_paths(a: str, b: str) -> Ordering {
+pub fn compare_paths(a: [u8], b: [u8]) -> Ordering {
     let shared = if a.len() < b.len() { a.len() } else { b.len() }
     for i in 0..shared {
-        if a.byte(i) == b.byte(i) { continue }
-        if a.byte(i) == '/' { return .Less }
-        if b.byte(i) == '/' { return .Greater }
-        return a.byte(i).cmp(b.byte(i))
+        if a[i] == b[i] { continue }
+        if a[i] == '/' { return .Less }
+        if b[i] == '/' { return .Greater }
+        return a[i].cmp(b[i])
     }
     a.len().cmp(b.len())
 }

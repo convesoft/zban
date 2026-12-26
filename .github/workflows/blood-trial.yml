@@ -1,5 +1,5 @@
-# Builds the trial port in port/ for both macOS targets and compares it with the pinned Rust
-# version. It runs only on the trial's branch and publishes nothing. Delete it with the trial.
+# Builds the port in port/ for the four release targets, tests it and compares it with the pinned
+# Rust version. It runs only on the port's branch and publishes nothing. Delete it with the trial.
 name: Blood trial
 
 on:
@@ -10,10 +10,29 @@ permissions:
   contents: read
 
 jobs:
-  macos:
-    name: macOS
-    runs-on: macos-15
+  build:
+    name: Build (${{ join(matrix.targets, ', ') }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The first target is the runner's own.
+          - os: ubuntu-24.04
+            targets: [x86_64-unknown-linux-musl]
+            blood: linux-x86_64
+            sha256: e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94
+          - os: ubuntu-24.04-arm
+            targets: [aarch64-unknown-linux-musl]
+            blood: linux-arm64
+            sha256: 668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9
+          - os: macos-15
+            targets: [aarch64-apple-darwin, x86_64-apple-darwin]
+            blood: macos-arm64
+            sha256: 092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      TARGETS: ${{ join(matrix.targets, ' ') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,41 +41,35 @@ jobs:
           fetch-depth: 0
       - name: Install Blood
         env:
-          SHA256: 092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
+          BLOOD: ${{ matrix.blood }}
+          SHA256: ${{ matrix.sha256 }}
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" \
-            https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-macos-arm64.tar.gz
+            "https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-$BLOOD.tar.gz"
           echo "$SHA256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
           mkdir "$RUNNER_TEMP/blood"
           tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
-          dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood -perm +111 | head -1)" >> "$GITHUB_PATH"
+          dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood | head -1)" >> "$GITHUB_PATH"
+      - name: Install musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq musl-dev clang lld
       - run: cd port && blood pkg fetch
       # Later steps run even when one fails, so that one run shows every problem.
-      - name: Build for Apple silicon
-        env:
-          # The oldest version with the calls that Blood's runtime needs, not the runner's own.
-          MACOSX_DEPLOYMENT_TARGET: "14.4"
+      - name: Build
         run: |
-          mkdir -p out/arm64 out/x64
-          cd port && time blood build --release --target aarch64-apple-darwin -o ../out/arm64/zban
+          for target in $TARGETS; do time port/release.sh "$target" "out/$target"; done
       - name: Test the port
         if: ${{ !cancelled() }}
-        run: cd port && blood test
-      - name: Build for Intel
-        if: ${{ !cancelled() }}
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "14.4"
-          # Blood's default needs AVX2, which not every Intel Mac has.
-          BLOOD_CPU: x86-64
-        run: cd port && time blood build --release --target x86_64-apple-darwin -o ../out/x64/zban
+        run: port/blood test
       - name: Inspect
         if: ${{ !cancelled() }}
         run: |
-          for arch in arm64 x64; do
-            if [ "$arch" = x64 ] && ! arch -x86_64 /usr/bin/true; then sudo softwareupdate --install-rosetta --agree-to-license; fi
-            file "out/$arch/zban"; ls -l "out/$arch/zban"; otool -L "out/$arch/zban"
-            vtool -show-build "out/$arch/zban"; nm -mu "out/$arch/zban" | grep os_sync
-            "out/$arch/zban" --version
+          for target in $TARGETS; do
+            zban=out/$target/zban
+            if [ "$target" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true; then sudo softwareupdate --install-rosetta --agree-to-license; fi
+            file "$zban"; ls -l "out/$target"
+            if [ "$RUNNER_OS" = macOS ]; then otool -L "$zban"; vtool -show-build "$zban"; fi
+            "$zban" --version
           done
       - uses: actions/setup-node@v7
         if: ${{ !cancelled() }}
@@ -68,6 +81,15 @@ jobs:
       - name: Compare with the pinned Rust version
         if: ${{ !cancelled() }}
         run: |
-          node reference/cli.mjs out/arm64/zban --accepted reference/accepted.json > "$RUNNER_TEMP/rows.json"
-          node reference/cli.mjs out/x64/zban --accepted reference/accepted.json > "$RUNNER_TEMP/rows-x64.json"
-          node reference/headers.mjs out/arm64/zban
+          for target in $TARGETS; do
+            node reference/cli.mjs "out/$target/zban" --accepted reference/accepted.json > "$RUNNER_TEMP/rows-$target.json"
+          done
+          node reference/headers.mjs "out/${TARGETS%% *}/zban"
+      # The one skipped test reads headers in which every line is indented. The strict header format
+      # refuses them.
+      - name: Run the Rust suite against the port
+        if: ${{ !cancelled() }}
+        run: |
+          (cd port && ./blood build zban.debug.main -o out/zban-debug)
+          ZBAN_BIN="$PWD/port/out/zban-debug" cargo test --locked --no-fail-fast --test suite -- \
+            --skip unknown_block_scalars_survive_an_update_in_indented_headers

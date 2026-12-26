@@ -9,4 +9,6 @@ Package {
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
     ]
     caps: [.Fs, .Clock, .Random, .Env, .Stdio]
+    // Allows `Removal.Live` to call `unlink` and `rmdir` of `std.os`. zban declares no C symbol.
+    ffi: .Some { value: Ffi { symbols: [] } }
 }

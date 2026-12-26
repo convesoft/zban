@@ -2,5 +2,5 @@
 namespace zban
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    provide { Pause.Off } { run_program() }
+    provide { Pause.Off, std.os.Libc, Removal.Live } { run_program() }
 }

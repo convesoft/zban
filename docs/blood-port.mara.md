@@ -46,7 +46,7 @@ Refuse a project whose path is not valid UTF-8 with a clear error, because Blood
 
 Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. Below an unknown key, blank lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text and not checked (REQ-PRESERVE-CONTENT). A carriage return without a line feed is refused everywhere, because YAML ends a line there. Anything else is refused with its line number. All 777 different headers of the existing projects read the same, so no issue file has to change. `reference/headers.mjs` compares about 40,000 generated headers with the Rust version: whatever the port reads must be the same issue.
 
-Call no C function directly. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs.
+Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
 
 Rejected: the `yaml` package. It also reads all existing headers, but gives no positions, so zban would still have to split the lines of unknown keys, and it accepts far more than a header needs. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
@@ -89,6 +89,8 @@ Rejected: testing every operation on the in-memory file system, because each run
 `verify:cli` runs the same cases through the port and a build of the last Rust commit, and compares output, exit status and files. The Rust version stays the released `zban` until the port passes this check and the executable tests on every target, and until each test in `.audit/rust-only-tests.md` has a counterpart in Blood or a recorded reason to drop it. The first two alone are not enough: a Rust build that skips the check before a delete, ignores refused hard links, never syncs directories and starts another program passes both. Delete the check once the port is released, because the port then defines the behaviour.
 
 Rejected: recorded snapshots, which could be refreshed from the port. Rejected: the Rust suite alone, because half of it runs only Rust code.
+
+`reference/guards.mjs` breaks each guard of the port against lost or partial writes, one at a time in a scratch copy, and requires that a test of the port then fails. Run it after a change to `port/files.blood`.
 
 ---
 

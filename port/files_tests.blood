@@ -56,17 +56,38 @@ priv layer FaultyFs(move fault: Fault): std.sys.Fs needs { std.sys.Fs } {
         inject(fault, .Link, to.to_str_lossy())?
         std.sys.Fs.link_os(from, to)?
     }
-    fn remove(path: str) fails { std.sys.IoError } {
-        inject(fault, .Remove, path)?
-        std.sys.Fs.remove(path)?
-    }
-    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } {
-        inject(fault, .Remove, path.to_str_lossy())?
-        std.sys.Fs.remove_os(path)?
-    }
     fn exists(path: str) -> bool fails { std.sys.IoError } {
         inject(fault, .Exists, path)?
         std.sys.Fs.exists(path)?
+    }
+    ..
+}
+
+/// The real removals for the file system at hand, such as one in memory.
+priv layer RemovalInFs: Removal needs { std.sys.Fs } {
+    fn file(path: std.path.OsPath) fails { std.sys.IoError } {
+        if std.sys.Fs.stat_os(path)?.kind is .Dir { fail std.sys.io(.IsDir, path.to_str_lossy()) }
+        std.sys.Fs.remove_os(path)?
+    }
+    fn empty_dir(path: str) fails { std.sys.IoError } {
+        if !(std.sys.Fs.stat(path)?.kind is .Dir) { fail std.sys.io(.NotDir, path) }
+        std.sys.Fs.remove(path)?
+    }
+}
+
+priv layer FaultyRemoval(move fault: Fault): Removal needs { Removal } {
+    fn file(path: std.path.OsPath) fails { std.sys.IoError } {
+        inject(fault, .Remove, path.to_str_lossy())?
+        Removal.file(path)?
+    }
+    ..
+}
+
+/// Refuses to remove a file without the exclusive lock on `dir`.
+priv layer LockWitnessRemoval(move dir: str): Removal needs { Removal, std.sys.Fs } {
+    fn file(path: std.path.OsPath) fails { std.sys.IoError } {
+        expect_lock(dir, .Exclusive)?
+        Removal.file(path)?
     }
     ..
 }
@@ -125,11 +146,6 @@ priv layer LockWitnessFs(move dir: str): std.sys.Fs needs { std.sys.Fs } {
     fn rename(from: str, to: str) fails { std.sys.IoError } {
         expect_lock(dir, .Exclusive)?
         std.sys.Fs.rename(from, to)?
-    }
-    fn remove(path: str) fails { std.sys.IoError } {
-        // A temporary file needs no lock.
-        if path.ends_with(".md") { expect_lock(dir, .Exclusive)? }
-        std.sys.Fs.remove(path)?
     }
     fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
         expect_lock(dir, .Exclusive)?
@@ -724,14 +740,14 @@ test "creating the first archived issue syncs the directory that holds the archi
 priv const CONFIG_TEXT: str = "format_version = 1\nprefix = \"zb\"\n"
 
 /// The root and prefix of a new project in `dir`, or the error.
-priv fn init_result(dir: str) -> str needs { std.sys.Fs, std.sys.Random, Pause } {
+priv fn init_result(dir: str) -> str needs { std.sys.Fs, std.sys.Random, Pause, Removal } {
     try {
         let project = Project.init(dir, "zb")?
         "${project.root} ${project.prefix}"
     } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
-priv fn delete_result(project: Project, file: RawFile) -> str needs { std.sys.Fs } {
+priv fn delete_result(project: Project, file: RawFile) -> str needs { std.sys.Fs, Removal } {
     try {
         project.delete_file(file)?
         "deleted"
@@ -746,7 +762,7 @@ priv fn init_entries() -> str needs { std.sys.Fs } {
 
 test "init creates a project with and without hard links" {
     for link_fault in ["none", "unsupported"] {
-        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
             std.sys.Fs.make_dir_all("/i")?
             if link_fault == "none" {
                 assert init_result("/i") == "/i zb"
@@ -763,7 +779,7 @@ test "init creates a project with and without hard links" {
 }
 
 test "a failed init removes only the empty directory it created" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/i")?
         for call in [Call.Link, Call.WriteFile, Call.SyncFile] {
             provide { FaultyFs(Fault { call, kind: .Other(std.os.EIO) }) } {
@@ -781,7 +797,7 @@ test "a failed init removes only the empty directory it created" {
         assert init_entries() == "notes.txt" && text_at("/i/.zban/notes.txt") == "theirs"
         std.sys.Fs.remove_tree("/i/.zban")?
         provide { TwinFs("/i/.zban/config.toml") } {
-            assert init_result("/i") == "io: /i/.zban/config.toml already exists"
+            assert init_result("/i") == "io: /i/.zban/config.toml: entity already exists"
         }
         assert init_entries() == "config.toml" && text_at("/i/.zban/config.toml") == "theirs"
         // An existing `.zban/` without a configuration is not a project and stays as it is.
@@ -791,7 +807,7 @@ test "a failed init removes only the empty directory it created" {
 }
 
 test "init reports what a failed sync leaves" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/i")?
         for row in [("/.zban", "wrote /i/.zban/config.toml"), ("/i", "created /i/.zban")] {
             provide { FaultyFs(Fault { call: .SyncDir, path: row.0.clone(), kind: .Other(std.os.EIO) }) } {
@@ -805,8 +821,26 @@ test "init reports what a failed sync leaves" {
     }
 }
 
+test "a write never uses the temporary file of another one" {
+    provide { std.sys.MemFs, Pause.Off } {
+        let project = sample()?
+        // The names that the first draw of the next writer gives.
+        let name = provide { CountingRandom } { temporary_path(HOME)? }
+        put(name, "theirs")?
+        provide { CountingRandom } { assert create_result(project, false, ["n"]) == "$HOME/n.md" }
+        assert text_at(name) == "theirs" && text_at("$HOME/n.md") == "new"
+    }
+}
+
+test "errors that std does not name have the text of the system" {
+    let (quota, text): (i32, str) =
+        if std.os.target() is .Linux { (122, "Disk quota exceeded") } else { (69, "Disc quota exceeded") }
+    assert os_error(.Other(quota)) == "$text (os error $quota)"
+    assert os_error(.Other(std.os.ENOSPC)) == "No space left on device (os error ${std.os.ENOSPC})"
+}
+
 test "delete removes a file only as it was read" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, RemovalInFs } {
         let project = sample()?
         put("$HOME/a.md", "newer")?
         assert delete_result(project, file_of("a", false))
@@ -815,14 +849,14 @@ test "delete removes a file only as it was read" {
         std.sys.Fs.remove("$HOME/a.md")?
         assert delete_result(project, file_of("a", false))
             == "conflict: $HOME/a.md was moved or deleted since it was read; show the issue again and retry"
-        provide { FaultyFs(Fault { call: .Remove, kind: .Denied }) } {
+        provide { FaultyRemoval(Fault { call: .Remove, kind: .Denied }) } {
             assert delete_result(project, file_of("b", false)) == "io: $HOME/b.md: Permission denied (os error 13)"
         }
         provide { FaultyFs(Fault { call: .Lock, kind: .Other(std.os.EIO) }) } {
             assert delete_result(project, file_of("b", false)) == "io: $HOME: $EIO_TEXT"
         }
         assert state()? == "b.md=old b, archive/c.md=old c"
-        provide { LockWitnessFs(HOME.clone()) } {
+        provide { LockWitnessFs(HOME.clone()), LockWitnessRemoval(HOME.clone()) } {
             assert delete_result(project, file_of("c", true)) == "deleted"
         }
         provide { FaultyFs(Fault { call: .SyncDir, kind: .Other(std.os.EIO) }) } {
@@ -871,7 +905,7 @@ priv fn prepare(scenario: Scenario) -> Project needs { std.sys.Fs } fails { std.
 
 /// Runs the operation and returns whether it reported success.
 priv fn perform(scenario: Scenario, project: Project) -> bool
-    needs { std.sys.Fs, std.sys.Random, Pause } {
+    needs { std.sys.Fs, std.sys.Random, Pause, Removal } {
     match scenario {
         .Batch => !update_result(project, batch()).starts_with("io: ")
         .FirstClose => !update_result(project, [change_of("a", false, true)]).starts_with("io: ")
@@ -928,7 +962,7 @@ priv fn crash_fault(scenario: Scenario, reported: bool) -> str needs { std.sys.F
 /// Cuts the power before and after every changing call of the operation, and after its success,
 /// and returns the first fault with the number of crashes checked.
 priv fn crash_everywhere(scenario: Scenario) -> (str, u64)
-    needs { std.sim.Disk, std.sys.Fs, std.sys.Random, Pause } fails { std.sys.IoError } {
+    needs { std.sim.Disk, std.sys.Fs, std.sys.Random, Pause, Removal } fails { std.sys.IoError } {
     let _ = std.sim.Disk.run(.Reset)?
     let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
     let project = prepare(scenario)?
@@ -957,7 +991,7 @@ priv fn crash_everywhere(scenario: Scenario) -> (str, u64)
 }
 
 test "a power loss at any step of a batch leaves each issue old or new in full" {
-    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         let (fault, crashes) = crash_everywhere(.Batch)?
         assert fault == ""
         assert crashes > 15 * CRASH_SEEDS
@@ -965,7 +999,7 @@ test "a power loss at any step of a batch leaves each issue old or new in full" 
 }
 
 test "a power loss while the first issue is archived never loses it" {
-    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         let (fault, crashes) = crash_everywhere(.FirstClose)?
         assert fault == ""
         assert crashes > 6 * CRASH_SEEDS
@@ -973,7 +1007,7 @@ test "a power loss while the first issue is archived never loses it" {
 }
 
 test "a power loss during create leaves no partial issue" {
-    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         let (linked, _) = crash_everywhere(.Create)?
         assert linked == ""
         let (renamed, _) = crash_everywhere(.CreateWithoutLinks)?
@@ -982,7 +1016,7 @@ test "a power loss during create leaves no partial issue" {
 }
 
 test "a power loss during init or delete leaves no partial file" {
-    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off } {
+    provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         for scenario in [Scenario.Init, Scenario.Delete] {
             let (fault, crashes) = crash_everywhere(scenario)?
             assert fault == ""
@@ -992,6 +1026,26 @@ test "a power loss during init or delete leaves no partial file" {
 }
 
 // The real file system.
+
+test "a removal takes only the kind of entry that it names" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, std.os.Libc, Removal.Live } {
+        let temp = std.r#test.TempDir.with_prefix("zban")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let (dir, file) = (temp.join("dir")?, temp.join("file")?)
+        std.sys.Fs.make_dir_all(dir)?
+        put(file, "mine")?
+        assert (try Removal.file(std.path.OsPath.from_str(dir))).is_err()
+        assert (try Removal.empty_dir(file)) is .Err(e) && e.kind is .NotDir
+        assert std.sys.Fs.exists(dir)? && text_at(file) == "mine"
+        put("$dir/kept", "")?
+        assert (try Removal.empty_dir(dir)).is_err() && std.sys.Fs.exists("$dir/kept")?
+        std.sys.Fs.remove("$dir/kept")?
+        Removal.empty_dir(dir)?
+        Removal.file(std.path.OsPath.from_str(file))?
+        assert !std.sys.Fs.exists(dir)? && !std.sys.Fs.exists(file)?
+        assert (try Removal.file(std.path.OsPath.from_str(file))) is .Err(e) && e.kind is .NotFound
+    }
+}
 
 test "a real update takes real locks and keeps the file's permissions" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, Pause.Off } {

@@ -33,7 +33,7 @@ pub struct CreateRequest {
 
 /// Creates a project in `directory`.
 pub fn init(directory: str, prefix: Option<str>) -> Initialized
-    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    needs { std.sys.Fs, std.sys.Random, Pause, Removal } fails { Error } {
     let project = Project.init(directory, prefix ?? DEFAULT_PREFIX)?
     Initialized { path: project.dir(), prefix: project.prefix.clone(), enclosing: project.enclosing_dir() }
 }
@@ -94,7 +94,7 @@ priv fn optional_issue(prefix: str, key: str, value: Option<str>) -> Option<str>
 
 /// Deletes an issue and returns it as it was. Fails with `referenced` while another issue names it
 /// in a relation.
-pub fn delete(project: Project, value: str) -> IssueView needs { std.sys.Fs } fails { Error } {
+pub fn delete(project: Project, value: str) -> IssueView needs { std.sys.Fs, Removal } fails { Error } {
     let id = wanted_issue(project.prefix, value)?
     let Loaded { issues, .. } = project.load()?
     let graph = read_graph(project.prefix, issues)

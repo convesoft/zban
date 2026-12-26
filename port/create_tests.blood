@@ -11,7 +11,7 @@ priv fn created(request: CreateRequest) -> str
     } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
-priv fn deleted(id: str) -> str needs { std.sys.Fs } {
+priv fn deleted(id: str) -> str needs { std.sys.Fs, Removal } {
     try { delete(Project.open("/w")?, id)?.path.clone() } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
@@ -51,6 +51,7 @@ test "create refuses invalid requests in a fixed order and writes nothing" {
             (CreateRequest { title: "T", blocked_by: ["zb-dddddd"] }, "unreadable: ")
             (CreateRequest { title: "T", discovered_from: .Some("zb-gggggg") }, "ambiguous_id: ")
             (CreateRequest { title: "T", parent: .Some("zb-bbbbbb"), blocked_by: ["zb-aaaaaa"] }, "cycle: the new issue would be blocked by zb-aaaaaa, one of its own ancestors, which cannot close before it")
+            (CreateRequest { title: "T", status: .Some("done"), related: ["zb-zzzzzz"], body: .Some("- [ ] a") }, "invalid_reference: ")
             (CreateRequest { title: "T", status: .Some("done"), body: .Some("- [ ] a\n- [x] b") }, "unchecked_items: the new issue has 1 unchecked task item; check them first, or create it open and then force setting done")
         ]
         let before = count_files()?
@@ -85,7 +86,7 @@ priv layer BrokenRandom: std.sys.Random {
 }
 
 test "delete refuses an issue that another one names" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, RemovalInFs } {
         put_project()?
         assert deleted("zb-aaaaaa") == "referenced: zb-aaaaaa is referenced by zb-bbbbbb; remove those relations first"
         // An issue whose ID names two files counts too.
@@ -98,7 +99,7 @@ test "delete refuses an issue that another one names" {
 }
 
 test "fix moves misplaced files and deletes temporary ones" {
-    provide { std.sys.MemFs, Pause.Off } {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
         put_project()?
         let misplaced = raw_issue("zb-hhhhhh", "done", "", "")
         std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", misplaced.bytes)?
@@ -109,6 +110,9 @@ test "fix moves misplaced files and deletes temporary ones" {
         assert codes(check("/w", false)?, "zb-hhhhhh") == "misplaced" && codes(check("/w", false)?, ".tmp") == "temporary_file temporary_file"
         let fixed = check("/w", true)?
         assert codes(fixed, "zb-hhhhhh") == "" && codes(fixed, ".tmp") == ""
+        for dir in ["/w/.zban", "/w/.zban/archive"] {
+            assert !std.sys.Fs.exists("$dir/.zban-0123456789abcdef.tmp")?
+        }
         assert std.sys.Fs.read("/w/.zban/archive/zb-hhhhhh.md")? == misplaced.bytes
         assert !std.sys.Fs.exists("/w/.zban/zb-hhhhhh.md")? && text_at("/w/.zban/notes.tmp") == "mine"
         // The name is taken, so the file stays and so does the finding.
@@ -126,15 +130,15 @@ priv fn codes(checked: Checked, part: str) -> str {
 }
 
 test "fix stops at a file that it cannot delete or move" {
-    provide { std.sys.MemFs, Pause.Off } {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
         put_project()?
         put("/w/.zban/.zban-0123456789abcdef.tmp", "")?
-        provide { FaultyFs(Fault { call: .Remove, kind: .Denied }) } {
+        provide { FaultyRemoval(Fault { call: .Remove, kind: .Denied }) } {
             let failed = try check("/w", true)
             assert failed is .Err(e) && e.message == "/w/.zban/.zban-0123456789abcdef.tmp: Permission denied (os error 13)"
         }
         // One that another process has just deleted counts as deleted.
-        provide { FaultyFs(Fault { call: .Remove, kind: .NotFound }) } {
+        provide { FaultyRemoval(Fault { call: .Remove, kind: .NotFound }) } {
             assert codes(check("/w", true)?, ".tmp") == ""
         }
         std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", raw_issue("zb-hhhhhh", "done", "", "").bytes)?
@@ -154,5 +158,19 @@ test "new IDs use every character of the alphabet" {
             for i in 3..id.len() { seen.insert(id.byte(i)) }
         }
         assert seen.len() == 32
+    }
+}
+
+test "init refuses an invalid prefix before it creates anything" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
+        std.sys.Fs.make_dir_all("/i")?
+        for prefix in ["", "1a", "aB", "a-b", "abcdefghi"] {
+            let refused = try init("/i", .Some(prefix.clone()))
+            assert refused is .Err(e) && e.code == .InvalidValue && e.message.starts_with("invalid prefix ")
+        }
+        assert init_entries() == "-"
+        assert init("/i", .None)? == Initialized { path: "/i/.zban", prefix: "zb", enclosing: .None }
+        std.sys.Fs.make_dir_all("/i/a/b")?
+        assert init("/i/a/b", .Some("ab1"))?.enclosing == .Some("/i/.zban")
     }
 }

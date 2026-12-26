@@ -343,7 +343,7 @@ priv fn read_text() -> str needs { std.sys.Stdio } fails { Error } {
 
 /// Runs the program with the process's own arguments and returns its exit status.
 pub fn run_program() -> u8
-    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, Pause } {
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, Pause, Removal } {
     let words: Vec<str> = []
     let args = std.os.args_bytes()
     for arg in args {
@@ -378,7 +378,7 @@ priv struct Guide { guide: Option<str> }
 
 /// Runs the command in `words` and returns the exit status.
 pub fn run_command(words: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } {
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } {
     if words.is_empty() {
         write_err(ZBAN_HELP)
         return 2
@@ -401,7 +401,7 @@ pub fn run_command(words: Vec<str>) -> u8
 /// Runs one command. Sets `json` once the arguments are valid, because from then on `--json`
 /// counts only as an option, not as another option's value.
 priv fn execute(arguments: Arguments, mut json: bool) -> Reply
-    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause } fails { Error } {
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } fails { Error } {
     if arguments.command == "--version" { return Reply { text: "zban $VERSION" } }
     if arguments.command == "--help" { return Reply { text: help_of(arguments.operands[0]) ?? "" } }
     let start = arguments.one("--directory") ?? "."
