@@ -56,7 +56,7 @@ function buildCheckout() {
  * Everything below `root`: type, mode and content. Bytes that are not UTF-8 are kept as hex. A
  * large file is kept as its hash, taken after `normalize`, which cannot reach into a hash later.
  */
-function snapshot(root, normalize) {
+export function snapshot(root, normalize) {
   const files = {};
   const visit = (directory) => {
     for (const name of fs.readdirSync(directory).sort()) {
@@ -107,11 +107,12 @@ function write(root, files) {
  * repeated ID keeps its first number, so both mismatch.
  * Any time during the run counts as equal, so a clock that is off by a second goes unnoticed.
  */
-function normalizer(root, generated, started) {
+export function normalizer(root, generated, started, prefixes = 'zb|app') {
+  const idPattern = new RegExp(`\\b(${prefixes})-[0-9a-hjkmnp-tv-z]{6}\\b`, 'g');
   return (text) =>
     text
       .replaceAll(root, '<root>')
-      .replace(/\b(zb|app)-[0-9a-hjkmnp-tv-z]{6}\b/g, (id) => {
+      .replace(idPattern, (id) => {
         const at = generated.indexOf(id);
         return at < 0 ? id : `<new ${at + 1}>`;
       })
@@ -121,7 +122,7 @@ function normalizer(root, generated, started) {
       });
 }
 
-const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
+export const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
 
 function created(generated, number) {
   const id = generated[number - 1];
@@ -227,7 +228,7 @@ async function runSession(file, cwd, step, generated, mayFail) {
   return { mcp: parsed, stray, status, stderr: errors, failed };
 }
 
-function sorted(value) {
+export function sorted(value) {
   if (Array.isArray(value)) return value.map(sorted);
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])]));
@@ -240,7 +241,7 @@ const YAML_REASON = /(invalid YAML on line \d+: )(?:(?!\\+"|\\+n| \[|; fix it by
  * for YAML. The error code, the exit status, the line and the files must still match. Each loose
  * case also runs with its exact text, as `wording/ID`.
  */
-function loosen(step) {
+export function loosen(step) {
   const usage = (document) => {
     if (document?.error?.code !== 'usage' || !document.error.message) return false;
     document.error.message = '<wording>';
