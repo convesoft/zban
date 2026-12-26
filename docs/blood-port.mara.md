@@ -15,9 +15,9 @@ Draft decisions of the trial port. They take effect only if the user accepts the
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 | Supersedes | [ADR-RUST-BINARY](decisions.mara.md#01M764FJ3ZRYT7TB8RKNHPFM8K) |
 
-Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl.
+Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl. Set `BLOOD_CPU` to `x86-64` and `generic` for the Linux builds: by default Blood compiles for newer processors, and the binary crashes on older ones that the Rust version supports, such as the Raspberry Pi 4.
 
-macOS needs version 14.4 or later, because Blood's runtime waits with `os_sync_wait_on_address`. Blood 0.0.23 cannot compile for Intel Macs. Until a release includes commit e83dea25, merge the LLVM IR of all modules and compile it once.
+macOS needs version 14.4 or later, although the port has not run on a Mac that old, because Blood's runtime waits with `os_sync_wait_on_address`. Blood 0.0.23 cannot compile for Intel Macs. Until a release includes commit e83dea25, merge the LLVM IR of all modules and compile it once.
 
 Ship the notices of Blood's standard library, of musl, and of `saphyr-parser`, from which the header parser derives.
 
@@ -38,9 +38,13 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban.
 
+Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed lines, and exits with 0 when a client never initializes. `verify:cli` must list each accepted difference before the port is released.
+
+Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps differently, so that searches keep their results (REQ-LIST-FILTERS).
+
 Own the header parser, ported from `saphyr-parser` 0.3.4. Blood's `yaml` package rejects headers that zban reads today, accepts some that it refuses, and gives no positions, which keeping unknown entries verbatim needs (REQ-PRESERVE-CONTENT). The cost is about 2,000 lines to maintain.
 
-Declare the FFI capability for one call, `link`. The standard library hides whether a refused hard link means `EPERM`, and a guess lost an issue in the trial (ADR-CREATE-WITHOUT-HARD-LINKS).
+Call one C function directly, `link`. The FFI capability cannot be limited to it, so a review must refuse any other call. The standard library hides whether a refused hard link means `EPERM`, and a guess lost an issue in the trial (ADR-CREATE-WITHOUT-HARD-LINKS).
 
 Rejected: the `yaml` package with changed behaviour, because existing issue files would stop loading. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
@@ -62,6 +66,8 @@ Each operation loads the files, calls a pure function with the files, the reques
 
 Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. A small suite drives the real binary.
 
+The cached results belong to one directory. A new worktree or CI runner runs every test once.
+
 Rejected: testing every operation on the in-memory file system, because each run would repeat all of it.
 
 ---
@@ -78,7 +84,7 @@ Rejected: testing every operation on the in-memory file system, because each run
 | Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
 | Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
 
-`verify:cli` runs the same cases through the port and a build of the last Rust commit, and compares output, exit status and files. The Rust version stays the released `zban` until the port passes this check and the executable tests on every target. Delete the check once the port is released, because the port then defines the behaviour.
+`verify:cli` runs the same cases through the port and a build of the last Rust commit, and compares output, exit status and files. The Rust version stays the released `zban` until the port passes this check and the executable tests on every target, and until each test in `.audit/rust-only-tests.md` has a counterpart in Blood or a recorded reason to drop it. The first two alone are not enough: a Rust build that skips the check before a delete, ignores refused hard links, never syncs directories and starts another program passes both. Delete the check once the port is released, because the port then defines the behaviour.
 
 Rejected: recorded snapshots, which could be refreshed from the port. Rejected: the Rust suite alone, because half of it runs only Rust code.
 
