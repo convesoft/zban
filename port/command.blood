@@ -57,7 +57,7 @@ priv fn update_options() -> Vec<OptionSpec> {
 }
 
 /// One option as given. `value` is empty for an option that takes nothing.
-pub struct Given { name: str, value: str }
+pub struct Given { name: str, value: str, before_command: bool }
 
 /// Parsed arguments: the options by their long names, and the command with its operands.
 pub struct Arguments {
@@ -79,10 +79,12 @@ pub fn Arguments.all(arguments: Arguments, name: str) -> Vec<str> {
 }
 
 pub fn Arguments.one(arguments: Arguments, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    // A global option may stand before and after the command. The last one counts.
     for option in arguments.given {
-        if option.name == name { return .Some(option.value.clone()) }
+        if option.name == name { found = .Some(option.value.clone()) }
     }
-    .None
+    found
 }
 
 /// Reads `args`, which exclude the program's name. Fails with `usage`.
@@ -103,6 +105,7 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
                 arguments.operands.push(arg)
                 continue
             }
+            if only_operands { fail unexpected_argument(arg) }
             if arg == "update" {
                 options.append_move(update_options())
             } else if arg != "mcp" {
@@ -120,7 +123,11 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
             fail unexpected_argument(arg)
         }
         let option: view OptionSpec = options[found]
-        if !option.repeats && arguments.has(option.name) {
+        let before_command = arguments.command.is_empty()
+        let is_repeated = arguments.given.any({ earlier =>
+            earlier.name == option.name && earlier.before_command == before_command
+        })
+        if !option.repeats && is_repeated {
             fail Error.new(.Usage, "the argument '${option.name}' cannot be used multiple times")
         }
         let value = ""
@@ -135,7 +142,7 @@ pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
             at += 1
         }
         if option.name == "--directory" && value.is_empty() { fail missing_value(option.name) }
-        arguments.given.push(Given { name: option.name.clone(), value })
+        arguments.given.push(Given { name: option.name.clone(), value, before_command })
     }
     arguments
 }
@@ -165,6 +172,11 @@ pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } 
     for pair in exclusive {
         if arguments.has(pair.0) && arguments.has(pair.1) {
             fail Error.new(.Usage, "the argument '${pair.0}' cannot be used with '${pair.1}'")
+        }
+    }
+    for pair in [("--replace-old", "--replace-new"), ("--replace-new", "--replace-old")] {
+        if arguments.has(pair.0) && !arguments.has(pair.1) {
+            fail Error.new(.Usage, "the following required arguments were not provided: ${pair.1} <TEXT>")
         }
     }
     if arguments.operands.is_empty() {
@@ -210,16 +222,16 @@ priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { E
             fail Error.new(.Usage, "$first and ${text.0} both read standard input; at most one option can")
         }
         first = text.0.clone()
-    }
-    if first.is_empty() { return }
-    let input: Option<str> = try { .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?) } catch {
-        std.sys.IoError { kind, .. } => fail Error.new(.Io, "cannot read standard input: ${os_error(kind)}")
-        std.Malformed { .. } => fail Error.new(.Io, "cannot read standard input: stream did not contain valid UTF-8")
-    }
-    match first {
-        "--body" => request.body = input
-        "--append" => request.append = input
-        _ => request.handoff = input
+        // Read before looking further, as the Rust version does: a failure here comes first.
+        let input: Option<str> = try { .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?) } catch {
+            std.sys.IoError { kind, .. } => fail Error.new(.Io, "cannot read standard input: ${os_error(kind)}")
+            std.Malformed { .. } => fail Error.new(.Io, "cannot read standard input: stream did not contain valid UTF-8")
+        }
+        match first {
+            "--body" => request.body = input
+            "--append" => request.append = input
+            _ => request.handoff = input
+        }
     }
 }
 
@@ -227,13 +239,20 @@ priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { E
 pub fn run_program() -> u8
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, Pause } {
     let words: Vec<str> = []
-    for arg in std.os.args_bytes() {
+    let args = std.os.args_bytes()
+    for arg in args {
         let word = arg.to_str() catch {
-            std.Malformed { .. } => return report_error(false, Error.new(.Usage, "invalid UTF-8 was detected in one or more arguments"))
+            std.Malformed { .. } => return report_error(json_requested(lossy(args)), Error.new(.Usage, "invalid UTF-8 was detected in one or more arguments"))
         }
         words.push(word)
     }
     run_command(words)
+}
+
+priv fn lossy(args: Vec<std.bytes.Bytes>) -> Vec<str> {
+    let words: Vec<str> = []
+    for arg in args { words.push(arg.to_str() catch { std.Malformed { .. } => "?" }) }
+    words
 }
 
 /// Runs the command in `words` and returns the exit status.

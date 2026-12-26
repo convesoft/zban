@@ -28,7 +28,7 @@ test "options are accepted in every form" {
 }
 
 test "arguments that clap rejects are usage errors" {
-    let rows: [(str, str); 13] = [
+    let rows: [(str, str); 15] = [
         ("update", "the following required arguments were not provided: <ID>"),
         ("update a b", "unexpected argument 'b' found"),
         ("update a --nope", "unexpected argument '--nope' found"),
@@ -39,7 +39,9 @@ test "arguments that clap rejects are usage errors" {
         ("-C= update a", "a value is required for '--directory' but none was supplied"),
         ("update a --force=x", "the argument '--force' takes no value"),
         ("update a -s x --status y", "the argument '--status' cannot be used multiple times"),
-        ("--json update a --json", "the argument '--json' cannot be used multiple times"),
+        ("update --json a --json", "the argument '--json' cannot be used multiple times"),
+        ("update a --replace-old b", "the following required arguments were not provided: --replace-new <TEXT>"),
+        ("-- update a", "unexpected argument 'update' found"),
         ("update a --parent b --no-parent", "the argument '--parent' cannot be used with '--no-parent'"),
         ("list", "the command \"list\" is not ported to Blood; this build has only `update` and `mcp`"),
     ]

@@ -8,6 +8,7 @@
 // stderr, and exits with 0 only when every row matches, 1 on a mismatch and 2 on broken setup.
 
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,6 +66,10 @@ function snapshot(root) {
         if (!(stat.mode & 0o400)) fs.chmodSync(file, 0o600);
         const bytes = fs.readFileSync(file);
         if (!(stat.mode & 0o400)) fs.chmodSync(file, stat.mode & 0o777);
+        if (bytes.length > 2 ** 16) {
+          files[key] = [mode, { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }];
+          continue;
+        }
         const text = bytes.toString('utf8');
         files[key] = [mode, Buffer.from(text).equals(bytes) ? text : { hex: bytes.toString('hex') }];
       }
@@ -163,8 +168,13 @@ async function runSession(file, cwd, step, generated) {
     : [initialize, { method: 'notifications/initialized', notification: true }, ...step.mcp];
   let id = 0;
   for (const message of messages) {
-    if (typeof message === 'string') child.stdin.write(`${message}\n`);
-    else {
+    if (typeof message === 'string') {
+      // A line as written, which may get no answer.
+      child.stdin.write(`${message}\n`);
+      continue;
+    } else if (message.line) {
+      child.stdin.write(`${message.line}\n`);
+    } else {
       const { notification, tool, arguments: values, ...rest } = message;
       const body = tool
         ? { method: 'tools/call', params: { name: tool, arguments: values } }

@@ -18,6 +18,8 @@ pub fn serve_mcp(start: str)
     try {
         let config = mcp.Session.Config.new("zban", VERSION.clone())
         config.instructions = .Some(instructions)
+        // As in the Rust version. The package's default of 4 MiB refuses bodies that zban accepts.
+        config.max_message_bytes = 16 * 1024 * 1024
         let description = "Change an issue's fields, relations or body. If an error lists applied changes, do not repeat the update. Inspect the files and apply only the missing edits."
         let tool = mcp.Tool.new("update_issue", description, mcp.Schema.parse(UPDATE_SCHEMA)?)
         let session = mcp.Session.new(config, mcp.Catalog.new(tools: [tool])?)?

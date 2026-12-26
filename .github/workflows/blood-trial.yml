@@ -33,6 +33,9 @@ jobs:
       - run: cd port && blood pkg fetch
       # Later steps run even when one fails, so that one run shows every problem.
       - name: Build for Apple silicon
+        env:
+          # The oldest version with the calls that Blood's runtime needs, not the runner's own.
+          MACOSX_DEPLOYMENT_TARGET: "14.4"
         run: |
           mkdir -p out/arm64 out/x64
           cd port && time blood build --release --target aarch64-apple-darwin -o ../out/arm64/zban

@@ -828,3 +828,21 @@ test "a real update takes real locks and keeps the file's permissions" {
         assert loaded.issues.len() == 2 && loaded.temporary.is_empty()
     }
 }
+
+test "a directory without write permission refuses a real link as denied, not as unsupported" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, std.os.Libc, HardLink.Os } {
+        let temp = std.r#test.TempDir.with_prefix("zban")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = temp.join("closed")?
+        std.sys.Fs.make_dir_all(dir)?
+        put("$dir/a", "a")?
+        let fd = std.sys.Fs.open(dir, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.set_file_mode(fd, 365)?
+        let refused = try HardLink.link("$dir/a", "$dir/b")
+        std.sys.set_file_mode(fd, 493)?
+        assert refused is .Err(e) && e.kind == .Denied
+        let taken = try HardLink.link("$dir/a", "$dir/a")
+        assert taken is .Err(e) && e.kind == .Exists
+    }
+}
