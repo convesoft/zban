@@ -189,7 +189,12 @@ async function runSession(file, cwd, step, generated) {
   if (status === 'SIGKILL') throw new Error(`${file}: no answer to an MCP message in ${DEADLINE} ms`);
   // The order of the keys means nothing in a message. In the text content it is kept, so
   // that it equals the document that the command line prints.
-  const parsed = answers().map((line) => sorted(JSON.parse(line)));
+  const parsed = answers().map((line) => {
+    const message = JSON.parse(line);
+    // MCP reads a tool result without `isError` as a success, so both forms mean the same.
+    if (message.result?.content) message.result.isError ??= false;
+    return sorted(message);
+  });
   // Everything that is not a line with a message: empty lines and an unfinished last line.
   const lines = output.split('\n');
   const stray = [...lines.slice(0, -1).filter((line) => !line), ...lines.slice(-1).filter(Boolean)];

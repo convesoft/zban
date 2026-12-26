@@ -34,6 +34,8 @@ jobs:
         run: |
           mkdir -p out/arm64 out/x64
           cd port && time blood build --release --target aarch64-apple-darwin -o ../out/arm64/zban
+      - name: Test the port
+        run: cd port && blood test
       - name: Build for Intel
         run: |
           brew install llvm@21
@@ -41,6 +43,7 @@ jobs:
       - name: Inspect
         run: |
           for arch in arm64 x64; do
+            if [ "$arch" = x64 ] && ! arch -x86_64 /usr/bin/true; then sudo softwareupdate --install-rosetta --agree-to-license; fi
             file "out/$arch/zban"; ls -l "out/$arch/zban"; otool -L "out/$arch/zban"
             "out/$arch/zban" --version
           done
@@ -50,4 +53,6 @@ jobs:
       - run: rustup toolchain install
       # The ported slice only. Every mismatch fails the job.
       - name: Compare with the pinned Rust version
-        run: node reference/cli.mjs out/arm64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows.json"
+        run: |
+          node reference/cli.mjs out/arm64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows.json"
+          node reference/cli.mjs out/x64/zban --only update/ --only mcp/update > "$RUNNER_TEMP/rows-x64.json"
