@@ -1,208 +1,4 @@
 {
-  "create/body-crlf": {
-    "actual": "32d3e00518758762",
-    "reason": "Not ported yet."
-  },
-  "create/body-leading-newlines": {
-    "actual": "507ee402eb173320",
-    "reason": "Not ported yet."
-  },
-  "create/body-looks-like-header": {
-    "actual": "bd8c2ed5211e13d7",
-    "reason": "Not ported yet."
-  },
-  "create/body-not-utf8": {
-    "actual": "32d3e00518758762",
-    "reason": "Not ported yet."
-  },
-  "create/body-stdin": {
-    "actual": "32d3e00518758762",
-    "reason": "Not ported yet."
-  },
-  "create/closed": {
-    "actual": "e04064c4708eef09",
-    "reason": "Not ported yet."
-  },
-  "create/closed-parent": {
-    "actual": "90bf9a3cd1f4b43f",
-    "reason": "Not ported yet."
-  },
-  "create/directory-option": {
-    "actual": "d6c619aae2070df5",
-    "reason": "Not ported yet."
-  },
-  "create/duplicate-values": {
-    "actual": "596aec28c8ebd56c",
-    "reason": "Not ported yet."
-  },
-  "create/every-option": {
-    "actual": "e64af235dce8c50f",
-    "reason": "Not ported yet."
-  },
-  "create/several": {
-    "actual": "adb8a267f57b3fbf",
-    "reason": "Not ported yet."
-  },
-  "create/subdirectory": {
-    "actual": "d5e10720c7feb19f",
-    "reason": "Not ported yet."
-  },
-  "create/title-at": {
-    "actual": "06745eaed1550784",
-    "reason": "Not ported yet."
-  },
-  "create/title-backslash": {
-    "actual": "3487caaf473594e9",
-    "reason": "Not ported yet."
-  },
-  "create/title-bang": {
-    "actual": "f9726c2e6335a990",
-    "reason": "Not ported yet."
-  },
-  "create/title-bom": {
-    "actual": "cfdebb029233e302",
-    "reason": "Not ported yet."
-  },
-  "create/title-bool": {
-    "actual": "7a3af7a5250edae5",
-    "reason": "Not ported yet."
-  },
-  "create/title-bracket": {
-    "actual": "22322ad1ec1bd04c",
-    "reason": "Not ported yet."
-  },
-  "create/title-colon": {
-    "actual": "1950e50315deda70",
-    "reason": "Not ported yet."
-  },
-  "create/title-comma": {
-    "actual": "d7e831f84b96e13b",
-    "reason": "Not ported yet."
-  },
-  "create/title-date": {
-    "actual": "9812d4645cef5feb",
-    "reason": "Not ported yet."
-  },
-  "create/title-del": {
-    "actual": "65352aecb675c545",
-    "reason": "Not ported yet."
-  },
-  "create/title-emoji": {
-    "actual": "7b93c3ae92fedcc9",
-    "reason": "Not ported yet."
-  },
-  "create/title-empty": {
-    "actual": "844f329f3b55bb3a",
-    "reason": "Not ported yet."
-  },
-  "create/title-float": {
-    "actual": "1dfa2c393493f305",
-    "reason": "Not ported yet."
-  },
-  "create/title-hash": {
-    "actual": "2c023cfae8653564",
-    "reason": "Not ported yet."
-  },
-  "create/title-leading-dash": {
-    "actual": "8302370782f46efb",
-    "reason": "Not ported yet."
-  },
-  "create/title-line-separator": {
-    "actual": "ef0c7221b5b77e1d",
-    "reason": "Not ported yet."
-  },
-  "create/title-long": {
-    "actual": "1acfd3966730571c",
-    "reason": "Not ported yet."
-  },
-  "create/title-nel": {
-    "actual": "3c2fff219c034a6e",
-    "reason": "Not ported yet."
-  },
-  "create/title-newline": {
-    "actual": "a164608cb293e01b",
-    "reason": "Not ported yet."
-  },
-  "create/title-null": {
-    "actual": "b377630ce77113af",
-    "reason": "Not ported yet."
-  },
-  "create/title-number": {
-    "actual": "43e1cd674cb56b7f",
-    "reason": "Not ported yet."
-  },
-  "create/title-octal": {
-    "actual": "f91f282085cf916e",
-    "reason": "Not ported yet."
-  },
-  "create/title-percent": {
-    "actual": "41bd9440870c87ec",
-    "reason": "Not ported yet."
-  },
-  "create/title-question": {
-    "actual": "b8b9b9b409e2aaa6",
-    "reason": "Not ported yet."
-  },
-  "create/title-quote": {
-    "actual": "ef4b7f1b64936ce6",
-    "reason": "Not ported yet."
-  },
-  "create/title-spaces": {
-    "actual": "a9b5b7bf1c72c1c2",
-    "reason": "Not ported yet."
-  },
-  "create/title-star": {
-    "actual": "391d1cec3f7f021a",
-    "reason": "Not ported yet."
-  },
-  "create/title-tab": {
-    "actual": "c6e60c4cadd30f2f",
-    "reason": "Not ported yet."
-  },
-  "create/title-trailing-colon": {
-    "actual": "9c0b2e8ed52038a0",
-    "reason": "Not ported yet."
-  },
-  "create/title-yes": {
-    "actual": "6c9a207fb57fd9d6",
-    "reason": "Not ported yet."
-  },
-  "create/title/json": {
-    "actual": "878646717be38f6a",
-    "reason": "Not ported yet."
-  },
-  "create/title/text": {
-    "actual": "40bf1d8453f8465e",
-    "reason": "Not ported yet."
-  },
-  "create/unchecked": {
-    "actual": "cd7ae0563fcd539b",
-    "reason": "Not ported yet."
-  },
-  "create/uppercase-ids": {
-    "actual": "ce35f401f2277762",
-    "reason": "Not ported yet."
-  },
-  "delete/archived": {
-    "actual": "497bf0405ae10e27",
-    "reason": "Not ported yet."
-  },
-  "delete/free/json": {
-    "actual": "0b1ccd887c1ec5dd",
-    "reason": "Not ported yet."
-  },
-  "delete/free/text": {
-    "actual": "6705a6068c864133",
-    "reason": "Not ported yet."
-  },
-  "delete/referenced/json": {
-    "actual": "7458424e9238b439",
-    "reason": "Not ported yet."
-  },
-  "delete/referenced/text": {
-    "actual": "af0ff902f988d43d",
-    "reason": "Not ported yet."
-  },
   "file/anchor": {
     "actual": "2004cc950887ac43",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
@@ -275,102 +71,6 @@
     "actual": "1e38af06a8bd2d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
-  "init/bad-prefix/json": {
-    "actual": "0805ba0d0f572713",
-    "reason": "Not ported yet."
-  },
-  "init/bad-prefix/text": {
-    "actual": "899b4259c9b25da5",
-    "reason": "Not ported yet."
-  },
-  "init/default/json": {
-    "actual": "95fb20f2bc03837f",
-    "reason": "Not ported yet."
-  },
-  "init/default/text": {
-    "actual": "30f2db2abb6ecc0b",
-    "reason": "Not ported yet."
-  },
-  "init/exists/json": {
-    "actual": "3df41d23dd5168ff",
-    "reason": "Not ported yet."
-  },
-  "init/exists/text": {
-    "actual": "74efeac15d864ca2",
-    "reason": "Not ported yet."
-  },
-  "init/inside-project": {
-    "actual": "fe6627d46ac3ad64",
-    "reason": "Not ported yet."
-  },
-  "init/prefix/json": {
-    "actual": "24912cd06819c0f9",
-    "reason": "Not ported yet."
-  },
-  "init/prefix/text": {
-    "actual": "3c3275834e62cf37",
-    "reason": "Not ported yet."
-  },
-  "init/then-create": {
-    "actual": "6282a8de7631f55b",
-    "reason": "Not ported yet."
-  },
-  "invalid/parent-malformed/json": {
-    "actual": "f60044b91cc68a73",
-    "reason": "Not ported yet."
-  },
-  "invalid/parent-malformed/text": {
-    "actual": "6a322dffd4d3ccae",
-    "reason": "Not ported yet."
-  },
-  "invalid/parent-unknown/json": {
-    "actual": "60ad4f4d1b315ca3",
-    "reason": "Not ported yet."
-  },
-  "invalid/parent-unknown/text": {
-    "actual": "3870e2351a18a8c8",
-    "reason": "Not ported yet."
-  },
-  "invalid/priority/json": {
-    "actual": "0be828dcd1101a81",
-    "reason": "Not ported yet."
-  },
-  "invalid/priority/text": {
-    "actual": "039b867678a93329",
-    "reason": "Not ported yet."
-  },
-  "invalid/reference-other-prefix": {
-    "actual": "7991002ddc83dd3a",
-    "reason": "Not ported yet."
-  },
-  "invalid/status/json": {
-    "actual": "5368f1ca86344a9c",
-    "reason": "Not ported yet."
-  },
-  "invalid/status/text": {
-    "actual": "4f633e5f93b70380",
-    "reason": "Not ported yet."
-  },
-  "invalid/tag/json": {
-    "actual": "3848e7b38e16231f",
-    "reason": "Not ported yet."
-  },
-  "invalid/tag/text": {
-    "actual": "e64dbc82201eb6fe",
-    "reason": "Not ported yet."
-  },
-  "invalid/type/json": {
-    "actual": "4e807cb798e22315",
-    "reason": "Not ported yet."
-  },
-  "invalid/type/text": {
-    "actual": "5818d11ba7a55b83",
-    "reason": "Not ported yet."
-  },
-  "list/nearest-project": {
-    "actual": "92a88293193fcdee",
-    "reason": "Not ported yet."
-  },
   "mcp/create": {
     "actual": "5453f43f67cb703e",
     "reason": "Not ported yet."
@@ -441,90 +141,6 @@
   },
   "mcp/tools": {
     "actual": "87eb8f94eed2edab",
-    "reason": "Not ported yet."
-  },
-  "project/config-comments": {
-    "actual": "6f1c3e2c63052cd1",
-    "reason": "Not ported yet."
-  },
-  "project/config-empty": {
-    "actual": "cf1b655f297c452d",
-    "reason": "Not ported yet."
-  },
-  "project/config-hex-version": {
-    "actual": "4c12dded28651763",
-    "reason": "Not ported yet."
-  },
-  "project/config-literal": {
-    "actual": "a9c39c2e7ae7b397",
-    "reason": "Not ported yet."
-  },
-  "project/config-missing": {
-    "actual": "afc2a3f0c83b1f56",
-    "reason": "Not ported yet."
-  },
-  "project/config-prefix": {
-    "actual": "21bb06986de3b94f",
-    "reason": "Not ported yet."
-  },
-  "project/config-syntax": {
-    "actual": "858f3b4f4dd23d6c",
-    "reason": "Not ported yet."
-  },
-  "project/config-unknown-key": {
-    "actual": "a6f0a70d209e2ce7",
-    "reason": "Not ported yet."
-  },
-  "project/config-version": {
-    "actual": "0448b90fd1fdf673",
-    "reason": "Not ported yet."
-  },
-  "project/cycle": {
-    "actual": "0f6a88787206610e",
-    "reason": "Not ported yet."
-  },
-  "project/dangling-reference": {
-    "actual": "e2ff79c8bbe96e2f",
-    "reason": "Not ported yet."
-  },
-  "project/directory-named-issue": {
-    "actual": "588d58ae804373e4",
-    "reason": "Not ported yet."
-  },
-  "project/duplicate-id": {
-    "actual": "cd3ffe7bf3a5296c",
-    "reason": "Not ported yet."
-  },
-  "project/misplaced": {
-    "actual": "939fd430d3eed5c9",
-    "reason": "Not ported yet."
-  },
-  "project/odd-names": {
-    "actual": "9325723acd36574b",
-    "reason": "Not ported yet."
-  },
-  "project/open-under-closed": {
-    "actual": "de2868ce023b0c4a",
-    "reason": "Not ported yet."
-  },
-  "project/parent-cycle": {
-    "actual": "ca4167f4d52796a0",
-    "reason": "Not ported yet."
-  },
-  "project/related-both": {
-    "actual": "c3e4e118357381c0",
-    "reason": "Not ported yet."
-  },
-  "project/symlinks": {
-    "actual": "9e3a871e7ba6ddca",
-    "reason": "Not ported yet."
-  },
-  "project/temporary-file": {
-    "actual": "9f9e995001493486",
-    "reason": "Not ported yet."
-  },
-  "project/zban-is-file": {
-    "actual": "8bec4f9218b7714d",
     "reason": "Not ported yet."
   },
   "wording/file/anchor": {
@@ -647,164 +263,80 @@
     "actual": "5c80a50bfc479743",
     "reason": "Other wording of a protocol or usage error."
   },
-  "wording/project/config-comments": {
-    "actual": "e249b18fe7c0ebdb",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-empty": {
-    "actual": "c5caa9bd3c8ed2c9",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-hex-version": {
-    "actual": "d4c0f06c6ae8ff4b",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-literal": {
-    "actual": "1fb1588658d761f5",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-missing": {
-    "actual": "9f76a34bf2152655",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-prefix": {
-    "actual": "e5431a3de142a3b7",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-syntax": {
-    "actual": "63c085e5e9677448",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-unknown-key": {
-    "actual": "8d40f97fc1fd0a04",
-    "reason": "Not ported yet."
-  },
-  "wording/project/config-version": {
-    "actual": "96b2f176d9c2f1ed",
-    "reason": "Not ported yet."
-  },
-  "wording/project/cycle": {
-    "actual": "c9d527115d1e7239",
-    "reason": "Not ported yet."
-  },
-  "wording/project/dangling-reference": {
-    "actual": "afe02287c45ef64d",
-    "reason": "Not ported yet."
-  },
-  "wording/project/directory-named-issue": {
-    "actual": "ea5496dd5776dc61",
-    "reason": "Not ported yet."
-  },
-  "wording/project/duplicate-id": {
-    "actual": "311d2d784b1e8703",
-    "reason": "Not ported yet."
-  },
-  "wording/project/misplaced": {
-    "actual": "c2618a52c510bb6f",
-    "reason": "Not ported yet."
-  },
-  "wording/project/odd-names": {
-    "actual": "5fecd33e3b171cf1",
-    "reason": "Not ported yet."
-  },
-  "wording/project/open-under-closed": {
-    "actual": "9a03210212b8d3ee",
-    "reason": "Not ported yet."
-  },
-  "wording/project/parent-cycle": {
-    "actual": "7f5b3e9484c0957b",
-    "reason": "Not ported yet."
-  },
-  "wording/project/related-both": {
-    "actual": "cf889abd29f1d319",
-    "reason": "Not ported yet."
-  },
-  "wording/project/symlinks": {
-    "actual": "dd2fa090aa1bd811",
-    "reason": "Not ported yet."
-  },
-  "wording/project/temporary-file": {
-    "actual": "f396d80eeaa24975",
-    "reason": "Not ported yet."
-  },
-  "wording/project/zban-is-file": {
-    "actual": "af502f955c7835fe",
-    "reason": "Not ported yet."
-  },
   "wording/usage/abbreviated-option": {
     "actual": "2865549a42d3bc19",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/dash-title/json": {
     "actual": "f53e518b9d79a829",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/dash-title/text": {
     "actual": "6fb2a686ce66cf44",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/extra-argument/text": {
     "actual": "95c70e035367218a",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/flag-value/json": {
     "actual": "09c57a3ced5a3811",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/flag-value/text": {
     "actual": "231cdfdbd7b6a8b2",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/json-after-separator": {
     "actual": "f0f6c0395334c5ce",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/missing-id/text": {
     "actual": "8f86a22e59951b98",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/missing-title/text": {
     "actual": "b42a20b530a30759",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/missing-value/json": {
     "actual": "b59e3f980da7e7cd",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/missing-value/text": {
     "actual": "16ca6cd6c4efb27a",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/no-command/json": {
     "actual": "5d35ae0b92e68e1c",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/parent-conflict/json": {
     "actual": "ed2ce29c1613aa5b",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/parent-conflict/text": {
     "actual": "8049d4f264e0c806",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/repeated-option/json": {
     "actual": "4517724d678e5471",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/repeated-option/text": {
     "actual": "99a673e3e57e8b77",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/replace-old-alone/text": {
     "actual": "879f39eeb29e3a7f",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/unknown-command/text": {
     "actual": "6ff1456a2ad01065",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/unknown-option/text": {
     "actual": "9799de4e3239f602",
-    "reason": "Not ported yet."
+    "reason": "Other wording of a protocol or usage error."
   }
 }

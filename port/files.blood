@@ -23,8 +23,8 @@ pub struct RawFile {
 /// The files of one load, each list ordered by path.
 pub struct Loaded {
     pub issues: Vec<RawFile>
-    /// Temporary files that interrupted writes left.
-    pub temporary: Vec<str>
+    /// Temporary files that interrupted writes left. Their names may be other bytes than text.
+    pub temporary: Vec<std.path.OsPath>
 }
 
 /// One replacement: the file as it was read, its new bytes, and whether the archive must hold it
@@ -58,6 +58,9 @@ priv const MAX_ATTEMPTS: u64 = 100
 /// Permission bits of a new file before the umask, `0666`.
 priv const NEW_FILE_MODE: u32 = 438
 
+/// Permission bits of a new directory before the umask, `0777`.
+priv const NEW_DIR_MODE: u32 = 511
+
 /// A fully written temporary file, removed by its owner unless it was renamed.
 priv struct Staged {
     path: str
@@ -87,9 +90,21 @@ pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Erro
 /// The nearest directory at or above `start` that holds `.zban/config.toml`. Fails with
 /// `project_not_found` when there is none.
 pub fn find_root(start: str) -> str needs { std.sys.Fs } fails { Error } {
-    let top: str = try {
+    let top = resolve_dir(start)?
+    let .Some(root) = nearest_root(top) else {
+        fail Error.new(
+            .ProjectNotFound,
+            "no $DIR/$CONFIG in $top or any parent directory; run `zban init` to create a project",
+        )
+    }
+    root
+}
+
+/// The absolute path of an existing `start`, without links.
+priv fn resolve_dir(start: str) -> str needs { std.sys.Fs } fails { Error } {
+    try {
         let found = std.sys.Fs.resolve(start)?
-        // `resolve` accepts a missing last component, which has no project.
+        // `resolve` accepts a missing last component.
         let _ = std.sys.Fs.stat(found)?
         found
     } catch {
@@ -99,17 +114,65 @@ pub fn find_root(start: str) -> str needs { std.sys.Fs } fails { Error } {
             fail Error.io(start, e.kind)
         }
     }
-    let root: str = top.clone()
+}
+
+/// The nearest directory at or above `top` that holds `.zban/config.toml`.
+priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } {
+    let root = top.clone()
     loop {
-        if is_regular_file(config_path(root)) { return root }
+        if is_regular_file(config_path(root)) { return .Some(root) }
         let above = std.path.parent(root) ?? ""
-        if above.is_empty() || above == root { break }
+        if above.is_empty() || above == root { return .None }
         root = above
     }
-    fail Error.new(
-        .ProjectNotFound,
-        "no $DIR/$CONFIG in $top or any parent directory; run `zban init` to create a project",
-    )
+}
+
+/// Creates `.zban/` and its configuration in `directory`. An invalid prefix is refused before
+/// anything is created. When writing the configuration fails, the new `.zban/` is removed again
+/// if it is still empty, so that `init` can run again.
+pub fn Project.init(directory: str, prefix: str) -> Project
+    needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    if !is_valid_prefix(prefix) { fail Error.new(.InvalidValue, invalid_prefix(prefix)) }
+    let project = Project { root: resolve_dir(directory)?, prefix: prefix.clone() }
+    let dir = project.dir()
+    try { std.sys.Fs.create_dir_mode(dir, NEW_DIR_MODE)? } catch {
+        e => {
+            if e.kind is .Exists { fail Error.new(.ProjectExists, "$dir already exists") }
+            fail Error.io(dir, e.kind)
+        }
+    }
+    try { write_config(project)? } catch {
+        e => {
+            // Only an empty directory goes. What someone else has put into it stays, and so does
+            // the directory.
+            let _ = try std.sys.Fs.remove(dir)
+            fail e
+        }
+    }
+    sync_after([project.root.clone()], "created $dir")?
+    project
+}
+
+/// Writes the configuration into the new `.zban/`, leaving no temporary file when it fails.
+priv fn write_config(project: Project) needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
+    let path = config_path(project.root)
+    let text = Config { prefix: project.prefix.clone() }.render()
+    {
+        // The temporary name goes before the directory is synced.
+        let staged = Staged { path: stage(project.dir(), std.bytes.of_str(text), 0)? }
+        defer discard(staged)
+        if !add_file(project, mut staged, path, .None)? { fail Error.new(.Io, "$path already exists") }
+    }
+    sync_after([project.dir()], "wrote $path")?
+}
+
+/// The `.zban/` directory of the nearest project above this one's root. Commands run inside this
+/// project no longer find that project.
+pub fn Project.enclosing_dir(project: Project) -> Option<str> needs { std.sys.Fs } {
+    let above = std.path.parent(project.root) ?? ""
+    if above.is_empty() || above == project.root { return .None }
+    let .Some(root) = nearest_root(above) else { return .None }
+    .Some(std.path.join(root, DIR))
 }
 
 /// Opens the project rooted at `root`.
@@ -145,7 +208,7 @@ pub fn Project.archive_dir(project: Project) -> str { std.path.join(project.dir(
 /// the operating system's error, without the path.
 pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
     let issues: Vec<RawFile> = []
-    let temporary: Vec<str> = []
+    let temporary: Vec<std.path.OsPath> = []
     {
         let lock = lock_project(project, .Shared)?
         defer std.sys.Fs.close_quiet(move lock)
@@ -156,7 +219,7 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Err
             if entry.name.ends_with(".md") && is_issue_kind(entry) {
                 issues.push(read_listed(entry))
             } else if is_temporary_file(entry) {
-                temporary.push(entry.path.clone())
+                temporary.push(entry.raw.clone())
             }
         }
     }
@@ -242,7 +305,7 @@ pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, n
         for _ in 0..MAX_ATTEMPTS {
             let name = "${next_id()?}.md"
             let target = std.path.join(dir, name)
-            if add_file(project, mut staged, target, std.path.join(other, name))? {
+            if add_file(project, mut staged, target, .Some(std.path.join(other, name)))? {
                 path = target
                 break
             }
@@ -253,10 +316,26 @@ pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, n
     }
     // `.zban/` holds the entry of an archive created above.
     let dirs: Vec<str> = if archive { [dir, other] } else { [dir] }
-    if sync_dirs(dirs) is .Some(failure) {
-        fail already_applied("created $path", .Io, sync_reason(failure), false)
-    }
+    sync_after(dirs, "created $path")?
     RawFile { path, archived: archive, bytes: bytes.clone(), unreadable: .None }
+}
+
+/// Deletes `file`. Fails with `conflict` if it changed or vanished since it was read.
+pub fn Project.delete_file(project: Project, file: RawFile) needs { std.sys.Fs } fails { Error } {
+    {
+        let lock = lock_project(project, .Exclusive)?
+        defer std.sys.Fs.close_quiet(move lock)
+        check_unchanged(file, false)?
+        try { std.sys.Fs.remove(file.path)? } catch { e => fail Error.io(file.path, e.kind) }
+    }
+    sync_after([parent_dir(file.path)], "deleted ${file.path}")?
+}
+
+/// Deletes a temporary file that an interrupted write left. One that is gone already, for example
+/// because the write that made it has just finished, counts as deleted.
+pub fn delete_temporary(path: std.path.OsPath) needs { std.sys.Fs } fails { Error } {
+    let removed = try std.sys.Fs.remove_os(path)
+    if removed is .Err(e) && !(e.kind is .NotFound) { fail Error.io(path.to_str_lossy(), e.kind) }
 }
 
 /// Stages every file, then compares and renames all of them under the lock. Returns the paths.
@@ -367,18 +446,18 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 }
 
 /// Gives `staged` the name `target`, or returns `false`, changing nothing, when `target` or
-/// `twin` is taken. Where the file system has no hard links, it checks both names and renames
+/// `twin`, if there is one, is taken. Where the file system has no hard links, it checks both names and renames
 /// under the exclusive lock, so that no other zban process takes the name in between.
-priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -> bool
+priv fn add_file(project: Project, mut staged: Staged, target: str, twin: Option<str>) -> bool
     needs { std.sys.Fs } fails { Error } {
-    if is_taken(twin)? { return false }
+    if twin is .Some(path) && is_taken(path)? { return false }
     let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(staged.path), std.path.OsPath.from_str(target))
     let .Err(refused) = linked else { return true }
     if refused.kind is .Exists { return false }
     if !is_link_unsupported(refused.kind) { fail Error.io(target, refused.kind) }
     let lock = lock_project(project, .Exclusive)?
     defer std.sys.Fs.close_quiet(move lock)
-    if is_taken(target)? || is_taken(twin)? { return false }
+    if is_taken(target)? || (twin is .Some(path) && is_taken(path)?) { return false }
     try { std.sys.Fs.rename(staged.path, target)? } catch { e => fail Error.io(target, e.kind) }
     staged.renamed = true
     true
@@ -424,13 +503,16 @@ priv fn write_synced(move fd: std.os.Fd, bytes: Vec<u8>, mode: u32, path: str)
 }
 
 priv fn temporary_path(dir: str) -> str needs { std.sys.Random } fails { Error } {
-    let random = try { std.sys.Random.bytes(8)? } catch {
+    std.path.join(dir, ".zban-${std.enc.hex_str(random_bytes(8)?)}.tmp")
+}
+
+pub fn random_bytes(count: u64) -> Vec<u8> needs { std.sys.Random } fails { Error } {
+    try { std.sys.Random.bytes(count)? } catch {
         e => fail Error.new(
             .Io,
             "cannot read operating-system randomness: ${e.message()} (os error ${e.code})",
         )
     }
-    std.path.join(dir, ".zban-${std.enc.hex_str(random)}.tmp")
 }
 
 priv fn discard(staged: Staged) needs { std.sys.Fs } {
@@ -476,6 +558,11 @@ priv fn sync_dirs(dirs: Vec<str>) -> Option<PathFailure> needs { std.sys.Fs } {
         }
     }
     .None
+}
+
+/// Syncs the directories of a change that is already made and that `done` names.
+priv fn sync_after(dirs: Vec<str>, done: str) needs { std.sys.Fs } fails { Error } {
+    if sync_dirs(dirs) is .Some(failure) { fail already_applied(done, .Io, sync_reason(failure), false) }
 }
 
 /// Compares a file with the bytes read or just written.

@@ -1,6 +1,15 @@
 /// Output for humans, printed without `--json`.
 namespace zban
 
+/// What `init` prints.
+pub fn initialized_text(created: Initialized) -> str {
+    let text = "Created ${created.path} with ID prefix ${created.prefix}\n"
+    if created.enclosing is .Some(dir) {
+        text.push("note: the new project is nested inside the project at $dir; commands run in the new project no longer see it\n")
+    }
+    text
+}
+
 /// The line printed after a change, such as `Created zb-a1b2c3: Title`.
 pub fn changed_line(verb: str, issue: IssueView) -> str { "$verb ${issue.id}: ${issue.title}\n" }
 

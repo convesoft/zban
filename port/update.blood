@@ -108,10 +108,12 @@ pub fn update(project: Project, request: UpdateRequest, surface: Surface) -> Iss
     IssueView.of(after, wanted.id)?
 }
 
-pub fn read_graph(prefix: str, move files: Vec<RawFile>) -> Graph {
+pub fn read_graph(prefix: str, move files: Vec<RawFile>) -> Graph { Graph.new(read_files(prefix, files)) }
+
+pub fn read_files(prefix: str, move files: Vec<RawFile>) -> Vec<IssueFile> {
     let read: Vec<IssueFile> = []
     for raw in move files { read.push(IssueFile.read(prefix, raw)) }
-    Graph.new(read)
+    read
 }
 
 /// The project once the file at each of `paths` has become the `written` file of the same index.
@@ -378,15 +380,7 @@ priv fn change_to(prefix: str, file: RawFile, before: Issue, issue: Issue, now: 
 /// Refuses closing `issue` while its work is unfinished: `done` with unchecked task items, or
 /// `done` or `cancelled` with open children (`REQ-CLOSE-CHECKLIST`).
 priv fn refuse_unfinished(graph: Graph, id: str, issue: Issue) fails { Error } {
-    let progress = checklist(issue.body)
-    let unchecked = progress.total - progress.checked
-    if issue.status == Status.Done && unchecked > 0 {
-        let items = if unchecked == 1 { "item" } else { "items" }
-        fail Error.new(
-            .UncheckedItems,
-            "$id has $unchecked unchecked task $items; check them first, or force setting done",
-        )
-    }
+    refuse_unchecked(issue, id, "force setting done")?
     if !issue.status.is_closed() { return }
     let children = graph.open_children(id)
     if children.is_empty() { return }
@@ -396,4 +390,14 @@ priv fn refuse_unfinished(graph: Graph, id: str, issue: Issue) fails { Error } {
         .OpenChildren,
         "$id has open children: $names; close or cancel each child first, or force setting $status",
     )
+}
+
+/// Refuses `done` for an issue with unchecked task items. The message calls it `name` and ends
+/// with the `remedy`.
+priv fn refuse_unchecked(issue: Issue, name: str, remedy: str) fails { Error } {
+    let progress = checklist(issue.body)
+    let unchecked = progress.total - progress.checked
+    if issue.status != Status.Done || unchecked == 0 { return }
+    let items = if unchecked == 1 { "item" } else { "items" }
+    fail Error.new(.UncheckedItems, "$name has $unchecked unchecked task $items; check them first, or $remedy")
 }

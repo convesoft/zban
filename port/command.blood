@@ -1,6 +1,5 @@
 /// The command line (`ADR-CLI-AND-MCP`): turns arguments into operation requests, and results into
-/// output and an exit status. `init`, `create`, `delete` and `check --fix` parse but are not ported
-/// yet.
+/// output and an exit status.
 namespace zban
 
 /// What an option takes.
@@ -280,6 +279,22 @@ pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } 
     }
 }
 
+/// The request of a `create` command, with `-` for standard input as given.
+pub fn Arguments.create_request(arguments: Arguments) -> CreateRequest {
+    CreateRequest {
+        title: arguments.operands[0].clone()
+        issue_type: arguments.one("--type")
+        status: arguments.one("--status")
+        priority: arguments.one("--priority")
+        tags: arguments.all("--tag")
+        parent: arguments.one("--parent")
+        blocked_by: arguments.all("--blocked-by")
+        related: arguments.all("--related")
+        discovered_from: arguments.one("--discovered-from")
+        body: arguments.one("--body")
+    }
+}
+
 /// The request of a `list` command.
 pub fn Arguments.list_request(arguments: Arguments) -> ListRequest {
     ListRequest {
@@ -309,15 +324,20 @@ priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { E
         }
         first = text.0.clone()
         // Read before looking further, as the Rust version does: a failure here comes first.
-        let input: Option<str> = try { .Some(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?) } catch {
-            std.sys.IoError { kind, .. } => fail Error.new(.Io, "cannot read standard input: ${os_error(kind)}")
-            std.Malformed { .. } => fail Error.new(.Io, "cannot read standard input: stream did not contain valid UTF-8")
-        }
+        let input: Option<str> = .Some(read_text()?)
         match first {
             "--body" => request.body = input
             "--append" => request.append = input
             _ => request.handoff = input
         }
+    }
+}
+
+/// All of standard input.
+priv fn read_text() -> str needs { std.sys.Stdio } fails { Error } {
+    try { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? } catch {
+        std.sys.IoError { kind, .. } => fail Error.new(.Io, "cannot read standard input: ${os_error(kind)}")
+        std.Malformed { .. } => fail Error.new(.Io, "cannot read standard input: stream did not contain valid UTF-8")
     }
 }
 
@@ -394,6 +414,20 @@ priv fn execute(arguments: Arguments, mut json: bool) -> Reply
     }
     json = arguments.has("--json")
     match arguments.command {
+        "init" => {
+            let created = init(start, arguments.one("--prefix"))?
+            Reply { text: if json { std.json.encode(created) } else { initialized_text(created) } }
+        }
+        "create" => {
+            let request = arguments.create_request()
+            if request.body == .Some("-") { request.body = .Some(read_text()?) }
+            let issue = create(Project.discover(start)?, request)?
+            Reply { text: if json { std.json.encode(issue) } else { changed_line("Created", issue) } }
+        }
+        "delete" => {
+            let issue = delete(Project.discover(start)?, arguments.operands[0])?
+            Reply { text: if json { std.json.encode(issue) } else { changed_line("Deleted", issue) } }
+        }
         "list" => {
             let Listing { issues, warnings } = list(Project.discover(start)?, arguments.list_request())?
             if json { return Reply { text: std.json.encode(Listing { issues, warnings }) } }
@@ -405,8 +439,7 @@ priv fn execute(arguments: Arguments, mut json: bool) -> Reply
             Reply { text: show_text(issues, now()), warnings }
         }
         "check" => {
-            if arguments.has("--fix") { fail Error.new(.Usage, "`check --fix` is not ported to Blood yet") }
-            let checked = check(start)?
+            let checked = check(start, arguments.has("--fix"))?
             let failed = checked.has_errors()
             if json { return Reply { text: std.json.encode(checked), failed } }
             let cwd = std.path.resolve(".") catch { std.sys.IoError { .. } => "" }
@@ -421,7 +454,7 @@ priv fn execute(arguments: Arguments, mut json: bool) -> Reply
             serve_mcp(start)?
             Reply { text: "" }
         }
-        _ => fail Error.new(.Usage, "`${arguments.command}` is not ported to Blood yet")
+        _ => fail unknown_command(arguments.command)
     }
 }
 

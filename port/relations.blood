@@ -259,6 +259,31 @@ priv fn edges_of(issue: Issue) -> Vec<Reference> {
     edges
 }
 
+/// The other issues that name `id` in any relation, sorted by ID. An issue whose ID names two
+/// files counts too.
+pub fn Graph.referrers(graph: Graph, id: str) -> Vec<str> {
+    let referrers: Vec<str> = []
+    for file in graph.files {
+        if file.id is .Some(other) && file.issue is .Some(issue) {
+            if other == id || !references_of(issue).any({ reference => reference.target == id }) { continue }
+            referrers.push(other.clone())
+        }
+    }
+    referrers.sort()
+    referrers.dedup()
+    referrers
+}
+
+/// Checks the relations of a new `issue`, which has no ID yet, as `Graph.check` does.
+pub fn Graph.check_new(graph: Graph, issue: Issue) fails { Error } {
+    for reference in references_of(issue) { graph.check_target(reference)? }
+    // Nothing refers to a new issue, so it cannot close a cycle.
+    let chain = chain_above(graph, "", issue, .None)
+    for blocker in issue.blocked_by {
+        if chain.contains(blocker) { fail blocked_by_ancestor("the new issue", blocker) }
+    }
+}
+
 /// Checks the relations that an update gives issue `id` (`REQ-RELATIONS`): `before` is the issue
 /// as loaded and `after` as the request leaves it. Only what the request adds is checked, so
 /// problems already in the project do not block unrelated changes (`REQ-DAMAGED-DATA`).
@@ -271,14 +296,10 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
     for reference in references_of(before) { known.insert(reference.name()) }
     for reference in references_of(after) {
         if known.contains(reference.name()) { continue }
-        let Reference { key, target } = reference
-        if target == id { fail Error.new(.InvalidReference, "`$key` names $target, the issue itself") }
-        let _ = graph.resolve(target) catch {
-            e => {
-                if e.code != .NotFound { fail e }
-                fail Error.new(.InvalidReference, "`$key` names $target, which does not exist")
-            }
+        if reference.target == id {
+            fail Error.new(.InvalidReference, "`${reference.key}` names $id, the issue itself")
         }
+        graph.check_target(reference)?
     }
     let new_blocker = after.blocked_by.any({ blocker => !known.contains("blocked_by $blocker") })
     if before.parent == after.parent && !new_blocker { return }
@@ -286,6 +307,17 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
     let order = graph.listing()
     check_cycles(graph, id, known, after)?
     check_blocked_by_ancestor(graph, order, id, before, after)?
+}
+
+/// Fails unless `reference` names one readable issue.
+priv fn Graph.check_target(graph: Graph, reference: Reference) fails { Error } {
+    let _ = graph.resolve(reference.target) catch {
+        e => {
+            if e.code != .NotFound { fail e }
+            let Reference { key, target } = reference
+            fail Error.new(.InvalidReference, "`$key` names $target, which does not exist")
+        }
+    }
 }
 
 /// Fails when an edge that issue `id` gains closes a cycle through `parent` and `blocked_by`.
@@ -375,12 +407,16 @@ priv fn refuse_ancestor(
     for blocker in now.blocked_by {
         if !chain.contains(blocker) { continue }
         if !(old_chain.contains(blocker) && then.blocked_by.contains(blocker)) {
-            fail Error.new(
-                .Cycle,
-                "$subject would be blocked by $blocker, one of its own ancestors, which cannot close before it",
-            )
+            fail blocked_by_ancestor(subject, blocker)
         }
     }
+}
+
+priv fn blocked_by_ancestor(subject: str, blocker: str) -> Error {
+    Error.new(
+        .Cycle,
+        "$subject would be blocked by $blocker, one of its own ancestors, which cannot close before it",
+    )
 }
 
 /// Adds a `related` link from issue `id`, in the state `issue`, to `other`, unless either issue

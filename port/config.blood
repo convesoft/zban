@@ -67,9 +67,7 @@ pub fn Config.parse(text: str) -> Config fails { ConfigError } {
     match prefix {
         .Some(.Text(value)) => {
             if !is_valid_prefix(value) {
-                fail ConfigError {
-                    message: "invalid prefix ${debug_text(value)}: use 1-$PREFIX_MAX_LEN lowercase ASCII letters or digits, starting with a letter"
-                }
+                fail ConfigError { message: invalid_prefix(value) }
             }
             Config { prefix: value.clone() }
         }
@@ -91,6 +89,11 @@ priv fn is_valid_prefix(value: str) -> bool {
         if !letter && (i == 0 || !is_digit_byte(b)) { return false }
     }
     true
+}
+
+/// The message for a prefix that `is_valid_prefix` refuses.
+priv fn invalid_prefix(value: str) -> str {
+    "invalid prefix ${debug_text(value)}: use 1-$PREFIX_MAX_LEN lowercase ASCII letters or digits, starting with a letter"
 }
 
 priv fn is_digit_byte(b: u8) -> bool { b >= '0' && b <= '9' }

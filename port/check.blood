@@ -1,4 +1,4 @@
-/// The integrity check (`REQ-CHECK`). It changes nothing.
+/// The integrity check (`REQ-CHECK`) and the repairs of `check --fix`.
 namespace zban
 
 /// One problem that `zban check` reports.
@@ -31,12 +31,22 @@ pub fn Checked.has_errors(checked: Checked) -> bool {
 
 /// Checks the project that `start` is in. The findings are ordered by path, then code. An invalid
 /// configuration is the only finding.
-pub fn check(start: str) -> Checked needs { std.sys.Fs } fails { Error } {
+///
+/// With `fix`, each misplaced file first moves into the directory that its status requires, unless
+/// that name is taken, and each leftover temporary file is deleted. The findings are those that
+/// remain.
+pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, Pause } fails { Error } {
     let root = find_root(start)?
     match move Project.try_open(root)? {
         .Ok(project) => {
             let Loaded { issues, temporary } = project.load()?
-            Checked { findings: findings(project, read_graph(project.prefix, issues), temporary) }
+            let files = read_files(project.prefix, issues)
+            if fix {
+                place_all(project, mut files)?
+                for path in temporary { delete_temporary(path)? }
+                temporary = []
+            }
+            Checked { findings: findings(project, Graph.new(files), temporary) }
         }
         .Err(message) => {
             Checked { findings: [Finding.new(config_path(root), Problem { code: .InvalidConfig, message })] }
@@ -44,11 +54,26 @@ pub fn check(start: str) -> Checked needs { std.sys.Fs } fails { Error } {
     }
 }
 
-priv fn findings(project: Project, graph: Graph, temporary: Vec<str>) -> Vec<Finding> needs { std.sys.Fs } {
+/// Moves each misplaced file and keeps `files` ordered by path.
+priv fn place_all(project: Project, mut files: Vec<IssueFile>) needs { std.sys.Fs, Pause } fails { Error } {
+    for i in 0..files.len() {
+        let .Some(issue) = files[i].issue else { continue }
+        let closed = issue.status.is_closed()
+        if closed == files[i].raw.archived { continue }
+        match move (try project.place(files[i].raw, closed)) {
+            .Ok(placed) => files[i].raw = placed
+            // The name is taken, and the finding remains.
+            .Err(e) => if e.code != .AmbiguousId { fail e }
+        }
+    }
+    files.sort_by { a, b => compare_paths(a.raw.path, b.raw.path) }
+}
+
+priv fn findings(project: Project, graph: Graph, temporary: Vec<std.path.OsPath>) -> Vec<Finding> needs { std.sys.Fs } {
     let found: Vec<Finding> = []
     for path in temporary {
         let message = "a temporary file that an interrupted write left behind; `zban check --fix` deletes it"
-        found.push(Finding.new(path, Problem { code: .TemporaryFile, message }))
+        found.push(Finding.new(path.to_str_lossy(), Problem { code: .TemporaryFile, message }))
     }
     for file in graph.files {
         for problem in file.problems { found.push(Finding.new(file.raw.path, problem)) }

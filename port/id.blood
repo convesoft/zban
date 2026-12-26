@@ -43,6 +43,13 @@ pub fn id_from_bits(prefix: str, bits: u32) -> str {
     id
 }
 
+/// A new random ID. Whether it is unused is for the caller to check.
+pub fn generate_id(prefix: str) -> str needs { std.sys.Random } fails { Error } {
+    let bits: u32 = 0
+    for byte in random_bytes(4)? { bits = (bits << 8) | byte.to_u32() }
+    id_from_bits(prefix, bits)
+}
+
 priv fn is_id_char(b: u8) -> bool {
     for i in 0..ID_ALPHABET.len() {
         if ID_ALPHABET.byte(i) == b { return true }
