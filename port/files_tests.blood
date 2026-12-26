@@ -14,7 +14,7 @@ priv layer CountingRandom(): std.sys.Random {
 }
 
 @derive(Copy, Eq)
-priv enum Call { Rename, SyncDir, SyncFile, WriteFile, Lock, Link, LinkAndCreate, List }
+priv enum Call { Rename, SyncDir, SyncFile, WriteFile, Lock, Link, List }
 
 /// Fails each `call` whose path ends with `path`. File descriptors carry no path.
 priv struct Fault {
@@ -54,14 +54,18 @@ priv layer FaultyFs(move fault: Fault): std.sys.Fs needs { std.sys.Fs } {
     }
     fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
         inject(fault, .Link, to.to_str_lossy())?
-        inject(fault, .LinkAndCreate, to.to_str_lossy())?
         std.sys.Fs.link_os(from, to)?
     }
-    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
-        if how is .CreateNew { inject(fault, .LinkAndCreate, "")? }
-        std.sys.Fs.open(path, how)?
-    }
     ..
+}
+
+/// Links through the file system under test, with the faults of `FaultyFs`. While linking, another
+/// program first writes `twin`, unless it is `""`.
+priv layer HardLink.Fs(move twin: str): HardLink needs { std.sys.Fs } {
+    fn link(from: str, to: str) fails { std.sys.IoError } {
+        if twin != "" { put(twin, "theirs")? }
+        std.sys.Fs.link_os(std.path.OsPath.from_str(from), std.path.OsPath.from_str(to))?
+    }
 }
 
 /// What another program does while a write pauses at a path that ends with `at`: it writes
@@ -236,6 +240,11 @@ priv fn place_result(project: Project, file: RawFile, archive: bool) -> str need
 
 priv fn create_result(project: Project, archive: bool, ids: Vec<str>) -> str
     needs { std.sys.Fs, std.sys.Random, Pause } {
+    provide { HardLink.Fs("") } { create_with_links(project, archive, ids) }
+}
+
+priv fn create_with_links(project: Project, archive: bool, ids: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Random, HardLink, Pause } {
     let drawn: u64 = 0
     try {
         let file = project.create_file<NotFound>(std.bytes.of_str("new"), archive) { =>
@@ -617,8 +626,8 @@ test "create links a complete file into place and never takes a used name" {
 }
 
 test "create renames under the lock only where hard links are unsupported" {
-    // `Denied` with a writable directory is what `EPERM` looks like through `std.sys.Fs`.
-    let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS), .Denied]
+    let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
+    if std.os.target() is .Linux { kinds.push(.Other(std.os.EPERM)) }
     for kind in kinds {
         provide { std.sys.MemFs, CountingRandom, Pause.Off } {
             let project = sample()?
@@ -630,10 +639,32 @@ test "create renames under the lock only where hard links are unsupported" {
     }
 }
 
+test "create draws again when the other directory takes the ID during a refused link" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .Link, kind: .Other(std.os.ENOTSUP) }) } {
+            provide { HardLink.Fs("$HOME/archive/n.md") } {
+                assert create_with_links(project, false, ["n", "m"]) == "$HOME/m.md"
+            }
+        }
+        assert state()? == "a.md=old a, b.md=old b, m.md=new, archive/c.md=old c, archive/n.md=theirs"
+    }
+}
+
+test "creating the first archived issue syncs the directory that holds the archive" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = prepare(.FirstClose)?
+        provide { FaultyFs(Fault { call: .SyncDir, path: ".zban", kind: .Other(std.os.EIO) }) } {
+            assert create_result(project, true, ["n"])
+                == "io: created $HOME/archive/n.md, but cannot sync $HOME: $EIO_TEXT. A power loss may undo the change. $ADVICE"
+        }
+    }
+}
+
 test "create reports a refused hard link" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
-        provide { FaultyFs(Fault { call: .LinkAndCreate, kind: .Denied }) } {
+        provide { FaultyFs(Fault { call: .Link, kind: .Denied }) } {
             assert create_result(project, false, ["n"]) == "io: $HOME/n.md: Permission denied (os error 13)"
         }
         provide { FaultyFs(Fault { call: .Link, kind: .Other(std.os.EIO) }) } {
@@ -670,7 +701,7 @@ priv fn perform(scenario: Scenario, project: Project) -> bool
         .Batch => !update_result(project, batch()).starts_with("io: ")
         .FirstClose => !update_result(project, [change_of("a", false, true)]).starts_with("io: ")
         .Create => create_result(project, true, ["n"]) == "$HOME/archive/n.md"
-        .CreateWithoutLinks => provide { FaultyFs(Fault { call: .Link, kind: .Denied }) } {
+        .CreateWithoutLinks => provide { FaultyFs(Fault { call: .Link, kind: .Other(std.os.ENOTSUP) }) } {
             create_result(project, true, ["n"]) == "$HOME/archive/n.md"
         }
     }
@@ -787,7 +818,9 @@ test "a real update takes real locks and keeps the file's permissions" {
             assert loaded.issues.len() == 1 && loaded.issues[0].bytes == std.bytes.of_str("old a")
             let change = Change { file: loaded.issues[0].clone(), bytes: std.bytes.of_str("new a"), archive: true }
             assert update_result(project, [change]) == "$dir/archive/a.md new a"
-            assert create_result(project, false, ["a", "n"]) == "$dir/n.md"
+            provide { std.os.Libc, HardLink.Os } {
+                assert create_with_links(project, false, ["a", "n"]) == "$dir/n.md"
+            }
         }
         let mode: u16 = std.sys.Fs.stat("$dir/archive/a.md")?.mode
         assert mode & 511 == 416

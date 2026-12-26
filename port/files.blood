@@ -79,6 +79,24 @@ priv struct Listed {
     kind: std.sys.FileKind
 }
 
+/// Hard links with the exact error, because `std.sys.Fs` reports both `EPERM` and `EACCES` as
+/// `Denied` and only `EPERM` may lead to the fallback of `ADR-CREATE-WITHOUT-HARD-LINKS`.
+pub service HardLink {
+    fn link(from: str, to: str) fails { std.sys.IoError };
+}
+
+/// Calls the C library. Reports `EPERM` as `.Other`.
+pub layer HardLink.Os(): HardLink needs { std.os.Libc } {
+    fn link(from: str, to: str) fails { std.sys.IoError } {
+        try { std.os.link(from, to)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EPERM { fail std.sys.io(.Other(code), to) }
+                fail std.sys.io_of(code, to)
+            }
+        }
+    }
+}
+
 /// Finds the project whose `.zban/config.toml` is nearest above `start`.
 pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Error } {
     let top: str = try {
@@ -211,14 +229,14 @@ pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
 /// `.zban/archive/`. The complete file is hard linked into place, which fails rather than
 /// replacing a file (`ADR-CREATE-WITHOUT-HARD-LINKS`).
 pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, next_id: () -> str fails E)
-    -> RawFile needs { std.sys.Fs, std.sys.Random, Pause } fails { Error, E } {
+    -> RawFile needs { std.sys.Fs, std.sys.Random, HardLink, Pause } fails { Error, E } {
     let dir = if archive { project.archive_dir() } else { project.dir() }
     let other = if archive { project.dir() } else { project.archive_dir() }
     if archive { make_dir(dir)? }
     let path: str = ""
     {
         // The temporary name goes before the directory is synced.
-        let staged = Staged { path: stage(dir, bytes)? }
+        let staged = Staged { path: stage(dir, bytes, 0)? }
         defer discard(staged)
         for _ in 0..MAX_ATTEMPTS {
             let name = "${next_id()?}.md"
@@ -246,9 +264,8 @@ priv fn replace_files(project: Project, changes: Vec<Change>, moves: Vec<u64>) -
     let staged: Vec<Staged> = []
     defer discard_all(staged)
     for change in changes {
-        staged.push(Staged { path: stage(parent_dir(change.file.path), change.bytes)? })
-        // A failure to keep the permissions is not worth failing for.
-        keep_mode(change.file.path, staged[staged.len() - 1].path)
+        let path = change.file.path.clone()
+        staged.push(Staged { path: stage(parent_dir(path), change.bytes, mode_of(path))? })
     }
     let replaced: Vec<str> = []
     let failed: Option<PathFailure> = .None
@@ -352,13 +369,12 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 /// `twin` is taken. Where the file system has no hard links, it checks both names and renames
 /// under the exclusive lock, so that no other zban process takes the name in between.
 priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -> bool
-    needs { std.sys.Fs, std.sys.Random } fails { Error } {
+    needs { std.sys.Fs, HardLink } fails { Error } {
     if is_taken(twin) { return false }
-    let from = std.path.OsPath.from_str(staged.path)
-    let linked = try std.sys.Fs.link_os(from, std.path.OsPath.from_str(target))
+    let linked = try HardLink.link(staged.path, target)
     let .Err(refused) = linked else { return true }
     if refused.kind is .Exists { return false }
-    if !is_link_unsupported(refused.kind, parent_dir(target)) { fail Error.io(target, refused.kind) }
+    if !is_link_unsupported(refused.kind) { fail Error.io(target, refused.kind) }
     let lock = lock_project(project, .Exclusive)?
     defer std.sys.Fs.close_quiet(move lock)
     if is_taken(target) || is_taken(twin) { return false }
@@ -367,28 +383,14 @@ priv fn add_file(project: Project, mut staged: Staged, target: str, twin: str) -
     true
 }
 
-/// Whether a hard link in `dir` failed because the file system has none: unsupported, or `EPERM`
-/// on Linux. `std.sys.Fs` reports both `EPERM` and `EACCES` as `Denied`. Both names are in `dir`,
-/// so a permission that refuses the link with `EACCES` also refuses a new file there. When `dir`
-/// still accepts a new file, only `EPERM` is left, except under a security module that has a
-/// separate rule for links.
-priv fn is_link_unsupported(kind: std.sys.IoKind, dir: str) -> bool
-    needs { std.sys.Fs, std.sys.Random } {
-    if is_unsupported(kind) { return true }
-    if !(kind is .Denied && std.os.target() is .Linux) { return false }
-    let probe = try {
-        let path = temporary_path(dir)?
-        std.sys.Fs.close_quiet(std.sys.Fs.open(path, .CreateNew)?)
-        path
-    } catch {
-        Error { .. } | std.sys.IoError { .. } => return false
-    }
-    let _ = try std.sys.Fs.remove(probe)
-    true
+/// Whether a hard link failed because the file system has none: unsupported, or `EPERM` on Linux.
+priv fn is_link_unsupported(kind: std.sys.IoKind) -> bool {
+    is_unsupported(kind) || (kind == .Other(std.os.EPERM) && std.os.target() is .Linux)
 }
 
-/// Writes `bytes` to a new temporary file in `dir` and syncs it. Returns its path.
-priv fn stage(dir: str, bytes: Vec<u8>) -> str
+/// Writes `bytes` to a new temporary file in `dir`, with permissions `mode` unless it is 0, and
+/// syncs it. Returns its path.
+priv fn stage(dir: str, bytes: Vec<u8>, mode: u32) -> str
     needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
     for _ in 0..MAX_ATTEMPTS {
         let path = temporary_path(dir)?
@@ -396,7 +398,7 @@ priv fn stage(dir: str, bytes: Vec<u8>) -> str
         match move opened {
             .Ok(fd) => {
                 errdefer { let _ = try std.sys.Fs.remove(path) }
-                write_synced(move fd, bytes, path)?
+                write_synced(move fd, bytes, mode, path)?
                 Pause.at(path)?
                 return path
             }
@@ -406,7 +408,8 @@ priv fn stage(dir: str, bytes: Vec<u8>) -> str
     fail Error.new(.Io, "found no unused temporary name in $dir in $MAX_ATTEMPTS attempts")
 }
 
-priv fn write_synced(move fd: std.os.Fd, bytes: Vec<u8>, path: str) needs { std.sys.Fs } fails { Error } {
+priv fn write_synced(move fd: std.os.Fd, bytes: Vec<u8>, mode: u32, path: str)
+    needs { std.sys.Fs } fails { Error } {
     defer std.sys.Fs.close_quiet(move fd)
     try {
         std.sys.Fs.write_all(fd, bytes)?
@@ -414,6 +417,9 @@ priv fn write_synced(move fd: std.os.Fd, bytes: Vec<u8>, path: str) needs { std.
     } catch {
         e => fail Error.io(path, e.kind)
     }
+    // Through the open descriptor, since the umask can deny reopening the file. A failure to keep
+    // the permissions is not worth failing for.
+    if mode != 0 { let _ = try std.sys.set_file_mode(fd, mode) }
 }
 
 priv fn temporary_path(dir: str) -> str needs { std.sys.Random } fails { Error } {
@@ -434,16 +440,10 @@ priv fn discard_all(staged: Vec<Staged>) needs { std.sys.Fs } {
     for one in staged { discard(one) }
 }
 
-priv fn keep_mode(from: str, to: str) needs { std.sys.Fs } {
-    let _ = try {
-        let mode = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(from))?.mode
-        // An in-memory file system tracks no permissions and reports 0.
-        if mode != 0 {
-            let fd = std.sys.Fs.open(to, .Read)?
-            defer std.sys.Fs.close_quiet(move fd)
-            std.sys.set_file_mode(fd, mode.to_u32())?
-        }
-    }
+/// The permissions of `path`, or 0 when they are unknown, as in an in-memory file system.
+priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    if found is .Ok(stat) { stat.mode.to_u32() } else { 0 }
 }
 
 /// Opens `.zban/` and takes the advisory lock `how` on it, waiting for a conflicting holder.

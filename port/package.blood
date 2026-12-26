@@ -10,4 +10,6 @@ Package {
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
     ]
     caps: [.Fs, .Clock, .Random, .Env, .Stdio]
+    // For `HardLink.Os` alone.
+    ffi: Ffi {}
 }
