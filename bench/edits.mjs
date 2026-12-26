@@ -4,7 +4,8 @@
 //   node bench/edits.mjs [ROUNDS]
 //
 // It works in copies of HEAD. Every edit holds a new value, because Blood answers from its cache
-// when the code returns to an earlier state. A systemd scope per command counts the CPU time and
+// when the code returns to an earlier state. Both languages get all threads: by itself Blood
+// lowers its number of threads to fit the memory of the machine. A systemd scope per command counts the CPU time and
 // peak memory of all its processes together. Peak memory includes the file cache.
 
 import assert from 'node:assert/strict';
@@ -25,9 +26,13 @@ const EDITS = {
     rust: ['src/markdown.rs', 'pub(crate) fn joined(', (n) => `// ${n}\npub(crate) fn joined(`],
     blood: ['markdown.blood', 'pub fn joined(', (n) => `// ${n}\npub fn joined(`],
   },
-  'one Markdown test': {
-    rust: ['src/markdown.rs', 'assert_eq!(stored("a"), "a\\n");', (n) => `assert_eq!(stored("a"), "a\\n");\n        assert_eq!(stored("${n}"), "${n}\\n");`],
+  'new Markdown test': {
+    rust: ['src/markdown.rs', '    #[test]\n', (n) => `    #[test]\n    fn added_line_feed() {\n        assert_eq!(stored("${n}"), "${n}\\n");\n    }\n\n    #[test]\n`],
     blood: ['markdown_tests.blood', 'test "', (n) => `test "an added line feed" { assert stored("${n}") == "${n}\\n" }\n\ntest "`],
+  },
+  'inside a Markdown test': {
+    rust: ['src/markdown.rs', 'assert_eq!(stored("a"), "a\\n");', (n) => `assert_eq!(stored("a"), "a\\n");\n        assert_eq!(stored("${n}"), "${n}\\n");`],
+    blood: ['markdown_tests.blood', 'test "checklists and stored text follow the Rust version" {\n', (n) => `test "checklists and stored text follow the Rust version" {\n    assert stored("${n}") == "${n}\\n"\n`],
   },
   'joining body text': {
     rust: ['src/markdown.rs', '    let kept = body.trim_end();', (n) => `    if body == "${n}" {\n        return text;\n    }\n    let kept = body.trim_end();`],
@@ -50,6 +55,8 @@ const EDITS = {
 
 const SIDES = {
   rust: { root: path.join(scratch, 'rust'), test: ['cargo', 'test', '--locked'], count: countRust },
+  // The port has few tests that start zban, so its own counterpart is the tests inside the crate.
+  'rust, in-process tests': { root: path.join(scratch, 'rust-lib'), test: ['cargo', 'test', '--locked', '--lib'], count: countRust },
   blood: { root: path.join(scratch, 'blood/port'), test: ['blood', 'test'], count: countBlood },
 };
 
@@ -74,7 +81,7 @@ function measure(command, cwd) {
   const run = spawnSync(
     'systemd-run',
     ['--user', '--scope', '-q', `--unit=${unit}`, '-p', 'MemoryAccounting=yes', '-p', 'CPUAccounting=yes', 'sh', '-c', script, 'sh', ...command],
-    { cwd, encoding: 'utf8', maxBuffer: 2 ** 28 },
+    { cwd, encoding: 'utf8', maxBuffer: 2 ** 28, env: { ...process.env, BLOOD_JOBS: String(os.cpus().length) } },
   );
   const wall = Number(process.hrtime.bigint() - start) / 1e9;
   assert.equal(run.status, 0, `${command.join(' ')} in ${cwd}\n${run.stdout.slice(-3000)}\n${run.stderr.slice(-3000)}`);
@@ -99,7 +106,7 @@ const cell = (runs, key, digits) => {
 };
 
 try {
-  for (const name of ['rust', 'blood']) {
+  for (const name of ['rust', 'rust-lib', 'blood']) {
     const directory = path.join(scratch, name);
     fs.mkdirSync(directory);
     execFileSync('tar', ['-x', '-C', directory], {
@@ -116,12 +123,12 @@ try {
     console.log(`| first run in a new checkout, 1 run | ${name} | ${first.wall.toFixed(1)} | ${first.cpu.toFixed(1)} | ${first.memory.toFixed(0)} | ${ran} | ${cached} |`);
   }
   for (const [label, changes] of Object.entries(EDITS)) {
-    const runs = { rust: [], blood: [] };
+    const runs = Object.fromEntries(Object.keys(SIDES).map((name) => [name, []]));
     // Untimed, so that no run also pays for undoing the previous edit.
     for (const side of Object.values(SIDES)) measure(side.test, side.root);
     for (let round = 0; round < rounds; round++) {
-      for (const name of round % 2 ? ['blood', 'rust'] : ['rust', 'blood']) {
-        const restore = edit(name, changes[name], `n${process.pid}x${serial}`, serial);
+      for (const name of round % 2 ? Object.keys(SIDES).reverse() : Object.keys(SIDES)) {
+        const restore = edit(name, changes[name === 'blood' ? 'blood' : 'rust'], `n${process.pid}x${serial}`, serial);
         const run = measure(SIDES[name].test, SIDES[name].root);
         const counts = SIDES[name].count(run.output);
         assert.ok(counts.ran + counts.cached > 0, run.output);
