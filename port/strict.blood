@@ -1,6 +1,7 @@
 /// Proposed replacement for `header.blood`, not used yet. A strict subset of YAML: `key: value`
-/// lines, and lists as `- item` lines below a key or as `[a, b]`. All lines below an unknown
-/// key, up to the next key, are kept as text and never read.
+/// lines, and lists as `- item` lines below a key or as `[a, b]`. Below an unknown key, blank
+/// lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept
+/// as text and not checked. Any other line that is no `key: value` is refused.
 namespace zban
 
 priv fn refusal(line: u64, what: str) -> HeaderError {
@@ -18,23 +19,36 @@ pub fn parse_strict(text: str, first_line: u64, known: (str) -> bool) -> Vec<Ent
     let lines = (if text.ends_with("\n") { text[0..text.len() - 1] } else { text }).clone()
     for raw in lines.split("\n") {
         let line = if raw.ends_with("\r") { raw[0..raw.len() - 1] } else { raw }
-        if line.contains("\r") { fail refusal(number, "remove the carriage return") }
         let content = trim_blanks(line)
         let is_unknown = !entries.is_empty() && !known(entries[entries.len() - 1].key)
+        let is_indented = line.starts_with(" ") || line == "-" || line.starts_with("- ")
+        // A closing bracket may end a value that an unknown key started.
+        let is_opaque = content.is_empty() || content.starts_with("#") || is_indented
+            || line.starts_with("]") || line.starts_with("}")
+        if is_unknown && is_opaque {
+            entries[entries.len() - 1].text.push("$raw\n")
+            number += 1
+            continue
+        }
+        for c in line.chars() {
+            if needs_escape(c) { fail refusal(number, "remove the control character") }
+        }
         if content.is_empty() || content.starts_with("#") {
-            if is_unknown { entries[entries.len() - 1].text.push("$line\n") }
-        } else if line.starts_with(" ") || line == "-" || line.starts_with("- ") {
+            number += 1
+            continue
+        }
+        if is_indented {
             if entries.is_empty() { fail refusal(number, "start with `key: value`") }
             let last = entries.len() - 1
-            if !is_unknown {
-                if !open || !content.starts_with("- ") { fail refusal(number, "expected `key: value` or `- item`") }
-                let column = line.find("-") ?? 0
-                if items.is_empty() { indent = column }
-                if column != indent { fail refusal(number, "indent all items of a list the same") }
-                items.push(read_scalar(trim_blanks(content[2..]), number)?)
-                entries[last].value = Node.Sequence(items.clone())
+            if !open || !content.starts_with("- ") { fail refusal(number, "expected `key: value` or `- item`") }
+            let column = line.find("-") ?? 0
+            if items.is_empty() { indent = column }
+            if column != indent || line[0..column].contains("\t") {
+                fail refusal(number, "indent all items of a list with the same spaces")
             }
-            entries[last].text.push("$line\n")
+            items.push(read_scalar(trim_blanks(content[2..]), number)?)
+            entries[last].value = Node.Sequence(items.clone())
+            entries[last].text.push("$raw\n")
         } else {
             let colon = line.find(":") ?? line.len()
             let key = line[0..colon].clone()
@@ -48,7 +62,7 @@ pub fn parse_strict(text: str, first_line: u64, known: (str) -> bool) -> Vec<Ent
             open = value.is_empty() || value.starts_with("#")
             items = []
             let node = if !known(key) { Node.Mapping } else { read_value(value, number)? }
-            entries.push(Entry { key, value: node, text: "$line\n" })
+            entries.push(Entry { key, value: node, text: "$raw\n" })
         }
         number += 1
     }

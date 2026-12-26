@@ -32,7 +32,7 @@ test "the strict format refuses the rest with a line and a way out" {
 }
 
 test "lines below an unknown key are kept up to the next key" {
-    for block in ["notes: |\n  text\n  # kept\n", "notes: |+\n  text\n\n\n", "notes: >-\n  a\n # b\n\n  c\n"] {
+    for block in ["notes: |\n  text\n  # kept\n", "notes: |+\n  text\n\n\n", "notes: >-\n  a\n # b\n\n  c\n", "notes: |\r\n  a\r\n  # b\r\n", "notes: |\n  a\rb\n", "notes: [\n  a,\n]\n"] {
         for after in ["", "status: todo\n"] {
             let entries = parse_strict("title: a\n$block$after", 2) { key => is_known_key(key) }?
             assert entries[1].text == block
@@ -42,9 +42,17 @@ test "lines below an unknown key are kept up to the next key" {
 
 test "the strict format refuses what YAML reads in another way" {
     assert strict_message("title: hello\t# comment\n") == "line 2: put the value in double quotes"
-    assert strict_message("tags:\n  - one\n    - two\n") == "line 4: indent all items of a list the same"
+    assert strict_message("tags:\n  - one\n    - two\n") == "line 4: indent all items of a list with the same spaces"
     assert strict_message("tags: [a # note, b]\n") == "line 2: write this list as `- item` lines"
-    assert strict_message("title: a\rstatus: done\n") == "line 2: remove the carriage return"
+    assert strict_message("title: a\rstatus: done\n") == "line 2: remove the control character"
+    assert strict_message("title: x\0y\n") == "line 2: remove the control character"
+    assert strict_message("title: \u{feff}one\n") == "line 2: remove the control character"
+    assert strict_message("tags:\n  - one\n \t- two\n") == "line 4: indent all items of a list with the same spaces"
+}
+
+/// Pieces of YAML that the generated headers combine.
+priv fn yaml_parts() -> Vec<str> {
+    ["", "a", " ", "  ", "\t", "#", " #", "-", "- ", "-\t", ":", ": ", ",", ", ", "[", "]", "{", "}", "\"", "'", "''", "\\n", "\\", "?", "? ", "&b", "*b", "!", "|", ">", "%", "@", "`", "~", "1", "\u{a0}", "\u{2028}", "\n", "\n  ", "\n    ", "\n- ", "\n  - b", "\n    - c", "\n# c", "\nstatus: x", "\0", "\u{feff}", "\u{85}", "\r", "\r\n", "\n \t- d", "\n]", "\n}"]
 }
 
 /// Whether both parsers read `text` the same, when the strict one accepts it. Counts those.
@@ -63,10 +71,10 @@ priv fn agrees(text: str, mut accepted: u64) -> bool {
 }
 
 test "whatever the strict format accepts reads the same as with the full parser" {
-    let parts: Vec<str> = ["", "a", " ", "  ", "\t", "#", " #", "-", "- ", "-\t", ":", ": ", ",", ", ", "[", "]", "{", "}", "\"", "'", "''", "\\n", "\\", "?", "? ", "&b", "*b", "!", "|", ">", "%", "@", "`", "~", "1", "\u{a0}", "\u{2028}", "\n", "\n  ", "\n    ", "\n- ", "\n  - b", "\n    - c", "\n# c", "\nstatus: x"]
     let shapes: Vec<(str, str)> = [("title: ", ""), ("title: x", "y"), ("title: \"", "\""), ("title: '", "'"), ("tags: [", "]"), ("tags: [x", ", z]"), ("tags:", ""), ("tags:\n  - x", ""), ("tags:\n- ", "\n- z")]
     let accepted: u64 = 0
     let wrong: Vec<str> = []
+    let parts = yaml_parts()
     for shape in shapes {
         for one in parts {
             for two in parts {
@@ -78,4 +86,26 @@ test "whatever the strict format accepts reads the same as with the full parser"
     let shown: u64 = if wrong.len() < 25 { wrong.len() } else { 25 }
     assert "${wrong.len()}: ${std.text.join(wrong.slice(0, shown), "  ")}" == "0: "
     assert accepted > 1000
+}
+
+test "a value of an unknown key is kept or refused, never lost or read as another key" {
+    let shapes: Vec<(str, str)> = [("notes: ", ""), ("notes: x", "y"), ("notes: |\n  x", "\n  y"), ("notes: [\n  x", "\n  ]"), ("notes: \"x", "\n  y\"")]
+    let kept: u64 = 0
+    let wrong: Vec<str> = []
+    let parts = yaml_parts()
+    for shape in shapes {
+        for one in parts {
+            for two in parts {
+                let text = "title: a\n${shape.0}$one$two${shape.1}\npriority: low\n"
+                // The full parser counts a lone carriage return as a line, but its lines end at LF.
+                if text.replace("\r\n", "").contains("\r") { continue }
+                // Values of unknown keys are not checked, so invalid ones may be accepted.
+                if (try parse_header(text, 2)) is .Err(_) { continue }
+                if !agrees(text, mut kept) { wrong.push(std.json.encode(text)) }
+            }
+        }
+    }
+    let shown: u64 = if wrong.len() < 25 { wrong.len() } else { 25 }
+    assert "${wrong.len()}: ${std.text.join(wrong.slice(0, shown), "  ")}" == "0: "
+    assert kept > 1000
 }

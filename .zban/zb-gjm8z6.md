@@ -8,9 +8,12 @@ created_at: 2026-12-26T21:44:52Z
 
 ## Problem
 
-`Project::add_file` in `src/store.rs` decides whether a name is taken with `fs::symlink_metadata(path).is_ok()`. Any error counts as "free", not only `NotFound`. Where the file system has no hard links, the rename that follows then replaces an existing issue file (`REQ-NO-LOST-UPDATES`, `ADR-CREATE-WITHOUT-HARD-LINKS`). Moving a file into or out of the archive uses the same check.
+`Project::add_file` in `src/store.rs` decides whether a name is taken with `fs::symlink_metadata(path).is_ok()`. `Project::destination` does the same before it moves a file into or out of the archive. Any error counts as "free", not only `NotFound`, and the rename that follows then replaces an existing issue file (`REQ-NO-LOST-UPDATES`).
 
-It needs a file system without hard links and a metadata error such as `EIO` on the same name, so it is rare. A review of the Blood port reproduced it there by injecting `EIO`. In Rust it follows from the code and is not reproduced yet. `is_taken` in `port/files.blood` copies the behaviour.
+- **Moving** a file, by closing or reopening an issue: on any file system.
+- **Creating** one: only where the file system has no hard links (`ADR-CREATE-WITHOUT-HARD-LINKS`).
+
+Both need a metadata error such as `EIO` on a name that is taken, so it is rare. Reviews of the Blood port reproduced both there by injecting `EIO`. In Rust it follows from the code and is not reproduced yet. `is_taken` in `port/files.blood` copies the behaviour.
 
 ## Tasks
 
