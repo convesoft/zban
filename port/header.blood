@@ -506,7 +506,6 @@ priv struct Scanner {
     tokens: Vec<Token>
     taken: u64
     started: bool
-    ended: bool
     /// The index at which a `:` may directly precede its value, after a quoted key.
     adjacent_value_at: u64
     simple_key_allowed: bool
@@ -531,7 +530,6 @@ priv fn Scanner.of(src: str) -> Scanner {
         tokens: []
         taken: 0
         started: false
-        ended: false
         adjacent_value_at: 0
         simple_key_allowed: true
         simple_keys: []

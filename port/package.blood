@@ -5,7 +5,6 @@ Package {
     entry: "zban.main"
     toolchain: "0.0.23"
     deps: [
-        Dep { name: "yaml", source: .Blood, caps: [] }
         Dep { name: "mcp", source: .Blood, caps: [] }
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
     ]
