@@ -20,7 +20,7 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 ## Steps, in order
 
 - [ ] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not.
-- [ ] **Loading.** Keep the exact bytes of file names, all problems of a file with their codes and warnings, and find a project whose configuration is damaged. `check`, `list`, `show` and `init` need these, and later steps build on them.
+- [ ] **Loading.** Keep the exact bytes of file names and of the `--directory` argument, all problems of a file with their codes and warnings, and find a project whose configuration is damaged. `check`, `list`, `show` and `init` need these, and later steps build on them.
 - [ ] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`. Own the lower case of `İ` and a final `Σ`, and compare it with Rust for every code point.
 - [ ] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Provide the hard link at the start of the program. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [ ] **MCP.** The five other tools.

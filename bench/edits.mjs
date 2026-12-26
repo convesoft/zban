@@ -81,7 +81,7 @@ function measure(command, cwd) {
   const run = spawnSync(
     'systemd-run',
     ['--user', '--scope', '-q', `--unit=${unit}`, '-p', 'MemoryAccounting=yes', '-p', 'CPUAccounting=yes', 'sh', '-c', script, 'sh', ...command],
-    { cwd, encoding: 'utf8', maxBuffer: 2 ** 28, env: { ...process.env, BLOOD_JOBS: String(os.cpus().length) } },
+    { cwd, encoding: 'utf8', maxBuffer: 2 ** 28, env: { ...process.env, CARGO_TARGET_DIR: path.join(cwd, 'target'), BLOOD_JOBS: String(os.cpus().length) } },
   );
   const wall = Number(process.hrtime.bigint() - start) / 1e9;
   assert.equal(run.status, 0, `${command.join(' ')} in ${cwd}\n${run.stdout.slice(-3000)}\n${run.stderr.slice(-3000)}`);
@@ -99,7 +99,10 @@ function edit(side, change, n, i) {
   return () => fs.writeFileSync(file, before);
 }
 
-const median = (values) => values.toSorted((a, b) => a - b)[(values.length - 1) >> 1];
+const median = (values) => {
+  const sorted = values.toSorted((a, b) => a - b);
+  return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+};
 const cell = (runs, key, digits) => {
   const values = runs.map((run) => run[key]);
   return `${median(values).toFixed(digits)} (${Math.min(...values).toFixed(digits)} to ${Math.max(...values).toFixed(digits)})`;

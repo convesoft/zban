@@ -49,8 +49,11 @@ function buildCheckout() {
   return path.join(checkout, 'target/debug/zban');
 }
 
-/** Everything below `root`: type, mode and content. Bytes that are not UTF-8 are kept as hex. */
-function snapshot(root) {
+/**
+ * Everything below `root`: type, mode and content. Bytes that are not UTF-8 are kept as hex. A
+ * large file is kept as its hash, taken after `normalize`, which cannot reach into a hash later.
+ */
+function snapshot(root, normalize) {
   const files = {};
   const visit = (directory) => {
     for (const name of fs.readdirSync(directory).sort()) {
@@ -66,12 +69,14 @@ function snapshot(root) {
         if (!(stat.mode & 0o400)) fs.chmodSync(file, 0o600);
         const bytes = fs.readFileSync(file);
         if (!(stat.mode & 0o400)) fs.chmodSync(file, stat.mode & 0o777);
+        const text = bytes.toString('utf8');
+        const isText = Buffer.from(text).equals(bytes);
         if (bytes.length > 2 ** 16) {
-          files[key] = [mode, { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }];
+          const sha256 = createHash('sha256').update(isText ? normalize(text) : bytes).digest('hex');
+          files[key] = [mode, { bytes: bytes.length, sha256 }];
           continue;
         }
-        const text = bytes.toString('utf8');
-        files[key] = [mode, Buffer.from(text).equals(bytes) ? text : { hex: bytes.toString('hex') }];
+        files[key] = [mode, isText ? text : { hex: bytes.toString('hex') }];
       }
     }
   };
@@ -263,7 +268,7 @@ async function observe(file, base, test) {
         : runCommand(file, cwd, step, generated),
     );
     // Generated IDs decide the names, and so the order, of the files.
-    steps.push({ files: snapshot(root) });
+    steps.push({ files: snapshot(root, normalize) });
   }
   if (test.loose) steps.forEach(loosen);
   let text = normalize(JSON.stringify(steps));

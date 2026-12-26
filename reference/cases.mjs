@@ -312,6 +312,11 @@ const project = [
 ));
 
 const session = (id, files, ...mcp) => test(`mcp/${id}`, files, { mcp });
+/** A call of `update_issue` that is `length` bytes long without its line feed. */
+const longUpdate = (length) => {
+  const line = (body) => JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'update_issue', arguments: { id: 'zb-aaaaaa', body } } });
+  return line('x'.repeat(length - line('').length));
+};
 const mcp = [
   session('handshake', PROJECT),
   session('tools', PROJECT, { method: 'tools/list', params: {} }),
@@ -329,6 +334,10 @@ const mcp = [
   session('update-fields', PROJECT, call('update_issue', { id: 'zb-aaaaaa', title: 'New', priority: 'high', add_tag: ['x'], remove_tag: ['cli'], add_related: ['zb-dddddd'] })),
   session('update-refused', PROJECT, call('update_issue', { id: 'zb-bbbbbb', status: 'done' }), call('update_issue', { id: 'zb-zzzzzz', status: 'todo' }), call('update_issue', { id: 'zb-aaaaaa', add_blocked_by: ['zb-bbbbbb'] }), call('update_issue', { id: 'zb-eeeeee', status: 'done' })),
   session('delete-and-check', PROJECT, call('delete_issue', { id: 'zb-dddddd' }), call('delete_issue', { id: 'zb-aaaaaa' }), call('check_issues', { fix: true })),
+  session('create-large-body', EMPTY, call('create_issue', { title: 'First' }), call('create_issue', { title: 'Second', blocked_by: ['$1'], body: 'x'.repeat(2 ** 17) })),
+  // Rust ignores a message of 16 MiB or more, counted with its line feed.
+  session('update-longest-message', PROJECT, { line: longUpdate(2 ** 24 - 1) }),
+  loose('mcp/odd-too-long-message', PROJECT, { mcp: [longUpdate(2 ** 24)] }),
   session('update-large-body', PROJECT, call('update_issue', { id: 'zb-aaaaaa', body: 'x'.repeat(5 * 2 ** 20) })),
   loose('mcp/odd-meta-null', PROJECT, { mcp: [{ method: 'tools/call', params: { name: 'update_issue', _meta: null, arguments: { id: 'zb-aaaaaa', status: 'draft' } } }] }),
   loose('mcp/odd-null-arguments', PROJECT, { mcp: [call('update_issue', null)] }),

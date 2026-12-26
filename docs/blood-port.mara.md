@@ -38,7 +38,7 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban.
 
-Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed lines, and exits with 0 when a client never initializes. `verify:cli` must list each accepted difference before the port is released.
+Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. `verify:cli` must list each accepted difference before the port is released.
 
 Own the lower case of `İ` and of a final `Σ`, which `std.text.lower` maps differently, so that searches keep their results (REQ-LIST-FILTERS).
 
