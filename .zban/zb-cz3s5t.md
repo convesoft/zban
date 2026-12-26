@@ -17,8 +17,8 @@ Decide whether zban can move from Rust to Blood. zban is the pilot for moving th
 
 ## Tasks
 
-- [ ] Run the test suite against any executable, and list the tests that only exercise Rust code
-- [ ] Compare two executables on output, exit codes and `.zban/` files, with `verify:cli`
+- [x] Run the test suite against any executable, and list the tests that only exercise Rust code
+- [x] Compare two executables on output, exit codes and `.zban/` files, with `verify:cli`
 - [ ] Trial in Blood: locked, crash-safe updates, YAML parsing, one MCP tool and all four release targets
 - [ ] Compare time, CPU, memory and tests rerun for the same edits in Rust and Blood
 - [ ] Interrogate the design, and draft the Mara decisions that the port changes
@@ -26,6 +26,6 @@ Decide whether zban can move from Rust to Blood. zban is the pilot for moving th
 
 ## Done when
 
-- [ ] The reference check passes for Rust against itself, and fails for a known defect
+- [x] The reference check passes for Rust against itself, and fails for a known defect
 - [ ] Each trial result names the command that produced it
 - [ ] The user has the plan and decides whether to continue
