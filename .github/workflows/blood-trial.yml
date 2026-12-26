@@ -90,6 +90,10 @@ jobs:
       - name: Run the Rust suite against the port
         if: ${{ !cancelled() }}
         run: |
-          (cd port && ./blood build zban.debug.main -o out/zban-debug)
-          ZBAN_BIN="$PWD/port/out/zban-debug" cargo test --locked --no-fail-fast --test suite -- \
-            --skip unknown_block_scalars_survive_an_update_in_indented_headers
+          for target in $TARGETS; do
+            # As in port/release.sh, because Rosetta lacks what Blood uses by default.
+            if [ "$target" = x86_64-apple-darwin ]; then export BLOOD_CPU=x86-64; fi
+            (cd port && MACOSX_DEPLOYMENT_TARGET=14.4 ./blood build --target "$target" zban.debug.main -o "out/zban-debug-$target")
+            ZBAN_BIN="$PWD/port/out/zban-debug-$target" cargo test --locked --no-fail-fast --test suite -- \
+              --skip unknown_block_scalars_survive_an_update_in_indented_headers
+          done

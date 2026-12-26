@@ -106,7 +106,11 @@ test "fix moves misplaced files and deletes temporary ones" {
         std.sys.Fs.write("/w/.zban/archive/zb-aaaaaa.md", raw_issue("zb-aaaaaa", "todo", "", "").bytes)?
         put("/w/.zban/.zban-0123456789abcdef.tmp", "partial")?
         put("/w/.zban/archive/.zban-0123456789abcdef.tmp", "partial")?
-        put("/w/.zban/notes.tmp", "mine")?
+        // Files of others: too short, without the prefix, and with another ending.
+        let others = ["notes.tmp", "a-long-report.tmp", ".zban-0123456789abcdef.txt"]
+        for name in others { put("/w/.zban/$name", "mine")? }
+        // A directory is no temporary file either.
+        std.sys.Fs.make_dir_all("/w/.zban/.zban-fedcba9876543210.tmp")?
         assert codes(check("/w", false)?, "zb-hhhhhh") == "misplaced" && codes(check("/w", false)?, ".tmp") == "temporary_file temporary_file"
         let fixed = check("/w", true)?
         assert codes(fixed, "zb-hhhhhh") == "" && codes(fixed, ".tmp") == ""
@@ -114,7 +118,8 @@ test "fix moves misplaced files and deletes temporary ones" {
             assert !std.sys.Fs.exists("$dir/.zban-0123456789abcdef.tmp")?
         }
         assert std.sys.Fs.read("/w/.zban/archive/zb-hhhhhh.md")? == misplaced.bytes
-        assert !std.sys.Fs.exists("/w/.zban/zb-hhhhhh.md")? && text_at("/w/.zban/notes.tmp") == "mine"
+        assert !std.sys.Fs.exists("/w/.zban/zb-hhhhhh.md")?
+        for name in others { assert text_at("/w/.zban/$name") == "mine" }
         // The name is taken, so the file stays and so does the finding.
         assert codes(fixed, "archive/zb-aaaaaa") == "duplicate_id misplaced"
     }

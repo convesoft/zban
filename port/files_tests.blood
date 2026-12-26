@@ -806,6 +806,41 @@ test "a failed init removes only the empty directory it created" {
     }
 }
 
+/// Puts another kind of entry in the place of `path` just before zban removes it: a file for the
+/// directory when a link fails, and a directory for the file after its last reading.
+priv layer SwappingFs(move path: str): std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        std.sys.Fs.remove_tree(path)?
+        put(path, "mine")?
+        fail std.sys.io(.Other(std.os.EIO), to.to_str_lossy())
+    }
+    fn read(name: str) -> Vec<u8> fails { std.sys.IoError } {
+        let bytes = std.sys.Fs.read(name)?
+        std.sys.Fs.remove(path)?
+        std.sys.Fs.make_dir_all(path)?
+        bytes
+    }
+    ..
+}
+
+test "another kind of entry in the place of a removed one stays" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
+        std.sys.Fs.make_dir_all("/i")?
+        provide { SwappingFs("/i/.zban") } {
+            assert init_result("/i") == "io: /i/.zban/config.toml: $EIO_TEXT"
+        }
+        assert text_at("/i/.zban") == "mine"
+        let project = sample()?
+        provide { SwappingFs("$HOME/a.md") } {
+            assert delete_result(project, file_of("a", false)) == "io: $HOME/a.md: Is a directory (os error 21)"
+        }
+        assert std.sys.Fs.stat("$HOME/a.md")?.kind is .Dir
+        let swapped = try delete_temporary(std.path.OsPath.from_str("$HOME/a.md"))
+        assert swapped is .Err(e) && e.message == "$HOME/a.md: Is a directory (os error 21)"
+        assert std.sys.Fs.stat("$HOME/a.md")?.kind is .Dir
+    }
+}
+
 test "init reports what a failed sync leaves" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/i")?

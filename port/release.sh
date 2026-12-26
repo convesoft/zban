@@ -20,10 +20,22 @@ case $target in
   aarch64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;
   *) echo "unknown target $target" >&2; exit 2 ;;
 esac
-./blood build --release --target "$target" -o "$dir/zban"
+# Both files get their names only when they are complete, so a failure leaves none, and a link with
+# such a name is replaced and not followed.
+new=$(mktemp -d "$dir/.release.XXXXXXXX")
+trap 'rm -rf "$new"' EXIT
+./blood build --release --target "$target" -o "$new/zban"
 
-# The test hook of port/debug.blood must not be in a release (ADR-DEBUG-PAUSE-POINT).
-if LC_ALL=C grep -aq ZBAN_TEST_ "$dir/zban"; then echo "$dir/zban holds a test hook" >&2; exit 1; fi
+# The test hook of port/debug.blood must not be in a release (ADR-DEBUG-PAUSE-POINT). grep exits
+# with 1 only when it read the whole file and found nothing.
+status=0
+LC_ALL=C grep -aq ZBAN_TEST_ "$new/zban" || status=$?
+case $status in
+  1) ;;
+  0) echo "the $target build holds a test hook" >&2; exit 1 ;;
+  *) echo "the $target build could not be searched for test hooks" >&2; exit 1 ;;
+esac
+
 home=$(dirname "$(readlink -f "$(command -v blood)")")
 {
   echo "zban contains parts of Blood's standard library and packages. Their licences follow."
@@ -36,4 +48,5 @@ home=$(dirname "$(readlink -f "$(command -v blood)")")
       cat /usr/share/doc/musl-dev/copyright
       ;;
   esac
-} > "$dir/THIRD-PARTY-NOTICES.txt"
+} > "$new/THIRD-PARTY-NOTICES.txt"
+mv -f "$new/zban" "$new/THIRD-PARTY-NOTICES.txt" "$dir/"
