@@ -11,7 +11,7 @@ priv fn created(request: CreateRequest) -> str
     } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
-priv fn deleted(id: str) -> str needs { std.sys.Fs, Removal } {
+priv fn deleted(id: str) -> str needs { std.sys.Fs, std.sys.Clock, Removal } {
     try { delete(Project.open("/w")?, id)?.path.clone() } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
@@ -88,7 +88,7 @@ priv layer BrokenRandom: std.sys.Random {
 
 // @mara verifies REQ-RELATIONS
 test "delete refuses an issue that another one names" {
-    provide { std.sys.MemFs, RemovalInFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, RemovalInFs } {
         put_project()?
         assert deleted("zb-aaaaaa") == "referenced: zb-aaaaaa is referenced by zb-bbbbbb; remove those relations first"
         // An issue whose ID names two files counts too.
@@ -102,7 +102,7 @@ test "delete refuses an issue that another one names" {
 
 // @mara verifies REQ-CHECK
 test "fix moves misplaced files and deletes temporary ones" {
-    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
         put_project()?
         let misplaced = raw_issue("zb-hhhhhh", "done", "", "")
         std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", misplaced.bytes)?
@@ -138,7 +138,7 @@ priv fn codes(checked: Checked, part: str) -> str {
 }
 
 test "fix stops at a file that it cannot delete or move" {
-    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
         put_project()?
         put("/w/.zban/.zban-0123456789abcdef.tmp", "")?
         provide { FaultyRemoval(Fault { call: .Remove, kind: .Denied }) } {

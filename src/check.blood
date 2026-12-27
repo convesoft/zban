@@ -36,7 +36,7 @@ pub fn Checked.has_errors(checked: Checked) -> bool {
 /// that name is taken, and each leftover temporary file is deleted. The findings are those that
 /// remain.
 // @mara implements REQ-CHECK
-pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, Pause, Removal } fails { Error } {
+pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock, Pause, Removal } fails { Error } {
     let root = find_root(start)?
     match move Project.try_open(root)? {
         .Ok(project) => {

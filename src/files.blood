@@ -77,6 +77,16 @@ priv const CONFIG: str = "config.toml"
 /// exhaust this.
 priv const MAX_ATTEMPTS: u64 = 100
 
+/// How many entries a load times together, so that one stray delay seldom counts.
+priv const TIMED_FILES: u64 = 8
+
+/// Entries that took longer came from the disk and not from memory (`ADR-READ-AHEAD`).
+priv const SLOW_READS_NS: u64 = 240_000
+
+/// How many entries after slow ones the system is asked to read at once. Never on macOS, where Blood
+/// has no such request.
+priv const ADVISED_FILES: u64 = 64
+
 /// Permission bits of a new file before the umask, `0666`.
 priv const NEW_FILE_MODE: u32 = 438
 
@@ -228,9 +238,10 @@ pub fn Project.archive_dir(project: Project) -> str { std.path.join(project.dir(
 
 /// Reads every issue file under one shared lock on `.zban/`, held from listing the directories
 /// to the last read, so that it never overlaps a rename (`ADR-WRITE-LOCK`). `unreadable` holds
-/// the operating system's error, without the path.
+/// the operating system's error, without the path. After slow reads, the next files are advised.
 // @mara implements ADR-WRITE-LOCK
-pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
+// @mara implements ADR-READ-AHEAD
+pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs, std.sys.Clock } fails { Error } {
     let issues: Vec<RawFile> = []
     let temporary: Vec<std.path.OsPath> = []
     {
@@ -240,12 +251,22 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Err
         let entries = list_directory(project.dir(), false)?
         entries.append_move(list_directory(project.archive_dir(), true)?)
         entries.sort_by { a, b => compare_paths(a.raw.view_of(), b.raw.view_of()) }
-        for entry in entries {
+        let advised: u64 = 0
+        let start = std.sys.Clock.now()
+        for i in 0..entries.len() {
+            let entry: view Listed = entries[i]
             if entry.name.ends_with(".md") && is_issue_kind(entry) {
                 issues.push(read_listed(entry))
             } else if is_temporary_file(entry) {
                 temporary.push(entry.raw.clone())
             }
+            if (i + 1) % TIMED_FILES != 0 { continue }
+            let now = std.sys.Clock.now()
+            if i >= advised && now > start + SLOW_READS_NS && !(std.os.target() is .MacOs) {
+                advised = std.num.min(i + 1 + ADVISED_FILES, entries.len())
+                for next in i + 1..advised { advise(entries[next]) }
+            }
+            start = now
         }
     }
     Loaded { issues, temporary }
@@ -803,6 +824,19 @@ priv fn list_directory(dir: str, archived: bool) -> Vec<Listed> needs { std.sys.
         .Err(e) => if !(archived && e.kind is .NotFound) { fail Error.io(dir, e.kind) }
     }
     out
+}
+
+/// Asks the system to start reading an issue file. Only a hint: the later read reports any error.
+/// Another program may have put a pipe or a link in the place of the file since it was listed. Opening
+/// a pipe would take its writer away from the read, so the kind is checked again.
+priv fn advise(entry: Listed) needs { std.sys.Fs } {
+    if !(entry.kind is .File) || !entry.name.ends_with(".md") { return }
+    try {
+        if !(std.sys.Fs.stat_os(entry.raw)?.kind is .File) { return }
+        let fd = std.sys.Fs.open_os(entry.raw, .ReadNonBlock)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if std.sys.Fs.native_fd(fd) is .Some(_) { std.sys.advise_file(fd.borrow(), 0, 0, .WillNeed)? }
+    } catch { _ => {} }
 }
 
 priv fn read_listed(entry: Listed) -> RawFile needs { std.sys.Fs } {
