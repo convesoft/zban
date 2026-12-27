@@ -38,13 +38,13 @@ threads, first in a new worktree, then again after an edit.
 
 | Name | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `test` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | @T1@ | 162 and 117 | None. Results go to the terminal. |
-| `check` | `pnpm run check`: `blood check`, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | @C1@ | None | None |
-| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | @A1@ | None | None |
-| `verify:contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | @V1@ | 162 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
-| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | @R1@ | 462 | One JSON array of `{id, expected, actual}` on stdout. |
-| `verify:guards` | `pnpm run verify:guards [PATTERN]`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | @G1@ | 47 guards | None |
-| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | @B1@ | None | None. Markdown tables go to the terminal. |
+| `test` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 162 and 117 | None. Results go to the terminal. |
+| `check` | `pnpm run check`: `blood check`, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
+| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
+| `verify:contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 162 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
+| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
+| `verify:guards` | `pnpm run verify:guards [PATTERN]`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, about 30 s for each guard | 47 guards | None |
+| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
 
 - Run Blood only through `scripts/blood`, such as `scripts/blood check`. It keeps one store
   per checkout, so worktrees do not wait for each other. `scripts/blood build` writes

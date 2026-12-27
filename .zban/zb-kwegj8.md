@@ -51,7 +51,9 @@ Static Linux release at 623bb28 against Rust, `pnpm run benchmark:cli`, 10,000 i
 | `check` | 253 ms | 189 ms |
 | `update --append` | 266 ms | 192 ms |
 
-Memory is about equal, 51 to 55 MB. The program has 1.3 MB instead of 5.8 MB.
+Against the published Rust 1.0.0, the migrated program at 666a5fa takes 191 instead of 347 ms for `list`, 335 instead of 371 for the search, 180 instead of 329 for `show`, 189 instead of 344 for `check` and 173 instead of 337 for `update`. The Rust column above is a build of the last Rust source, which is newer than 1.0.0.
+
+Memory is about equal, 51 to 56 MB. The program has 1.3 MB instead of 5.8 MB.
 
 ## Trial use on 2026-12-27
 

@@ -22,7 +22,7 @@ created_at: 2026-12-27T00:30:45Z
 
 ## Done when
 
-- [ ] All registered commands pass, and CI is green on Linux, apart from the required check that the user removes.
+- [x] All registered commands pass, and CI is green on Linux, apart from the required check that the user removes.
 - [ ] The tests and the comparison pass on a Mac.
 - [ ] The dry run of `release.yml` passes.
 
@@ -31,3 +31,5 @@ created_at: 2026-12-27T00:30:45Z
 - Blood reads every `.blood` file below `package.blood`. At the root of the repository that would include `node_modules/` and nested worktrees, so the whole package is in `src/`.
 - The ruleset "Protect main" requires "Test (minimum Rust version)", which has no purpose any more. Only the user changes it.
 - The dry run of `release.yml` runs only on `main` or `release/*`, so it follows the merge.
+
+- Checked on 666a5fa: every registered command, the first four in fresh clones, and all CI jobs on Linux. All 47 broken guards were caught.
