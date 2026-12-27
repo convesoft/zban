@@ -233,8 +233,9 @@ priv layer TraceFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs n
     ..
 }
 
-/// Logs what a load opens ahead of its turn, reads and closes. The open of `b.md` fails, and
-/// another program removes `d.md` right after its open.
+/// Logs what a load opens ahead of its turn, reads and closes. The open of `b.md` fails. Another
+/// program puts a link in the place of `c.md` before it is opened, and removes `d.md` right after its
+/// open.
 priv layer AheadFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs needs { std.sys.Fs } {
     fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
         let name = leaf(path.to_str_lossy())
@@ -245,7 +246,12 @@ priv layer AheadFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs n
         fd
     }
     fn read_into_os(path: std.path.OsPath, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
-        trace(log, "read ${leaf(path.to_str_lossy())}")
+        let name = leaf(path.to_str_lossy())
+        trace(log, "read $name")
+        if name == "8.md" {
+            std.sys.Fs.remove("$HOME/c.md")?
+            std.sys.Fs.symlink("$HOME/1.md", "$HOME/c.md")?
+        }
         std.sys.Fs.read_into_os(path, mut into)?
     }
     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
@@ -397,22 +403,24 @@ test "load reads issues in path order and lists temporary files" {
 test "slow reads open the next files early, one at a time, and change no other result" {
     let timed = ""
     for i in 1..9 { timed.push("read $i.md\n") }
-    let rest = "read b.md\nread d.md\nclose\n"
+    let rest = "read b.md\nread c.md\nread d.md\nclose\n"
     for is_slow in [false, true] {
+        let is_ahead = is_slow && !(std.os.target() is .MacOs)
         provide { std.sys.MemFs, std.sys.Clock.Test } {
             std.sys.Clock.Test.set_step(std.time.millis(if is_slow { 1 } else { 0 }))
             std.sys.Fs.make_dir_all("$HOME/dir.md")?
             put("$HOME/config.toml", "")?
             for i in 1..9 { put("$HOME/$i.md", "old $i")? }
-            for name in ["b", "d"] { put("$HOME/$name.md", "old $name")? }
+            for name in ["b", "c", "d"] { put("$HOME/$name.md", "old $name")? }
             let log = std.sync.Shared.new_mutex<str>("")
             defer std.sync.Shared.release_mutex(move log)
             provide { AheadFs(log.share()) } {
                 let issues = Project { root: "/p", prefix: "zb" }.load()?.issues
-                assert issues.len() == 10 && issues[8] == file_of("b", false)
-                assert issues[9].unreadable == (if is_slow { .Some("No such file or directory (os error 2)") } else { .None })
+                assert issues.len() == 11 && issues[8] == file_of("b", false)
+                assert std.bytes.to_str(issues[9].bytes)? == "old 1"
+                assert issues[10].unreadable == (if is_ahead { .Some("No such file or directory (os error 2)") } else { .None })
             }
-            let ahead = if is_slow { "ahead b.md\nahead d.md\nclose\n" } else { "" }
+            let ahead = if is_ahead { "ahead b.md\nahead d.md\nclose\n" } else { "" }
             std.test.assert_eq("calls", trace_text(log), "$timed$ahead$rest")
         }
     }
