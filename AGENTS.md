@@ -38,14 +38,14 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `dev test [NAME]` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 166 and 117 | None. Results go to the terminal. |
+| `dev test [NAME]` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 167 and 117 | None. Results go to the terminal. |
 | `dev check` | `pnpm run check`: `blood check`, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
-| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 166 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
+| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 167 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
 | `dev verify cli [CANDIDATE]` | `pnpm run verify:cli`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
-| `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, about 30 s for each guard | 47 guards | None |
+| `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
-| `dev checks` | `dev check`, `dev check --variant assumptions`, `dev test` and `dev verify contracts`, in that order. | 76 s, then 28 s | See above | See above |
+| `dev checks` | `dev check`, `dev check --variant assumptions`, `dev test` and `dev verify contracts`, in that order. | 76 s, then 66 s | See above | See above |
 | `dev build` | `scripts/blood build`: a debug build in `src/zban`. Needs Blood. | 1 s | None | None |
 | `dev setup` | Prepares a fresh checkout: the packages of pnpm and Blood, and the Rust toolchain. Needs pnpm, Blood and rustup. | 1 s with warm caches | None | None |
 
