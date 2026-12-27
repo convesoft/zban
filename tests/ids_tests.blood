@@ -1,0 +1,33 @@
+/// The ID prefix that `zban init` writes, and the prefixes it refuses.
+namespace suite.ids
+
+// @mara verifies REQ-MERGE-SAFE-IDS
+test "init_without_prefix_writes_zb" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let output = suite.zban(dir.path(), ["init"])?
+        std.test.assert_msg(output.code == 0, output.stderr)
+        assert suite.read(dir.path(), ".zban/config.toml")? == "format_version = 1\nprefix = \"zb\"\n"
+
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let output = suite.zban(dir.path(), ["init", "--prefix", "web2"])?
+        std.test.assert_msg(output.code == 0, output.stderr)
+        assert suite.read(dir.path(), ".zban/config.toml")? == "format_version = 1\nprefix = \"web2\"\n"
+    }
+}
+
+// @mara verifies REQ-MERGE-SAFE-IDS
+test "init_rejects_an_invalid_prefix_without_creating_zban" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        for prefix in ["", "Zb", "2b", "z-b", "z_b", "toolongpx", "zé"] {
+            let output = suite.zban(dir.path(), ["init", "--prefix", prefix.clone()])?
+            std.test.assert_eq("the status for '$prefix'", output.code, 1)
+            std.test.assert_msg(output.stderr.contains("invalid_value"), "'$prefix': ${output.stderr}")
+            std.test.assert_msg(!std.sys.Fs.exists(dir.join(".zban")?)?, "'$prefix' created .zban")
+        }
+    }
+}

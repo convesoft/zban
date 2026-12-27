@@ -1,0 +1,183 @@
+/// Starts the zban under test. `ZBAN_BIN` names it by absolute path.
+namespace suite
+
+/// How long one zban process may run. One that takes longer has hung, and the test then kills it
+/// and fails.
+pub const DEADLINE: std.time.Duration = std.time.Duration { ns: 60_000_000_000 }
+
+/// `SIGKILL`.
+priv const KILL: i32 = 9
+
+/// What the helpers use. A test provides it all with `provide { std.sys.Host }`.
+pub bundle World = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.test.Asserts }
+
+/// A helper could not give a test what it asked for, and `broken` has printed why. A `?` ends the
+/// test with it and still runs each `defer`, which a failed `assert` does not.
+pub struct Broken {}
+
+pub fn broken(why: str) -> Broken needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    Broken {}
+}
+
+/// The executable under test. It must be a debug build, because some tests need the pause point
+/// (`ADR-DEBUG-PAUSE-POINT`). Every test that starts zban gets it here, and fails without a
+/// `ZBAN_BIN` that names a file, so that no run tests the wrong executable unnoticed.
+pub fn zban_bin() -> str needs { World } fails { Broken } {
+    let .Some(path) = std.sys.Env.var_non_empty("ZBAN_BIN") else {
+        fail broken("ZBAN_BIN names no zban to test: run scripts/test.sh, which builds one and sets it")
+    }
+    let is_file = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch { _ => false }
+    if !path.starts_with("/") || !is_file {
+        fail broken("ZBAN_BIN must be the absolute path of an existing executable, not $path")
+    }
+    path
+}
+
+/// What a finished zban printed.
+@derive(Show)
+pub struct Output {
+    /// The exit status, or -1 for a zban that a signal ended.
+    code: i64
+    stdout: str
+    stderr: str
+}
+
+/// A zban that runs. Write `defer child.end()` after `start`. A failed `assert` skips it, but then a
+/// server sees its input end and a paused write sees its directory go, so both end by themselves.
+pub linear struct Running {
+    child: std.sys.IoChild
+    command: str
+    /// The file that a paused write creates, or "" without a pause directory.
+    marker: str
+}
+
+/// Starts zban with `args` in `dir`. Its standard input is a pipe that `finish` closes. With
+/// `pauses`, its writes stop there (`ADR-DEBUG-PAUSE-POINT`). An empty text sets an empty variable.
+pub fn start(dir: str, pauses: Option<str>, args: [str]) -> Running needs { World } fails { Broken } {
+    start_with(dir, pauses, args, .Capture)?
+}
+
+/// `start`, with the place where the standard error goes.
+pub fn start_with(dir: str, pauses: Option<str>, args: [str], move stderr: std.sys.Stream) -> Running needs { World } fails { Broken } {
+    let command = std.sys.command(zban_bin()?)
+    for arg in args { command.args.push(arg.clone()) }
+    command.cwd = dir.clone()
+    command.timeout_ns = DEADLINE.ns.to_u64()
+    let env: Vec<str> = []
+    // Only a test that supplies a directory may set the pause.
+    for (name, value) in std.sys.Env.vars() {
+        if name != "ZBAN_TEST_PAUSE" { env.push("$name=$value") }
+    }
+    let marker = ""
+    if pauses is .Some(directory) {
+        env.push("ZBAN_TEST_PAUSE=$directory")
+        marker = "$directory/paused"
+    }
+    command.env = .Some(env)
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = stderr
+    // `blood test` kills the group of a test that takes too long.
+    options.own_group = false
+    let name = "zban ${std.text.join(command.args, " ")}"
+    let child = try { std.sys.spawn_io(command, options)? } catch { e => fail broken("$name: $e") }
+    Running { child, command: name, marker }
+}
+
+pub fn Running.is_running(mut r: Running) -> bool needs { World } fails { Broken } {
+    try { r.child.try_wait()?.is_none() } catch { e => fail broken("${r.command}: $e") }
+}
+
+/// Waits until zban pauses, and returns the staged file or the move source.
+pub fn Running.paused(mut r: Running) -> str needs { World } fails { Broken } {
+    let timer = std.time.Timer.start()
+    loop {
+        if (try std.sys.Fs.read(r.marker)) is .Ok(path) { return std.text.from_utf8_lossy(path) }
+        if !r.is_running()? { fail broken("${r.command} ended without pausing") }
+        if timer.elapsed_ns() > DEADLINE.ns.to_u64() { fail broken("${r.command} did not pause") }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+/// Lets a paused zban go on.
+pub fn Running.resume(r: Running) needs { World } fails { Broken } {
+    try { std.sys.Fs.remove(r.marker)? } catch { e => fail broken("${r.marker}: $e") }
+}
+
+/// Writes `input` to the standard input. A zban that ends without reading all of it is no error.
+pub fn Running.feed(mut r: Running, input: str) needs { World } fails { Broken } {
+    try { r.child.write_all(input)? } catch { e => if !(e.kind is .BrokenPipe) { fail broken("${r.command}: $e") } }
+}
+
+/// Reads more of the standard output into `into`, and returns whether it goes on.
+pub fn Running.read_more(mut r: Running, mut into: std.bytes.Bytes) -> bool needs { World } fails { Broken } {
+    try { r.child.read_stdout_some(mut into)? > 0 } catch { e => fail broken("${r.command}: $e") }
+}
+
+/// Closes the standard input, waits for the end and returns the output. Fails at the deadline.
+pub fn Running.finish(mut r: Running) -> Output needs { World } fails { Broken } {
+    r.child.close_stdin()
+    let stdout = std.bytes.Bytes.new()
+    while r.read_more(mut stdout)? {}
+    let stderr = std.bytes.Bytes.new()
+    let exit = try {
+        while r.child.read_stderr_some(mut stderr)? > 0 {}
+        r.child.wait_within(DEADLINE.ns.to_u64())?
+    } catch { e => fail broken("${r.command}: $e") }
+    let code: i64 = match exit {
+        .Some(.Code(status)) => status.to_i64()
+        .Some(_) => -1
+        .None => fail broken("${r.command} did not end by the deadline")
+    }
+    let texts = try { (stdout.to_str()?, stderr.to_str()?) } catch { _ => fail broken("${r.command} printed invalid UTF-8") }
+    Output { code, stdout: texts.0.clone(), stderr: texts.1.clone() }
+}
+
+/// Kills zban, as a crash would, and waits for its end.
+pub fn Running.interrupt(mut r: Running) needs { World } fails { Broken } {
+    try { std.sys.Process.kill(r.child.pid().to_u64(), KILL)? } catch { e => fail broken("${r.command}: $e") }
+    let _ = r.finish()?
+}
+
+/// Kills zban if it still runs, and frees what belongs to it.
+pub fn Running.end(move r: Running) needs { std.sys.Process } {
+    let Running { child, command: _, marker: _ } = move r
+    child.abort()
+}
+
+/// Runs zban with `args` in `dir`.
+pub fn zban(dir: str, args: [str]) -> Output needs { World } fails { Broken } { zban_with_input(dir, args, "")? }
+
+/// Runs zban with `input` on its standard input.
+pub fn zban_with_input(dir: str, args: [str], input: str) -> Output needs { World } fails { Broken } {
+    let running = start(dir, .None, args)?
+    defer running.end()
+    running.feed(input)?
+    running.finish()?
+}
+
+/// Updates issue `id` from several zban at once, each appending its own line with
+/// `--json update ID --append -`, in rounds until a run fails with `conflict` because another one
+/// replaced the file after its read. Returns the line and the output of each run of that round. Each
+/// zban waits for its standard input to end, which starts the runs of a round together. Every run
+/// must succeed or fail with `conflict`.
+pub fn racing_updates(dir: str, id: str) -> Vec<(str, Output)> needs { World } fails { Broken } {
+    for round in 0..50 {
+        let running = Vec.new_linear<Running>()
+        defer running.drain_with { move run => run.end() }
+        for _ in 0..8 { running.push_linear(start(dir, .None, ["--json", "update", id.clone(), "--append", "-"])?) }
+        for i in 0..running.len() { running[i].feed("Round $round, run $i.")? }
+        for i in 0..running.len() { running[i].child.close_stdin() }
+        let runs: Vec<(str, Output)> = []
+        let is_conflict = false
+        for i in 0..running.len() {
+            let output = running[i].finish()?
+            let code = json_error_code(output)
+            std.test.assert_msg(output.code == 0 || code == "conflict", "round $round, run $i: ${output.stdout}")
+            is_conflict = is_conflict || code == "conflict"
+            runs.push(("Round $round, run $i.", output))
+        }
+        if is_conflict { return runs }
+    }
+    fail broken("no run failed with conflict in 50 rounds")
+}

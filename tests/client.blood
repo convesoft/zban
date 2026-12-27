@@ -1,0 +1,226 @@
+/// An MCP client, and the comparison of the MCP server with the command line. It starts `zban mcp`
+/// and speaks the stdio transport to it: JSON-RPC messages, one per line, after the `initialize`
+/// handshake.
+namespace suite.client
+
+/// A session. Write `defer client.end()` after `connect`.
+pub linear struct Client {
+    server: suite.Running
+    /// What the server has printed after the last line read.
+    unread: std.bytes.Bytes
+    next_id: u64
+    /// The result of `initialize`.
+    initialized: std.json.Value
+}
+
+/// The result of a tool call.
+@derive(Show)
+pub struct Called {
+    is_error: bool
+    /// The structured content.
+    document: std.json.Value
+    /// The text content.
+    text: str
+}
+
+/// Starts `zban [args] mcp` in `dir` and initializes the session, which may last `suite.DEADLINE`.
+pub fn connect(dir: str, args: [str]) -> Client needs { suite.World } fails { suite.Broken } {
+    let all: Vec<str> = []
+    for arg in args { all.push(arg.clone()) }
+    all.push("mcp")
+    let client = Client { server: suite.start_with(dir, .None, all, .Inherit)?, unread: std.bytes.Bytes.new(), next_id: 0, initialized: .Null }
+    errdefer client.end()
+    client.initialized = client.request(
+        "initialize",
+        r#"{"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "zban-tests", "version": "0"}}"#,
+    )?
+    client.server.feed("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")?
+    client
+}
+
+/// The server's instructions.
+pub fn Client.instructions(c: Client) -> str needs { suite.World } fails { suite.Broken } { suite.get_str(c.initialized, "instructions")? }
+
+priv fn Client.line(mut c: Client) -> str needs { suite.World } fails { suite.Broken } {
+    loop {
+        let size = c.unread.len()
+        let end = std.bytes.find_byte(c.unread.view_of(), 0, size, '\n')
+        if end < size {
+            let line = try { c.unread.to_str_range(0, end)? } catch { _ => fail suite.broken("the server printed invalid UTF-8") }
+            c.unread.consume(end + 1)
+            return line
+        }
+        if !c.server.read_more(mut c.unread)? { fail suite.broken("the server closed its output") }
+    }
+}
+
+/// Sends a request with `params`, a JSON text, and returns the result, or the JSON-RPC error.
+pub fn Client.try_request(mut c: Client, method: str, params: str) -> Result<std.json.Value, std.json.Value> needs { suite.World } fails { suite.Broken } {
+    c.next_id += 1
+    let id = c.next_id
+    c.server.feed("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":${suite.parse(params)?}}\n")?
+    loop {
+        let message = suite.parse(c.line()?)?
+        // Skips a notification or a request from the server.
+        if message.get_view("method").is_some() || message.get_view("id") != .Some(std.json.Value.from_u64(id)) { continue }
+        if message.get_view("error") is .Some(error) { return .Err(error.to_owned()) }
+        return .Ok(suite.get(message, "result")?)
+    }
+}
+
+pub fn Client.request(mut c: Client, method: str, params: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    match move c.try_request(method, params)? {
+        .Ok(result) => result
+        .Err(error) => fail suite.broken("$method failed: $error")
+    }
+}
+
+/// The tools that the server lists.
+pub fn Client.tools(mut c: Client) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let listed = c.request("tools/list", "{}")?
+    if listed.get_view("nextCursor").is_some() { fail suite.broken("$listed") }
+    suite.get_list(listed, "tools")?
+}
+
+/// Calls a tool with `arguments`, a JSON text, and checks that the text content is the same JSON
+/// document as the structured content.
+pub fn Client.call(mut c: Client, tool: str, arguments: str) -> Called needs { suite.World } fails { suite.Broken } {
+    let result = c.request("tools/call", "{\"name\":\"$tool\",\"arguments\":$arguments}")?
+    std.test.assert_msg(suite.get_list(result, "content")?.len() == 1, "$result")
+    std.test.assert_msg(suite.get_str(result, "content.0.type")? == "text", "$result")
+    let text = suite.get_str(result, "content.0.text")?
+    let document = suite.get(result, "structuredContent")?
+    std.test.assert_msg(suite.parse(text)? == document, "$tool: the text and the structured content differ: $result")
+    let is_error = result.get_view("isError") == .Some(std.json.Value.Bool(true))
+    Called { is_error, document, text }
+}
+
+/// Closes the session, waits for the server to exit and returns its exit status.
+pub fn Client.finish(mut c: Client) -> i64 needs { suite.World } fails { suite.Broken } {
+    c.server.finish()?.code
+}
+
+/// Closes the session if `finish` has not, and fails the test if the server does not exit by itself.
+pub fn Client.end(move c: Client) needs { suite.World } {
+    let Client { server, unread: _, next_id: _, initialized: _ } = move c
+    server.child.close_stdin()
+    let exit = try server.child.wait_within(suite.DEADLINE.ns.to_u64())
+    // Before the check, because a failed one skips what follows.
+    server.end()
+    std.test.assert_msg(exit is .Ok(.Some(_)), "the server did not exit after the end of the session, so it was killed")
+}
+
+/// The error code of a call that must have failed.
+pub fn error_code(called: Called) -> str needs { suite.World } fails { suite.Broken } {
+    if !called.is_error { fail suite.broken("no error: $called") }
+    suite.get_str(called.document, "error.code")?
+}
+
+/// Low task, blocks B.
+pub const A: str = "zb-aaaaaa"
+/// Task with an unchecked item, blocked by A.
+pub const B: str = "zb-bbbbbb"
+/// Epic.
+pub const E: str = "zb-eeeeee"
+
+/// A temporary directory with a project of the IDs above.
+pub fn project() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    suite.project([
+        (suite.open(A), "---\ntitle: Existing task\nstatus: todo\ntype: task\npriority: low\ncreated_at: 2026-01-01T00:00:01Z\n---\n"),
+        (suite.open(B), "---\ntitle: Blocked task\nstatus: in-progress\ntype: task\nblocked_by:\n  - $A\ncreated_at: 2026-01-01T00:00:02Z\n---\n\n- [ ] Step\n"),
+        (suite.open(E), "---\ntitle: Epic\nstatus: todo\ntype: epic\ncreated_at: 2026-01-01T00:00:03Z\n---\n"),
+    ])?
+}
+
+/// The same project twice: one for the command line and one for an MCP server started in it. Write
+/// `defer surfaces.end()` after `surfaces()`.
+pub linear struct Surfaces {
+    cli: std.r#test.TempDir
+    mcp: std.r#test.TempDir
+    client: Client
+    /// The IDs of the issues created in both projects, on the command line and through MCP.
+    created: Vec<(str, str)>
+}
+
+pub fn surfaces() -> Surfaces needs { suite.World } fails { suite.Broken } {
+    let cli = project()?
+    errdefer cli.close_quiet()
+    let mcp = project()?
+    errdefer mcp.close_quiet()
+    let client = connect(mcp.path(), [])?
+    Surfaces { cli, mcp, client, created: [] }
+}
+
+pub fn Surfaces.end(move s: Surfaces) needs { suite.World } {
+    let Surfaces { cli, mcp, client, created: _ } = move s
+    client.end()
+    // The runner deletes both if that failed.
+    mcp.close_quiet()
+    cli.close_quiet()
+}
+
+/// Runs `args` with `--json` and the tool call with `arguments`, a JSON text that names created issues
+/// by their IDs on the command line, and checks that both give the same document. Returns the exit
+/// status and the document of the command line.
+pub fn Surfaces.both(mut s: Surfaces, args: [str], tool: str, arguments: str) -> (i64, std.json.Value) needs { suite.World } fails { suite.Broken } {
+    let (code, document) = suite.run_json(s.cli.path(), args)?
+    let sent = arguments.clone()
+    for (cli, mcp) in s.created {
+        sent = sent.replace(cli, mcp).replace(std.text.upper(cli), std.text.upper(mcp))
+    }
+    let called = s.client.call(tool, sent)?
+    // Only failures are tool errors, not a check that finds errors.
+    std.test.assert_msg(called.is_error == document.get_view("error").is_some(), "$tool $arguments: $called")
+    if tool == "create_issue" && code == 0 {
+        s.created.push((suite.get_str(document, "id")?, suite.get_str(called.document, "id")?))
+    }
+    let text = called.text.replace(s.mcp.path(), s.cli.path())
+    for (cli, mcp) in s.created { text = text.replace(mcp, cli) }
+    // Issues created or closed during the test carry their own times.
+    let from_mcp = without_times(suite.parse(text)?)
+    let from_cli = without_times(document)
+    if document.get_view("error").is_some() && suite.get_str(document, "error.code")? == "usage" {
+        // The two parse arguments differently, so only the code is the same.
+        std.test.assert_eq_str("$tool $arguments", suite.get_str(from_mcp, "error.code")?, "usage")
+    } else {
+        std.test.assert_eq("$tool $arguments", from_mcp, from_cli)
+    }
+    (code, document)
+}
+
+/// `value` with every time, including the one in a handoff heading, replaced by `<time>`.
+pub fn without_times(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let object = std.json.object()
+            for i in 0..keys.len() {
+                let key = keys[i]
+                let is_time = key == "created_at" || key == "closed_at" || key == "written_at" || key == "handoff_at"
+                let inner = if is_time && values[i].is_str() {
+                    std.json.Value.Str("<time>")
+                } else if key == "body" && values[i].is_str() {
+                    std.json.Value.Str(without_handoff_time(values[i].as_str() ?? ""))
+                } else {
+                    without_times(values[i])
+                }
+                object.push(key, inner)
+            }
+            object.finish()
+        }
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(without_times(items[i])) }
+            std.json.Value.List(move out.items)
+        }
+        _ => value.clone()
+    }
+}
+
+/// `body` with the time in its handoff heading replaced.
+priv fn without_handoff_time(body: str) -> str {
+    let heading = "## Handoff ("
+    let start = body.find(heading) ?? body.len()
+    let end = body.find_from(")", start) ?? body.len()
+    if end == body.len() { return body.clone() }
+    "${body[..start]}$heading<time>${body[end..]}"
+}

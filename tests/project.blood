@@ -1,0 +1,117 @@
+/// Disposable projects and their files.
+namespace suite
+
+/// The configuration of a project with the default prefix `zb`.
+pub const CONFIG: str = "format_version = 1\nprefix = \"zb\"\n"
+
+/// An empty directory for one test, outside any project, with a canonical path like those zban
+/// prints. Write `defer dir.close_quiet()` after it, before the test starts zban there.
+pub fn temp_dir() -> std.r#test.TempDir needs { World } fails { Broken } {
+    try { std.r#test.TempDir.with_prefix("zban-test")? } catch { e => fail broken("no temporary directory: $e") }
+}
+
+/// A temporary directory that holds a project with `CONFIG` and then `files`, by relative path.
+pub fn project(files: [(str, str)]) -> std.r#test.TempDir needs { World } fails { Broken } {
+    let dir = temp_dir()?
+    errdefer dir.close_quiet()
+    write_files(dir.path(), [(".zban/config.toml", CONFIG)])?
+    write_files(dir.path(), files)?
+    dir
+}
+
+/// Writes `files`, given by path relative to `root` and text.
+pub fn write_files(root: str, files: [(str, str)]) needs { World } fails { Broken } {
+    for file in files {
+        let path = "$root/${file.0}"
+        try {
+            std.sys.Fs.make_dir_all(std.path.parent(path) ?? root)?
+            std.sys.write_text(path, file.1)?
+        } catch { e => fail broken("cannot write $path: $e") }
+    }
+}
+
+/// The text of the file at `path`, relative to `root`.
+pub fn read(root: str, path: str) -> str needs { World } fails { Broken } {
+    try { std.sys.Fs.read_text("$root/$path")? } catch {
+        std.sys.IoError { kind, .. } => fail broken("cannot read $root/$path: $kind")
+        std.Malformed { .. } => fail broken("$root/$path is no UTF-8")
+    }
+}
+
+/// The sorted names in `dir`.
+pub fn names(dir: str) -> Vec<str> needs { World } fails { Broken } {
+    [entry.name.clone() for entry in list(dir)?]
+}
+
+priv fn list(dir: str) -> Vec<std.sys.DirEntry> needs { World } fails { Broken } {
+    try { std.sys.Fs.list(dir)? } catch { e => fail broken("cannot list $dir: $e") }
+}
+
+/// A file with its bytes, or a directory without any.
+@derive(Eq)
+pub struct Entry {
+    path: str
+    bytes: Vec<u8>
+}
+
+impl std.Show for Entry {
+    fn show(e: Entry, mut s: str) { s.push("${e.path}: ${std.text.from_utf8_lossy(e.bytes)}") }
+}
+
+/// Everything under `dir` by relative path, without the directories named in `skip`.
+pub fn snapshot(dir: str, skip: [str]) -> Vec<Entry> needs { World } fails { Broken } {
+    let found: Vec<Entry> = []
+    let below: Vec<str> = [""]
+    while (try below.pop()) is .Ok(prefix) {
+        for entry in list("$dir/$prefix")? {
+            let path = "$prefix${entry.name}"
+            if !(entry.kind is .Dir) {
+                let bytes = try { std.sys.Fs.read("$dir/$path")? } catch { e => fail broken("cannot read $dir/$path: $e") }
+                found.push(Entry { path, bytes })
+            } else if !skip.any({ skipped => skipped == path }) {
+                below.push("$path/")
+                found.push(Entry { path, bytes: [] })
+            }
+        }
+    }
+    found.sort_by { a, b => a.path.cmp(b.path) }
+    found
+}
+
+/// The path of open issue `id`, relative to the project root.
+pub fn open(id: str) -> str { ".zban/$id.md" }
+
+/// The path of archived issue `id`, relative to the project root.
+pub fn archived(id: str) -> str { ".zban/archive/$id.md" }
+
+/// A hand-written issue file created `second` seconds into 2026, with extra `header` lines and
+/// `body`. A closed status gets `closed_at`.
+pub fn issue(title: str, status: str, kind: str, header: str, second: u64, body: str) -> str {
+    let zero = if second < 10 { "0" } else { "" }
+    issue_file("title: $title\nstatus: $status\ntype: $kind\n${header}created_at: 2026-01-01T00:00:$zero${second}Z\n", status, "2026-02-01T00:00:00Z", body)
+}
+
+/// A hand-written task titled `Issue` with `status`, extra `header` lines and `body`. A closed
+/// status gets `closed_at`.
+pub fn file_text(status: str, header: str, body: str) -> str {
+    issue_file("title: Issue\nstatus: $status\ntype: task\n${header}created_at: 2026-11-11T20:00:00Z\n", status, "2026-11-12T08:00:00Z", body)
+}
+
+priv fn issue_file(header: str, status: str, closed_at: str, body: str) -> str {
+    let closed = if status == "done" || status == "cancelled" { "closed_at: $closed_at\n" } else { "" }
+    let gap = if body.is_empty() { "" } else { "\n" }
+    "---\n$header$closed---\n$gap$body"
+}
+
+/// The current time in whole seconds since the Unix epoch.
+pub fn unix_now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+/// Checks that `time` is a time from `start` to now, written the way issue files hold it.
+pub fn assert_time_since(time: str, start: i64) needs { std.sys.Clock, std.test.Asserts } {
+    let now = unix_now()
+    let is_between = false
+    for second in start..=now { is_between = is_between || utc(second) == time }
+    std.test.assert_msg(is_between, "'$time' is not between ${utc(start)} and ${utc(now)}")
+}
+
+priv fn utc(second: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: second * 1_000_000_000 }) }

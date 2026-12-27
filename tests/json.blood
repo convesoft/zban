@@ -1,0 +1,118 @@
+/// Runs with `--json` and the documents they print.
+namespace suite
+
+/// The value at `path` in `value`: keys and positions joined by dots, such as `issues.0.id`.
+pub fn get(value: std.json.Value, path: str) -> std.json.Value needs { World } fails { Broken } {
+    let found = value.clone()
+    for part in path.split(".") {
+        let next = if found.is_array() { found.at_view(std.num.parse_u64(part) ?? std.u64.MAX) } else { found.get_view(part) }
+        let .Some(inner) = next else { fail broken("no `$part` of `$path` in $value") }
+        found = inner.to_owned()
+    }
+    found
+}
+
+/// The list at `path` in `value`, as `get` finds it. `get` with `len()` is not enough, because that is
+/// 0 for `null` and counts the keys of an object.
+pub fn get_list(value: std.json.Value, path: str) -> std.json.Value needs { World } fails { Broken } {
+    let found = get(value, path)?
+    if !found.is_array() { fail broken("`$path` is no list in $value") }
+    found
+}
+
+/// The text at `path` in `value`, as `get` finds it.
+pub fn get_str(value: std.json.Value, path: str) -> str needs { World } fails { Broken } {
+    let .Some(text) = get(value, path)?.as_str() else { fail broken("`$path` is no text in $value") }
+    text
+}
+
+/// The JSON document that `text` holds.
+pub fn parse(text: str) -> std.json.Value needs { World } fails { Broken } {
+    try { std.json.Value.parse(text)? } catch { e => fail broken("not one JSON document ($e): '$text'") }
+}
+
+/// The one JSON document that a run printed.
+pub fn document(output: Output) -> std.json.Value needs { World } fails { Broken } {
+    if output.stdout.is_empty() { fail broken("exit status ${output.code} without a document: ${output.stderr}") }
+    parse(output.stdout)?
+}
+
+/// Runs zban with `--json`, and returns the exit status and the one JSON document it printed.
+pub fn run_json(dir: str, args: [str]) -> (i64, std.json.Value) needs { World } fails { Broken } {
+    let all: Vec<str> = ["--json"]
+    for arg in args { all.push(arg.clone()) }
+    let output = zban(dir, all)?
+    (output.code, document(output)?)
+}
+
+/// Runs a command that must succeed, and returns its JSON document.
+pub fn ok(dir: str, args: [str]) -> std.json.Value needs { World } fails { Broken } {
+    let (code, value) = run_json(dir, args)?
+    if code != 0 { fail broken("exit status $code: $value") }
+    value
+}
+
+/// Runs a command that must fail, and returns its error code after the checks of `error_of`.
+pub fn error_code(dir: str, args: [str]) -> str needs { World } fails { Broken } {
+    let (code, value) = run_json(dir, args)?
+    error_of(code, value)?
+}
+
+/// The error code in the document `value` of a run that ended with `code`, after checking the error
+/// object and the status.
+pub fn error_of(code: i64, value: std.json.Value) -> str needs { World } fails { Broken } {
+    std.test.assert_msg(keys(value)? == ["error"], "$value")
+    std.test.assert_msg(keys(get(value, "error")?)? == ["code", "message"], "$value")
+    std.test.assert_msg(!get_str(value, "error.message")?.is_empty(), "$value")
+    let name = get_str(value, "error.code")?
+    let expected = if name == "usage" { 2 } else { 1 }
+    std.test.assert_msg(code == expected, "exit status $code: $value")
+    name
+}
+
+/// The code of the JSON error that a run printed, or "" if it printed none.
+pub fn json_error_code(output: Output) -> str {
+    let .Ok(value) = try std.json.Value.parse(output.stdout) else { return "" }
+    let .Some(error) = value.get_view("error") else { return "" }
+    let .Some(code) = error.get_view("code") else { return "" }
+    code.as_str() ?? ""
+}
+
+/// The sorted keys of a JSON object.
+pub fn keys(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } {
+    let .Object { keys, .. } = value else { fail broken("no object: $value") }
+    let sorted: Vec<str> = [keys[i].clone() for i in 0..keys.len()]
+    sorted.sort()
+    sorted
+}
+
+/// The IDs of the issues in a `list` or `show` document.
+pub fn ids(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } {
+    let issues = get_list(value, "issues")?
+    let found: Vec<str> = []
+    for i in 0..issues.len() { found.push(get_str(issues, "$i.id")?) }
+    found
+}
+
+/// The IDs that `list` with `args` prints.
+pub fn listed(dir: str, args: [str]) -> Vec<str> needs { World } fails { Broken } {
+    let all: Vec<str> = ["list"]
+    for arg in args { all.push(arg.clone()) }
+    ids(ok(dir, all)?)?
+}
+
+/// The one issue that `show` prints for `id`.
+pub fn shown(dir: str, id: str) -> std.json.Value needs { World } fails { Broken } {
+    let value = ok(dir, ["show", id.clone()])?
+    std.test.assert_msg(ids(value)? == [id.clone()], "$value")
+    get(value, "issues.0")?
+}
+
+/// Runs `zban check --json` with `args`, and returns the exit status and the document.
+pub fn check_json(dir: str, args: [str]) -> (i64, std.json.Value) needs { World } fails { Broken } {
+    let all: Vec<str> = ["check", "--json"]
+    for arg in args { all.push(arg.clone()) }
+    let output = zban(dir, all)?
+    std.test.assert_eq_str("the standard error of check --json", output.stderr, "")
+    (output.code, document(output)?)
+}

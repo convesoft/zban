@@ -170,7 +170,7 @@ severity = "error"
 message = "Accepted or retired item supersedes an item that is not retired: retire the superseded item or remove the `Supersedes` link"
 
 [code.languages.blood]
-include = ["src/**/*.blood"]
+include = ["src/**/*.blood", "tests/*.blood"]
 comment_prefixes = ["//", "///"]
 grammar = { version = "0.0.24", checksum = "blake3:412c06e46d6556e127f84d04a76532bd3f531bba674d28d18155b02753a237e7" }
 tests = { commit = "8ac9f3d0390eaea43993214d7074988eaf3d368b", checksum = "blake3:575186f7fb902833f7587c50641a76d794b13aae570b4b4f9337eb3c496b3a03" }

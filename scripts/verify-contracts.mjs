@@ -45,23 +45,29 @@ function read(name, args) {
   return JSON.parse(fs.readFileSync(output, 'utf8'));
 }
 
-const blood = path.join(dir, 'blood.json');
-fs.writeFileSync(blood, run('scripts/blood', ['test', '--json'], { mayFail: true }));
-const sources = fs.readdirSync('src').filter((name) => name.endsWith('_tests.blood'));
-
 run('scripts/blood', ['build', 'zban.debug.main', '-o', 'out/zban-debug']);
+const env = { ZBAN_BIN: path.join(checkout, 'src/out/zban-debug') };
+
+/** Runs the Blood tests in `src` or `tests` and returns their rows. */
+function bloodRows(folder, options = []) {
+  const report = path.join(dir, `blood-${folder}.json`);
+  fs.writeFileSync(report, run('scripts/blood', [...options, 'test', '--json'], { env, mayFail: true }));
+  const sources = fs.readdirSync(folder).filter((name) => name.endsWith('_tests.blood'));
+  return read(`blood-${folder}`, [report, '--reporter', 'blood', ...sources.flatMap((name) => ['--source', `${folder}/${name}`])]);
+}
+const inside = bloodRows('src');
+const outside = bloodRows('tests', ['--tests']);
+
 const junit = 'target/nextest/default/junit.xml';
 fs.rmSync(junit, { force: true });
-run('cargo', ['nextest', 'run', '--locked', '--no-fail-fast', '--status-level', 'fail'], {
-  env: { ZBAN_BIN: path.join(checkout, 'src/out/zban-debug') },
-  mayFail: true,
-});
+run('cargo', ['nextest', 'run', '--locked', '--no-fail-fast', '--status-level', 'fail'], { env, mayFail: true });
 const metadata = path.join(dir, 'metadata.json');
 fs.writeFileSync(metadata, execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked']));
 
 const cases = path.join(dir, 'cases.json');
 const rows = [
-  ...read('blood', [blood, '--reporter', 'blood', ...sources.flatMap((name) => ['--source', `src/${name}`])]),
+  ...inside,
+  ...outside,
   ...read('nextest', [junit, '--reporter', 'nextest', '--cargo-metadata', metadata]),
 ];
 fs.writeFileSync(cases, JSON.stringify(rows));

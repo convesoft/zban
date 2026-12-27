@@ -17,8 +17,8 @@ rules below add to the guide.
 ## Project and scope
 
 zban tracks issues in Markdown files in the repository. The program is the Blood
-package in `src/`. The tests that drive it from outside are Rust, in `tests/`. Keep the
-tool small
+package in `src/`. The tests that drive it from outside are in `tests/`: a second Blood package,
+and in `tests/suite/` those still in Rust (zb-exzx6g). Keep the tool small
 (`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new capability.
 V1 excludes claims, cross-worktree state, Git automation, agent execution,
 UIs, query languages, templates, and custom fields. For an exception, propose
@@ -38,10 +38,10 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `dev test [NAME]` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 167 and 117 | None. Results go to the terminal. |
-| `dev check` | `pnpm run check`: `blood check`, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
+| `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, in Blood and in Rust, against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 164, 12 and 105 | None. Results go to the terminal. |
+| `dev check` | `pnpm run check`: `blood check` for both packages, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
-| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 167 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
+| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 164, 12 and 105 | The rows of each Mara query as JSON in `target/contracts/`. |
 | `dev verify cli [CANDIDATE]` | `pnpm run verify:cli`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
 | `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
@@ -53,15 +53,22 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   per checkout, so worktrees do not wait for each other. `scripts/blood build` writes
   `src/zban`. A debug build with the test pause is
   `scripts/blood build zban.debug.main -o out/zban-debug`, which writes `src/out/zban-debug`.
-- Blood answers a test from its cache until code that the test uses changes.
+- `scripts/blood --tests` does the same for the package in `tests/`, such as
+  `scripts/blood --tests check`. Its tests need `ZBAN_BIN`, so run them with `dev test NAME`.
+- Blood answers a test from its cache until code that the test uses changes. Those in `tests/`
+  always run.
   `BLOOD_NO_VERDICT_CACHE=1` runs them all.
-- Run part of the suite with `dev test NAME::`, such as `relation_errors::`. The
-  filter matches anywhere in a name. Add a test file as a module of `tests/suite/main.rs`.
-  A file elsewhere in `tests/` is not run. Start zban in a test only
-  through `tests/suite/common/`.
-- To run the suite against another executable, set `ZBAN_BIN` to its absolute path:
-  `ZBAN_BIN=/path/to/zban cargo test --locked`. It must be a debug build, because the
-  tests of interrupted writes need the pause.
+- Run part of the tests in `tests/` with `dev test NAME::`, such as `ids::`. The filter
+  matches anywhere in a name and selects both languages.
+- To add an outside test, write `tests/<name>_tests.blood` with `namespace suite.<name>`. No list
+  names the files. The namespace keeps its helpers apart from those of other files. Start zban
+  only through `tests/run.blood` or `tests/client.blood` (MCP), and see `tests/ids_tests.blood`
+  for the form. Follow each `start`, `connect` or temporary directory with the `defer` that its
+  comment names. A failed `assert` ends the test without running any `defer`, a failed `?` runs
+  them. Add no Rust test.
+- To run these tests against another executable, set `ZBAN_BIN` to its absolute path:
+  `ZBAN_BIN=/path/to/zban scripts/test.sh`. It must be a debug build, because the tests of
+  interrupted writes need the pause.
 - After a change to `src/files.blood`, run `dev verify guards`. After a change to what a
   command prints or writes, also run `node reference/sessions.mjs src/zban [SEED] [COUNT]`, which
   compares random sessions with the last Rust version (5 per second), and after a change to
@@ -102,8 +109,8 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 - When a change moves or removes tests or `@mara` markers, compare it with its base by
   `verification-changes` and `test-changes` (`/govern-verification`). A green run does not
   show a test that is gone.
-- The suite in `tests/` drives the real binary and MCP server. No separate driver is needed.
-  It cannot see a missing directory sync or a missing comparison before a delete. The tests in
+- The tests in `tests/` drive the real binary and MCP server. No separate driver is needed.
+  They cannot see a missing directory sync or a missing comparison before a delete. The tests in
   `src/` and `dev verify guards` do.
 - After a change to `.github/workflows/`, run `scripts/lint-workflows.sh`, as CI does. It
   downloads pinned actionlint and shellcheck. It does not show that a workflow works.
@@ -197,7 +204,7 @@ pnpm mara --no-daemon project validate
   tests of files, because Blood never caches those.
 - zban starts no external processes (`REQ-NO-GIT`).
 - Use only the packages named in `ADR-BLOOD-DEPENDENCIES`. Another one needs a recorded
-  decision first. The suite in `tests/` never uses zban's own code.
+  decision first. The tests in `tests/` never use zban's own code.
 - Before reporting work as done, run `dev checks`. Report which checks ran.
 - Test the observable behaviour in each cited requirement. Prefer the real
   binary or MCP protocol over mocks. Link each test to the item it checks.

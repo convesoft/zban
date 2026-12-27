@@ -2,27 +2,31 @@
 //! executable that `ZBAN_BIN` names from outside and use none of its code.
 //! `scripts/test.sh` builds a debug zban and runs them.
 
+// The last user of a helper may have moved to Blood already. All of this goes in the last step.
+#[allow(dead_code)]
 mod common;
 
-mod check;
-mod check_fix;
+// zb-fdk4ta
 mod cli;
 mod cli_errors;
 mod cli_list;
 mod handoff;
-mod ids;
+mod tags;
+
+// zb-je29s5
 mod issue_files;
 mod lifecycle_cli;
-mod mcp;
-mod mcp_errors;
 mod no_git;
-mod prime;
 mod project_layout;
 mod relation_errors;
 mod remove_related;
-mod request_faults;
 mod self_reference;
 mod simultaneous_changes;
-mod tags;
 mod two_file_update;
-mod write_pause;
+
+// zb-hskh3m
+mod check;
+mod check_fix;
+mod mcp;
+mod prime;
+mod request_faults;
