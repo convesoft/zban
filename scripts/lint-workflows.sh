@@ -37,5 +37,8 @@ fetch "https://github.com/rhysd/actionlint/releases/download/v$actionlint/action
 fetch "https://github.com/koalaman/shellcheck/releases/download/v$shellcheck/shellcheck-v$shellcheck.$shellcheck_file.tar.gz" \
   "$shellcheck_sha256" "shellcheck-v$shellcheck/shellcheck"
 
+# actionlint skips the `run` scripts without an error when it cannot start shellcheck.
+"$tools/shellcheck-v$shellcheck/shellcheck" --version > /dev/null
+
 # No workflow holds Python, so a pyflakes on PATH does not matter.
 "$tools/actionlint" -shellcheck "$tools/shellcheck-v$shellcheck/shellcheck" -pyflakes= "$@"
