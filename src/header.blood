@@ -1,24 +1,15 @@
-/// The headers of issue files (`REQ-ONE-FILE`): a strict subset of YAML. It has `key: value` lines,
-/// and lists as `- item` lines below a key or as `[a, b]`. Below an unknown key, blank lines,
-/// comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text
-/// and not checked. Any other line that is no `key: value` is refused.
+/// The headers of issue files (`REQ-ONE-FILE`). Blood's `yaml` package reads the values. zban only
+/// finds the lines of each top-level key, because it keeps those of unknown keys as written.
 namespace zban
 
-/// A header value. Mapping contents are not kept: only unknown keys may hold mappings, and those
-/// are kept as text.
+/// A header value.
 @derive(Eq)
 pub enum Node {
-    Scalar { text: str, plain: bool }
+    /// A plain null such as `~`, with its text.
+    Null(str)
+    Scalar(str)
     Sequence(Vec<Node>)
     Mapping
-}
-
-/// Whether a YAML 1.2 core schema parser reads this value as null.
-pub fn Node.is_null(node: Node) -> bool {
-    match node {
-        .Scalar { text, plain } => plain && is_null_text(text)
-        _ => false
-    }
 }
 
 /// One top-level key of a header.
@@ -26,7 +17,7 @@ pub fn Node.is_null(node: Node) -> bool {
 pub struct Entry {
     pub key: str
     pub value: Node
-    /// The entry's lines as written, from the key to the next key. Ends with a newline.
+    /// The lines from the key to the next key, as written. Ends with a newline.
     pub text: str
 }
 
@@ -39,83 +30,97 @@ pub struct HeaderError {
 // Reading
 
 priv fn refusal(line: u64, what: str) -> HeaderError {
-    HeaderError { message: "unsupported header on line $line: $what" }
+    HeaderError { message: "invalid header on line $line: $what" }
 }
+
+/// The lines from one that starts a top-level key to the next.
+priv struct Block { line: u64, text: str }
 
 /// Parses the lines between the two `---`. `first_line` is the file line on which `text` starts.
 // @mara implements REQ-ONE-FILE
 // @mara implements REQ-PRESERVE-CONTENT
 // @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
-    let entries: Vec<Entry> = []
-    let number = first_line
-    let items: Vec<Node> = []
-    // Whether a list may follow the last key, and the indentation of its items.
-    let open = false
-    let indent: u64 = 0
-    let lines = (if text.ends_with("\n") { text[0..text.len() - 1] } else { text }).clone()
-    let raws = lines.split("\n")
-    // Only an LF makes a CR part of the line end, and the last line may have none.
-    let unended = if text.ends_with("\n") { 0 } else { first_line + raws.len() - 1 }
-    for raw in raws {
-        let line = if raw.ends_with("\r") && number != unended { raw[0..raw.len() - 1] } else { raw }
-        // YAML ends a line here, so the rest could be a key.
-        if line.contains("\r") { fail refusal(number, "remove the carriage return") }
-        let content = trim_blanks(line)
-        let is_unknown = !entries.is_empty() && !is_known_key(entries[entries.len() - 1].key)
-        let is_indented = line.starts_with(" ") || line == "-" || line.starts_with("- ")
-        // A closing bracket may end a value that an unknown key started.
-        let is_opaque = content.is_empty() || content.starts_with("#") || is_indented
-            || line.starts_with("]") || line.starts_with("}")
-        if is_unknown && is_opaque {
-            entries[entries.len() - 1].text.push("$raw\n")
-            number += 1
-            continue
-        }
-        for c in line.chars() {
-            if needs_escape(c) { fail refusal(number, "remove the control character") }
-        }
-        if content.is_empty() || content.starts_with("#") {
-            number += 1
-            continue
-        }
-        if is_indented {
-            if entries.is_empty() { fail refusal(number, "start with `key: value`") }
-            let last = entries.len() - 1
-            if !open || !content.starts_with("- ") { fail refusal(number, "expected `key: value` or `- item`") }
-            let column = line.find("-") ?? 0
-            if items.is_empty() { indent = column }
-            if column != indent || line[0..column].contains("\t") {
-                fail refusal(number, "indent all items of a list with the same spaces")
-            }
-            items.push(read_scalar(trim_blanks(content[2..]), number)?)
-            entries[last].text.push("$raw\n")
-        } else {
-            let colon = line.find(":") ?? line.len()
-            let key = line[0..colon].clone()
-            if colon == line.len() || !is_key(key) { fail refusal(number, "expected `key: value`") }
-            let rest = line[colon + 1..]
-            if !rest.is_empty() && !rest.starts_with(" ") { fail refusal(number, "put a space after `$key:`") }
-            for entry in entries {
-                if entry.key == key { fail refusal(number, "duplicate key `$key`") }
-            }
-            end_list(mut entries, mut items)
-            let value = trim_blanks(rest)
-            open = value.is_empty() || value.starts_with("#")
-            let node = if !is_known_key(key) { Node.Mapping } else { read_value(value, number)? }
-            entries.push(Entry { key, value: node, text: "$raw\n" })
-        }
-        number += 1
+    let blocks = blocks_of(text, first_line)
+    let options = yaml.Options.default()
+    options.allow_duplicate_keys = false
+    let doc = yaml.parse_with(text, options) catch {
+        yaml.Error { line, msg, .. } => fail refusal(first_line + line - 1, msg)
     }
-    end_list(mut entries, mut items)
+    let entries: Vec<Entry> = []
+    if doc.root_id() is .Some(root) {
+        if doc.kind(root) != .Map { fail refusal(first_line, "expected `key: value`") }
+        let next = doc.first_child(root)
+        while next is .Some(name) {
+            let value = doc.next_child(root, name) ?? fail refusal(first_line, "expected `key: value`")
+            let key = doc.as_str(name) ?? ""
+            // Every key must be where zban looks for it. Otherwise the lines of an unknown key could
+            // hide another key, or be lost.
+            if entries.len() == blocks.len() { fail refusal(first_line, "start the key `$key` in the first column of its own line") }
+            let block: view Block = blocks[entries.len()]
+            if key.is_empty() || !block.text.starts_with("$key:") {
+                fail refusal(block.line, "expected the key `$key` here, in the first column and without quotes")
+            }
+            // zban writes unknown keys last, so an alias could end up before its anchor.
+            if has_property(doc, value) {
+                fail refusal(block.line, "remove the anchor, alias or tag from `$key`")
+            }
+            entries.push(Entry { key, value: node_of(doc, value), text: block.text.clone() })
+            next = doc.next_child(root, value)
+        }
+    }
+    if entries.len() < blocks.len() { fail refusal(blocks[entries.len()].line, "expected `key: value`") }
+    // YAML allows a byte order mark only in quotes, which `yaml` does not check.
+    if text.contains("\u{feff}") { fail refusal(first_line, "remove the byte order mark") }
     entries
 }
 
-/// Gives the last key the `- item` lines read below it, if there were any.
-priv fn end_list(mut entries: Vec<Entry>, mut items: Vec<Node>) {
-    if items.is_empty() { return }
-    let last = entries.len() - 1
-    entries[last].value = Node.Sequence(std.mem.take(mut items))
+/// Splits `text` at the lines that start a top-level key: those that are neither blank nor a
+/// comment, are not indented and are no list item, which may stand in the first column.
+priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    let number = first_line
+    let from: u64 = 0
+    while from < text.len() {
+        let next = std.num.min((text.find_from("\n", from) ?? text.len()) + 1, text.len())
+        let line: view str = text[from..next]
+        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || trim_blanks(line).trim_end() == "-"
+        if !is_inside { blocks.push(Block { line: number, text: line.to_owned() }) }
+        else if !blocks.is_empty() { blocks[blocks.len() - 1].text.push(line) }
+        number += 1
+        from = next
+    }
+    blocks
+}
+
+/// Whether `id` or an item of it is an alias or has an anchor or a tag.
+priv fn has_property(doc: yaml.Doc, id: yaml.NodeId) -> bool {
+    if doc.kind(id) == .Alias || doc.anchor(id).is_some() || doc.tag(id).is_some() { return true }
+    let next = doc.first_child(id)
+    while next is .Some(item) {
+        if has_property(doc, item) { return true }
+        next = doc.next_child(id, item)
+    }
+    false
+}
+
+priv fn node_of(doc: yaml.Doc, id: yaml.NodeId) -> Node {
+    match doc.kind(id) {
+        .Scalar => {
+            let text = doc.as_str(id) ?? ""
+            if doc.is_null(id) { .Null(text) } else { .Scalar(text) }
+        }
+        .Seq => {
+            let items: Vec<Node> = []
+            let next = doc.first_child(id)
+            while next is .Some(item) {
+                items.push(node_of(doc, item))
+                next = doc.next_child(id, item)
+            }
+            .Sequence(items)
+        }
+        _ => .Mapping
+    }
 }
 
 /// Without the spaces and tabs around it. Other white space belongs to a value.
@@ -127,123 +132,11 @@ priv fn trim_blanks(text: str) -> str {
     text[from..to].clone()
 }
 
-priv fn has_any(text: str, marks: str) -> bool {
-    for i in 0..text.len() {
-        if is_mark(text.byte(i), marks) { return true }
-    }
-    false
-}
-
 priv fn is_mark(b: u8, marks: str) -> bool {
     for i in 0..marks.len() {
         if b == marks.byte(i) { return true }
     }
     false
-}
-
-priv fn is_key(key: str) -> bool {
-    for i in 0..key.len() {
-        let b = key.byte(i)
-        if !(std.text.is_ascii_lower(b) || std.text.is_ascii_upper(b) || is_ascii_digit(b) || b == '_' || b == '-') { return false }
-    }
-    !key.is_empty()
-}
-
-/// A scalar, or a list of plain items such as `[a, b]`.
-priv fn read_value(value: str, line: u64) -> Node fails { HeaderError } {
-    if !value.starts_with("[") { return read_scalar(value, line)? }
-    if !value.ends_with("]") { fail refusal(line, "close the list with `]`") }
-    let inner = trim_blanks(value[1..value.len() - 1])
-    let items: Vec<Node> = []
-    if inner.is_empty() { return Node.Sequence(items) }
-    for item in inner.split(",") {
-        let trimmed = trim_blanks(item)
-        if trimmed.is_empty() || has_any(trimmed, "\"'[]{}# \t") { fail refusal(line, "write this list as `- item` lines") }
-        items.push(read_scalar(trimmed, line)?)
-    }
-    Node.Sequence(items)
-}
-
-priv fn read_scalar(value: str, line: u64) -> Node fails { HeaderError } {
-    if value.starts_with("\"") { return read_quoted(value, line)? }
-    if value.starts_with("'") {
-        let text = ""
-        let at: u64 = 1
-        while at < value.len() {
-            let next = (value[at..].find("'") ?? fail refusal(line, "close the quote")) + at
-            text.push(value[at..next])
-            if next + 1 < value.len() && value.byte(next + 1) == '\'' {
-                text.push("'")
-                at = next + 2
-            } else {
-                end_of_value(value[next + 1..], line)?
-                return Node.Scalar { text, plain: false }
-            }
-        }
-        fail refusal(line, "close the quote")
-    }
-    let end = if value.starts_with("#") { 0 } else { value.find(" #") ?? value.len() }
-    let text = trim_blanks(value[0..end])
-    if !text.is_empty() {
-        if is_mark(text.byte(0), "[]{},&*!|>%@`") || text.contains("\t#") || text.contains(":\t") || text.starts_with("-\t") || text.starts_with("?\t") || text == "-" || text == "?" || text.starts_with("- ") || text.starts_with("? ")
-            || text.contains(": ") || text.ends_with(":") { fail refusal(line, "put the value in double quotes") }
-    }
-    Node.Scalar { text, plain: true }
-}
-
-/// Text in double quotes, with the escapes of JSON and the two that zban also writes.
-priv fn read_quoted(value: str, line: u64) -> Node fails { HeaderError } {
-    let text = ""
-    let at: u64 = 1
-    let from: u64 = 1
-    while at < value.len() {
-        let b = value.byte(at)
-        if b == '"' {
-            text.push(value[from..at])
-            end_of_value(value[at + 1..], line)?
-            return Node.Scalar { text, plain: false }
-        }
-        if b != '\\' {
-            at += 1
-            continue
-        }
-        text.push(value[from..at])
-        if at + 1 >= value.len() { fail refusal(line, "close the quote") }
-        let code = value.byte(at + 1)
-        at += 2
-        if code == 'n' { text.push("\n") }
-        else if code == 't' { text.push("\t") }
-        else if code == 'r' { text.push("\r") }
-        else if code == '0' { text.push_scalar(0) }
-        else if code == '"' { text.push("\"") }
-        else if code == '\\' { text.push("\\") }
-        else if code == '/' { text.push("/") }
-        else if code == 'x' || code == 'u' {
-            let digits: u64 = if code == 'x' { 2 } else { 4 }
-            if at + digits > value.len() { fail refusal(line, "unknown escape") }
-            let scalar: u32 = 0
-            for i in at..at + digits {
-                scalar = scalar * 16 + (hex_digit(value.byte(i)) ?? fail refusal(line, "unknown escape"))
-            }
-            if scalar >= 0xd800 && scalar < 0xe000 { fail refusal(line, "unknown escape") }
-            text.push_scalar(scalar)
-            at += digits
-        } else { fail refusal(line, "unknown escape") }
-        from = at
-    }
-    fail refusal(line, "close the quote")
-}
-
-priv fn hex_digit(b: u8) -> Option<u32> {
-    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
-    if b >= 'a' && b <= 'f' { return .Some((b - 'a').to_u32() + 10) }
-    if b >= 'A' && b <= 'F' { return .Some((b - 'A').to_u32() + 10) }
-    .None
-}
-
-priv fn end_of_value(rest: str, line: u64) fails { HeaderError } {
-    let after = trim_blanks(rest)
-    if !after.is_empty() && !(after.starts_with("#") && rest.starts_with(" ")) { fail refusal(line, "nothing may follow the closing quote") }
 }
 
 // Writing
@@ -255,15 +148,18 @@ pub fn scalar(value: str) -> str {
     if plain_round_trips(value) { value.clone() } else { double_quoted(value) }
 }
 
-/// Whether `value`, written plain, reads back as the same string, here and with a parser of the
-/// YAML 1.2 core schema.
+/// Whether `value`, written plain, reads back as the same string and not as a null, a boolean or a
+/// number.
 priv fn plain_round_trips(value: str) -> bool {
-    if is_core_non_string(value) { return false }
     for c in value.chars() {
         if needs_escape(c) { return false }
     }
-    let node = read_scalar(value, 0) catch { HeaderError { .. } => return false }
-    node == Node.Scalar { text: value.clone(), plain: true }
+    let doc = yaml.parse("title: $value\n") catch { yaml.Error { .. } => return false }
+    let .Some(root) = doc.root_id() else { return false }
+    let .Some(id) = doc.get(root, "title") else { return false }
+    doc.pair_count(root) == 1 && doc.kind(id) == .Scalar && doc.scalar_style(id) == .Plain && !has_property(doc, id)
+        && doc.as_str(id) == .Some(value.clone()) && !doc.is_null(id) && doc.as_bool(id).is_none() && doc.as_i64(id).is_none()
+        && doc.as_f64(id).is_none()
 }
 
 priv fn double_quoted(value: str) -> str {
@@ -311,66 +207,4 @@ priv fn needs_escape(c: u32) -> bool {
     let printable = c == 9 || (c >= 0x20 && c <= 0x7e) || c == 0x85 || (c >= 0xa0 && c <= 0xd7ff)
         || (c >= 0xe000 && c <= 0xfffd) || c >= 0x10000
     !printable || c == 0xfeff
-}
-
-priv fn is_null_text(text: str) -> bool {
-    match text {
-        "" | "~" | "null" | "Null" | "NULL" => true
-        _ => false
-    }
-}
-
-/// Whether a plain scalar resolves to null, a boolean, an integer or a float under the YAML 1.2
-/// core schema.
-priv fn is_core_non_string(text: str) -> bool {
-    let start: u64 = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
-    let unsigned: view str = text[start..]
-    let known = match text {
-        "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | ".nan" | ".NaN" | ".NAN" => true
-        _ => false
-    }
-    let infinite = match unsigned {
-        ".inf" | ".Inf" | ".INF" => true
-        _ => false
-    }
-    known || infinite || is_null_text(text) || is_core_float(unsigned)
-        || (text.starts_with("0o") && has_digits(text[2..], 8))
-        || (text.starts_with("0x") && has_digits(text[2..], 16))
-}
-
-/// Whether `text` is one or more digits of `radix`.
-priv fn has_digits(text: str, radix: u32) -> bool {
-    for i in 0..text.len() {
-        if (hex_digit(text.byte(i)) ?? radix) >= radix { return false }
-    }
-    text.len() > 0
-}
-
-/// Matches `( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?`, which covers decimal
-/// integers too.
-priv fn is_core_float(text: str) -> bool {
-    let whole = digits_from(text, 0)
-    let at = whole
-    if at < text.len() && text.byte(at) == '.' {
-        let fraction = digits_from(text, at + 1)
-        if whole == 0 && fraction == at + 1 { return false }
-        at = fraction
-    } else if whole == 0 {
-        return false
-    }
-    if at < text.len() && (text.byte(at) == 'e' || text.byte(at) == 'E') {
-        at += 1
-        if at < text.len() && (text.byte(at) == '-' || text.byte(at) == '+') { at += 1 }
-        let exponent = digits_from(text, at)
-        if exponent == at { return false }
-        at = exponent
-    }
-    at == text.len()
-}
-
-/// Where the decimal digits that start at byte `from` end.
-priv fn digits_from(text: str, from: u64) -> u64 {
-    let at = from
-    while at < text.len() && is_ascii_digit(text.byte(at)) { at += 1 }
-    at
 }

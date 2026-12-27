@@ -33,33 +33,28 @@ letters or digits. The six random characters after the hyphen use
 
 ## Editing the header
 
-The header is a small part of YAML between `---` lines. zban writes only these
-forms. It refuses any other form for the keys that it knows, and `zban check` names
-the line.
+The header is YAML between `---` lines. zban writes these forms and reads others too,
+such as a list `[cli, docs]` or a title over several lines (`>-`).
 
 ```yaml
 title: Plain text
-tags: [cli, docs]
+tags:
+  - cli
+  - docs
 ```
 
 ```yaml
 title: "Quoted: with a colon, or [ at the start"
-tags:
-  - cli
-  - "docs"
 ```
 
-Write each key on one line, starting in the first column. A list in brackets holds
-plain words only and no comment follows it. Indent the items of the other form alike.
-
 Quote a value that contains `: ` or ` #`, or starts with a character that has a
-meaning in YAML, such as `[`, `&`, `@` or a quote. Use each key once. Do not
-quote keys, indent the whole header, or spread a value over several lines
-(`|` and `>`). Text below a key that zban does not know may have any indented form.
-zban keeps it as it is and warns about the key.
+meaning in YAML, such as `[`, `&`, `@` or a quote. Start each key in the first column,
+without quotes, and use it once. Do not use anchors, aliases or tags such as `!!str`.
+`zban check` names the line of a header that it cannot read.
 
-zban drops comments on rewrite, except below a key that it does not know. Leave one blank line before the Markdown body. Use
-LF line endings and UTC timestamps with whole seconds as in the example.
+zban keeps the lines below a key that it does not know as they are and warns about the
+key. It drops all other comments on rewrite. Leave one blank line before the Markdown
+body. Use LF line endings and UTC timestamps with whole seconds as in the example.
 
 Supply `title`, `status`, `type`, and `created_at`. Use a nonempty single-line
 title. Include `closed_at` only on closed issues. The CLI defaults to `todo`,

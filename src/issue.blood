@@ -443,9 +443,12 @@ priv fn FieldReader.report(mut r: FieldReader, code: ProblemCode, move message: 
 /// The scalar text of a value. Plain scalars are taken as written, so a hand-written
 /// `title: 2027` reads as the title "2027".
 priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, node: Node, convert: str -> Result<T, str>) -> Option<T> {
-    let .Scalar { text, .. } = node else {
-        r.report(.InvalidValue, "`$key` must be a single value")
-        return .None
+    let text = match node {
+        .Scalar(text) | .Null(text) => text.clone()
+        _ => {
+            r.report(.InvalidValue, "`$key` must be a single value")
+            return .None
+        }
     }
     match move convert(text) {
         .Ok(value) => .Some(value)
@@ -459,7 +462,7 @@ priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, node: Node, convert:
 /// The value of `key`. A null counts as absent.
 priv fn FieldReader.take(mut r: FieldReader, key: str) -> Option<Node> {
     let .Some(node) = r.values.remove(key) else { return .None }
-    if node.is_null() { .None } else { .Some(node) }
+    if node is .Null(_) { .None } else { .Some(node) }
 }
 
 priv fn FieldReader.required<T>(mut r: FieldReader, key: str, convert: str -> Result<T, str>) -> Option<T> {
