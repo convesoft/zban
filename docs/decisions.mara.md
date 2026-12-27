@@ -160,9 +160,24 @@ notes would expose unrelated work.
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 | Enforcement | structural |
 
-Ship a dispatcher with versioned docs and exact optional dependencies on four
-platform packages. A download hook would fail with install scripts disabled. Keep
-`src/package.blood` authoritative for the version, and fail a release when
+Ship a main package with the command and versioned docs, and exact optional dependencies
+on four platform packages, which hold the program and its notices. `[extension.npm]` in
+`dev.toml` declares them, and `dev npm` packs, publishes and checks them, so zban has no npm
+scripts of its own. The Linux programs are static, so their platforms name no C library.
+
+The launcher is `direct`: an install script of the main package puts the program in the place
+of the command. So nothing runs before the program, and it is the process that the caller
+started, which matters for a command that agents call often and for an MCP server that a client
+stops. The price is that users must allow the script. If it is blocked, the command
+prints how to allow it and exits with 127, and does not start the program in another way,
+because then nobody would notice. The script only copies the program of the installed platform
+package and downloads nothing. The operator decided this on 2026-12-27, for 2.0.0.
+
+Rejected: the launcher `node`, as up to 2.0.0-rc.4, which starts a Node process for each call
+and has to pass signals on. Rejected: the launcher `shell`, which needs no permission, but runs
+a script before each call and needs macOS 12.3 or later.
+
+Keep `src/package.blood` authoritative for the version, and fail a release when
 `src/command.blood` names another version, so a tagged checkout reports its own. Publish
 platform packages first with trusted publishing. Do not store a registry token.
 
@@ -175,10 +190,14 @@ other content for the same version. The job that publishes installs the pinned `
 without a cache, so that nothing that another run stored reaches it. Nx is rejected. It
 needed a version plugin of our own, and the npm part was a script in the workflow.
 
-On pull requests and pushes to `main`, pack the dispatcher and check that it
-includes the CLI launcher, licenses, README and every file in `docs/`. Reserve
-the four native builds and installation tests for the manually dispatched
-release workflow. A dry run checks the release commit before publication. It is a job
+Pack only in the manually dispatched release workflow, because `dev npm pack` needs the
+programs of all four platforms. It refuses a program for another platform or version, and a
+package that lacks a declared file. One job packs once. Every later job uses these files: one
+installs them and runs zban on Linux and macOS, one previews them, and one publishes
+them, only after the installation worked. After that, `dev npm verify` installs the
+version from npm. On pull requests and pushes to `main`, `dev npm check` reads the
+declaration and checks that npm has each package. So a mistake in the content of a package shows
+only in the dry run. A dry run checks the release commit before publication. It is a job
 of its own with a read-only token and no approval, because it publishes nothing.
 
 Publish only from `main`, through the environment `npm`, which trusted publishing

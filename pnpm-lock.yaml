@@ -176,11 +176,11 @@ importers:
   .:
     devDependencies:
       '@convesoft/dev':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.4.1
+        version: 0.4.1
       '@convesoft/dev-npm':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.4.1
+        version: 0.4.1
       '@convesoft/mara':
         specifier: 0.4.1-rc.4
         version: 0.4.1-rc.4
@@ -190,24 +190,33 @@ importers:
 
 packages:
 
-  '@convesoft/dev-linux-arm64@0.4.0':
-    resolution: {integrity: sha512-ha0Y6bjZMQiVqJ0YPZOgrUkD9zqB6pHtGureunxY8/OvnhTV1f/g5ezDKAhRX/Uh0SD+vRwdpEjM6XL7C62AAw==}
+  '@convesoft/dev-linux-arm64@0.4.1':
+    resolution: {integrity: sha512-2dDA3jUpLdWIijEEoqWd/1/6LkI8P8vWfq1W9zuLgY/DXc5PJqoM1SM/8I+oqgBq7+jT7u66zWflUVE9noJ3kg==}
     cpu: [arm64]
     os: [linux]
 
-  '@convesoft/dev-linux-x64@0.4.0':
-    resolution: {integrity: sha512-bHYHBfgKp8YceR96fZ902Pfr3b2YQx7Nd8j615X05sLBlTjikyN85ReyFclCQI+fCjJXlAAcjNvOUq6Ze0king==}
+  '@convesoft/dev-linux-x64@0.4.1':
+    resolution: {integrity: sha512-lsVOkqytuLnC5gXDrJZm5NVht5LRgGIqYlRRvZ/kzvuK/Wr7fFaasUWiMNoYksDDci2BIblitJjNaVSdWdRgzQ==}
     cpu: [x64]
     os: [linux]
 
-  '@convesoft/dev-npm@0.4.0':
-    resolution: {integrity: sha512-Zv+zP7d2ZripiAlrYv6uF62rOITz4RMYpbtuwOXQemBPtK8IIN1Kd5NBgjSQH4VFZKrfdPxlqYP3EXIkNLBsrA==}
-    engines: {node: '>=20'}
+  '@convesoft/dev-npm-linux-arm64@0.4.1':
+    resolution: {integrity: sha512-Y38hYeeDUeYB1/VLJT8vp4dTInBKoaesRrqcwy4eEBrqUVlKY0R8fNNduz7mJaNpXjrgVHdL9vF/ueUkoKNcuw==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@convesoft/dev-npm-linux-x64@0.4.1':
+    resolution: {integrity: sha512-kDE3fPozN3rMiO8CSUtEZEs/ZqbevQi7+qANb61XOyxU8uxFrCJkay55Aa8TkmWc1CFSnxs6V/SMlXK5EbFa3g==}
+    cpu: [x64]
+    os: [linux]
+
+  '@convesoft/dev-npm@0.4.1':
+    resolution: {integrity: sha512-86wVRHzmJ345nGjuaDILnrYeGU88ubXsoxU61zxjkDnbiyl4969IZxul345WFXXOa9JvYovLS+eagTS2h8cAFg==}
     os: ['!win32']
     hasBin: true
 
-  '@convesoft/dev@0.4.0':
-    resolution: {integrity: sha512-tNaqaByjCgs6bk10gk7vNF1k7FlTWrN7wPPHvXilcMTc0w8UFuZDip+etxZLaT/lMO7eKUWav19taAk4mHYW0g==}
+  '@convesoft/dev@0.4.1':
+    resolution: {integrity: sha512-7T8Wd/qTgPtftuPmP0qNft/RLevDTrkIhD7BM/TV0bjIqJA9rdp4JNjgC4xF8jV8WnpuXJceO+sQxuvGgECKhw==}
     os: ['!win32']
     hasBin: true
 
@@ -255,18 +264,27 @@ packages:
 
 snapshots:
 
-  '@convesoft/dev-linux-arm64@0.4.0':
+  '@convesoft/dev-linux-arm64@0.4.1':
     optional: true
 
-  '@convesoft/dev-linux-x64@0.4.0':
+  '@convesoft/dev-linux-x64@0.4.1':
     optional: true
 
-  '@convesoft/dev-npm@0.4.0': {}
+  '@convesoft/dev-npm-linux-arm64@0.4.1':
+    optional: true
 
-  '@convesoft/dev@0.4.0':
+  '@convesoft/dev-npm-linux-x64@0.4.1':
+    optional: true
+
+  '@convesoft/dev-npm@0.4.1':
     optionalDependencies:
-      '@convesoft/dev-linux-arm64': 0.4.0
-      '@convesoft/dev-linux-x64': 0.4.0
+      '@convesoft/dev-npm-linux-arm64': 0.4.1
+      '@convesoft/dev-npm-linux-x64': 0.4.1
+
+  '@convesoft/dev@0.4.1':
+    optionalDependencies:
+      '@convesoft/dev-linux-arm64': 0.4.1
+      '@convesoft/dev-linux-x64': 0.4.1
 
   '@convesoft/mara-linux-arm64-gnu@0.4.1-rc.4':
     optional: true

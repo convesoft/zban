@@ -33,7 +33,7 @@ Change the schema and rules in `.mara/` only when the task calls for it.
 ## Commands
 
 [dev.toml](dev.toml) declares these commands, and [`dev`](https://github.com/convesoft/dev)
-0.4.0 or later runs them. CI uses the `dev` that `package.json` pins. Add or change one with `/set-up-project-commands`. Durations are
+0.4.1 or later runs them. CI uses the `dev` that `package.json` pins. Add or change one with `/set-up-project-commands`. Durations are
 from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
@@ -110,13 +110,13 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `src/` and `dev verify guards` do.
 - After a change to `.github/workflows/`, run `scripts/lint-workflows.sh`, as CI does. It
   downloads pinned actionlint and shellcheck. It does not show that a workflow works.
-- CI on a pull request checks the contents of the main npm package. The checks in
-  `release.yml` run only there: a dry run on `main` or `release/*`, a real release only on
-  `main`. For a change to that workflow, `[release]` in `dev.toml`,
-  `.github/actions/install-tools`, `scripts/prepare-release.sh`, `scripts/build-release.sh`,
-  `scripts/package-npm.mjs`, `scripts/version.mjs` or `npm/`, report that they have not run.
+- CI on a pull request only checks that npm has the packages that `dev.toml` declares. The checks
+  in `release.yml` run only there: a dry run on `main` or `release/*`, a real release only on
+  `main`. For a change to that workflow, `[release]` or `[extension.npm]` in `dev.toml`,
+  `.github/actions/install-tools`, `scripts/prepare-release.sh`, `scripts/build-release.sh` or
+  `scripts/version.mjs`, report that they have not run.
   They run in the dry run before the next release, which needs no approval and skips
-  publishing and the smoke test of the public registry. The dry run needs a version that npm
+  publishing and `dev npm verify`. The dry run needs a version that npm
   does not have, because `dev-npm` refuses other content for one that it has. Only on `main`
   does it also check the release with `dev release publish --dry-run`.
 - `targets.yml` builds and tests the static Linux programs after a merge to `main`, not on a
@@ -238,7 +238,8 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 
 Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
 only. Sensitive paths, where any change gets `thermo-nuclear-review`:
-`.github/`, `scripts/`, `npm/`, `src/files.blood`, `src/header.blood` and `src/package.blood`.
+`.github/`, `scripts/`, `[extension.npm]` in `dev.toml`, `src/files.blood`, `src/header.blood` and
+`src/package.blood`.
 
 ## Delegation
 

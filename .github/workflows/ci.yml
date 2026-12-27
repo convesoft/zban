@@ -62,6 +62,7 @@ jobs:
       - run: pnpm mara --no-daemon code add blood
       - run: pnpm mara --no-daemon code add yaml
       - run: dev check --variant assumptions
+      # Packing needs the programs for all four platforms, so only release.yml does it.
       # @mara enforces ADR-NPM-DISTRIBUTION
-      - name: Check the contents of @convesoft/zban
-        run: bash scripts/pack-npm-main.sh
+      - name: Check that npm has the packages of dev.toml
+        run: dev npm check
