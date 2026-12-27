@@ -1,0 +1,577 @@
+/// The agent guide that `zban prime` prints and that `zban mcp` sends as its instructions.
+namespace suite.prime
+
+/// The expected output of `zban prime`. Run the tests with `ZBAN_UPDATE_SNAPSHOTS=1` to rewrite it
+/// after an intended change.
+priv const SNAPSHOT: str = "tests/snapshots/prime.md"
+
+/// The expected MCP server instructions inside a project, updated the same way.
+priv const MCP_SNAPSHOT: str = "tests/snapshots/mcp.md"
+
+/// The most characters the MCP server instructions may hold (`REQ-AGENT-GUIDE`), with a margin under
+/// the 4,096 at which Claude Code truncates them.
+priv const MCP_BUDGET: u64 = 3_800
+
+/// Commands the guide leaves out: `init` is a one-time human action, and `prime` and `mcp` set up
+/// agents rather than serve them.
+priv const SETUP_COMMANDS: [str; 4] = ["init", "prime", "mcp", "help"]
+
+/// Whether agents use `command`, so that the guide must describe it.
+priv fn is_for_agents(command: str) -> bool { !SETUP_COMMANDS.any({ setup => setup == command }) }
+
+/// The standard output of a run that succeeded without a word on the standard error.
+priv fn succeeded(output: suite.Output) -> str needs { suite.World } {
+    std.test.assert_msg(output.code == 0, "$output")
+    std.test.assert_eq_str("the standard error", output.stderr, "")
+    output.stdout.clone()
+}
+
+/// The guide as `zban prime` prints it inside a new project.
+priv fn guide() -> str needs { suite.World } fails { suite.Broken } {
+    let dir = suite.project([])?
+    defer dir.close_quiet()
+    succeeded(suite.zban(dir.path(), ["prime"])?)
+}
+
+/// The instructions of an MCP server started in `dir` with `args`.
+priv fn instructions(dir: str, args: [str]) -> str needs { suite.World } fails { suite.Broken } {
+    let client = suite.client.connect(dir, args)?
+    defer client.end()
+    let text = client.instructions()?
+    assert client.finish()? == 0
+    text
+}
+
+/// The guide as the MCP server sends it inside a new project.
+priv fn mcp_guide() -> str needs { suite.World } fails { suite.Broken } {
+    let dir = suite.project([])?
+    defer dir.close_quiet()
+    instructions(dir.path(), [])?
+}
+
+/// Both renderings of the guide.
+priv fn guides() -> Vec<str> needs { suite.World } fails { suite.Broken } { [guide()?, mcp_guide()?] }
+
+/// The tools that the server lists.
+priv fn tools() -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let dir = suite.project([])?
+    defer dir.close_quiet()
+    let client = suite.client.connect(dir.path(), [])?
+    defer client.end()
+    client.tools()?
+}
+
+/// Checks `text` against the snapshot at `path`, after rewriting it when `ZBAN_UPDATE_SNAPSHOTS` is
+/// set.
+priv fn assert_snapshot(path: str, text: str) needs { suite.World } fails { suite.Broken } {
+    let root = suite.repository.root()?
+    if std.sys.Env.var("ZBAN_UPDATE_SNAPSHOTS").is_some() { suite.write_files(root, [(path.clone(), text.clone())])? }
+    std.test.assert_eq_str(
+        "the guide differs from $path, rerun with ZBAN_UPDATE_SNAPSHOTS=1 if intended",
+        text,
+        suite.read(root, path)?,
+    )
+}
+
+/// The JSON type a schema property takes, besides `null`.
+priv fn schema_type(property: std.json.Value) -> str needs { suite.World } fails { suite.Broken } {
+    let kind = suite.get(property, "type")?
+    if kind.as_str() is .Some(name) { return name }
+    let kinds = suite.get_list(property, "type")?
+    for i in 0..kinds.len() {
+        if suite.get(kinds, "$i")?.as_str() is .Some(name) && name != "null" { return name }
+    }
+    fail suite.broken("no type: $property")
+}
+
+/// The JSON type of a value in the guide.
+priv fn value_type(value: std.json.Value) -> str needs { suite.World } fails { suite.Broken } {
+    match value {
+        .List { .. } => "array"
+        .Bool { .. } => "boolean"
+        .Str { .. } => "string"
+        _ => fail suite.broken("unexpected value $value")
+    }
+}
+
+/// The arguments of a tool call in the guide, such as `{"id": ID, "status": "done"}`, with placeholders
+/// made strings.
+priv fn call_arguments(text: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let json = ""
+    let in_string = false
+    let is_escaped = false
+    let in_placeholder = false
+    for c in text.chars() {
+        // Quotes open before the first letter of a placeholder and close after its last.
+        let is_letter = !in_string && c >= 'A' && c <= 'Z'
+        if is_letter != in_placeholder { json.push("\"") }
+        in_placeholder = is_letter
+        if in_string {
+            in_string = is_escaped || c != '"'
+            is_escaped = !is_escaped && c == '\\'
+        } else {
+            in_string = c == '"'
+        }
+        json.push_scalar(c)
+    }
+    suite.parse(json)?
+}
+
+/// The text of every code span in `markdown`, with line breaks as spaces.
+priv fn code_spans(markdown: str) -> Vec<str> {
+    let parts = markdown.split("`")
+    let spans: Vec<str> = []
+    for i in 0..parts.len() {
+        if i % 2 == 1 { spans.push(std.text.join(parts[i].split_whitespace(), " ")) }
+    }
+    spans
+}
+
+/// The tool references in the MCP guide: each tool with the rest of its code span, such as
+/// `{"id": ID}`.
+priv fn tool_spans(guide: str) -> Vec<(str, str)> {
+    let found: Vec<(str, str)> = []
+    for span in code_spans(guide) {
+        let parts = span.splitn(" ", 2)
+        let tool = parts[0].clone()
+        if tool.ends_with("_issue") || tool.ends_with("_issues") {
+            found.push((tool, if parts.len() == 2 { parts[1].clone() } else { "" }))
+        }
+    }
+    found
+}
+
+/// The first word of `text`, or "".
+priv fn first_word(text: str) -> str { text.split_whitespace().get_cloned(0) ?? "" }
+
+/// The commands that `zban --help` lists.
+priv fn commands() -> Vec<str> needs { suite.World } fails { suite.Broken } {
+    let help = succeeded(suite.zban(".", ["--help"])?)
+    let found: Vec<str> = []
+    let is_listing = false
+    for line in help.lines() {
+        if is_listing {
+            if line.is_empty() { break }
+            let command = first_word(line)
+            if command.is_empty() { fail suite.broken("no command: '$line'") }
+            found.push(command)
+        } else {
+            is_listing = line == "Commands:"
+        }
+    }
+    if found.is_empty() { fail suite.broken("no commands in $help") }
+    found
+}
+
+/// The words of each line in `help` that documents an option, such as `-s`, ``, `--status`, `<STATUS>`.
+priv fn option_lines(help: str) -> Vec<Vec<str>> {
+    let found: Vec<Vec<str>> = []
+    for line in help.lines() {
+        let trimmed = line.trim_start()
+        if trimmed.starts_with("-") { found.push(trimmed.replace(",", " ").split(" ")) }
+    }
+    found
+}
+
+/// Whether `help` documents `option`, such as `--status` in `  -s, --status <STATUS>  Description`.
+priv fn documents(help: str, option: str) -> bool {
+    for words in option_lines(help) {
+        for word in words {
+            // The description starts here.
+            if !word.is_empty() && !word.starts_with("-") && !word.starts_with("<") { break }
+            if word == option { return true }
+        }
+    }
+    false
+}
+
+/// The first character of `text`, or "".
+priv fn first_character(text: str) -> str {
+    if text.is_empty() { "" } else { text[..std.text.decode_char(text, 0).len].clone() }
+}
+
+/// Whether `text` starts with a lowercase letter, one that has an uppercase form.
+priv fn starts_with_lowercase(text: str) -> bool {
+    let first = first_character(text)
+    std.text.upper(first) != first
+}
+
+/// Whether `text` starts with a letter that has a lowercase or an uppercase form. That includes those
+/// outside ASCII, so that a misspelled option is checked and fails, and no symbol such as `…`.
+priv fn starts_with_letter(text: str) -> bool {
+    let first = first_character(text)
+    starts_with_lowercase(text) || std.text.lower(first) != first
+}
+
+/// The options named in a `zban` invocation or synopsis such as
+/// `zban list [--status S]... [--parent ID|--no-parent]`, each with the word that follows it or "".
+priv fn options(invocation: str) -> Vec<(str, str)> {
+    let words: Vec<str> = []
+    for word in invocation.split_whitespace() { words.append_cloned(word.trim_matches("[].").split("|")) }
+    let found: Vec<(str, str)> = []
+    for i in 0..words.len() {
+        let word = words[i].clone()
+        let start = std.text.skip_bytes(word, 0, { b => b == '-' })
+        if start > 0 && starts_with_letter(word[start..]) {
+            found.push((word, words.get_cloned(i + 1) ?? ""))
+        }
+    }
+    found
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "prime_prints_the_guide_inside_a_project" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let expected = succeeded(suite.zban(root, ["prime"])?)
+        assert_snapshot(SNAPSHOT, expected)?
+
+        // Found by searching upward.
+        suite.write_files(root, [("src/deep/file.txt", "")])?
+        std.test.assert_eq_str("the guide below the root", succeeded(suite.zban("$root/src/deep", ["prime"])?), expected)
+
+        assert_json_guide(suite.zban(root, ["prime", "--json"])?, std.json.Value.Str(expected.clone()))?
+    }
+}
+
+/// Checks that a run with `--json` printed only `guide`.
+priv fn assert_json_guide(output: suite.Output, guide: std.json.Value) needs { suite.World } fails { suite.Broken } {
+    let document = suite.parse(succeeded(output))?
+    std.test.assert_msg(suite.keys(document)? == ["guide"], "$document")
+    std.test.assert_eq("the guide as JSON", suite.get(document, "guide")?, guide)
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "prime_prints_nothing_outside_a_project" {
+    provide { std.sys.Host } {
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let project = dir.path()
+
+        assert succeeded(suite.zban(outside.path(), ["prime"])?) == ""
+        assert_json_guide(suite.zban(outside.path(), ["prime", "--json"])?, .Null)?
+
+        let expected = guide()?
+        std.test.assert_eq_str("the guide with -C", succeeded(suite.zban(outside.path(), ["prime", "-C", project.clone()])?), expected)
+        assert_json_guide(suite.zban(outside.path(), ["-C", project.clone(), "prime", "--json"])?, std.json.Value.Str(expected.clone()))?
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "prime_counts_a_project_with_an_invalid_configuration" {
+    provide { std.sys.Host } {
+        let dir = suite.project([(".zban/config.toml", "format_version = 99\n")])?
+        defer dir.close_quiet()
+        std.test.assert_eq_str("the guide", succeeded(suite.zban(dir.path(), ["prime"])?), guide()?)
+
+        let list = suite.zban(dir.path(), ["list"])?
+        assert list.code == 1
+        std.test.assert_msg(list.stderr.contains("[invalid_config]"), list.stderr)
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "prime_fails_for_a_missing_directory" {
+    provide { std.sys.Host } {
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let output = suite.zban(outside.path(), ["prime", "--json", "-C", "missing"])?
+        assert output.code == 1
+        assert suite.get_str(suite.document(output)?, "error.code")? == "io"
+    }
+}
+
+/// The words written out here. "the guides name exactly the words of the code" in
+/// `src/vocabulary_tests.blood` compares the guides with zban's own lists.
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_vocabulary_equals_the_code" {
+    provide { std.sys.Host } {
+        for guide in guides()? {
+            for line in [
+                "Types: `epic`, `feature`, `bug`, `task`.",
+                "Statuses: `draft`, `todo`, `in-progress`, `done`, `cancelled`.",
+                "Priorities, highest first: `critical`, `high`, `normal`, `low`, `deferred`.",
+                "The reasons in `not_ready` are `status`, `epic`, `blocked_by:<id>`, `ancestor_closed:<id>`, `ancestor_blocked:<id>`, `ancestor_draft:<id>`.",
+            ] {
+                std.test.assert_msg(guide.contains(line), "no '$line' in $guide")
+            }
+        }
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_names_only_commands_and_options_that_exist" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let commands = commands()?
+        let invocations: u64 = 0
+        let options_checked: u64 = 0
+        for invocation in code_spans(guide()?) {
+            if !invocation.starts_with("zban ") { continue }
+            let rest = invocation[5..].clone()
+            let command = first_word(rest)
+            std.test.assert_msg(commands.contains(command), "`$invocation` names an unknown command; zban has $commands")
+            let help = succeeded(suite.zban(".", [command.clone(), "--help"])?)
+            for (option, value) in options(rest) {
+                std.test.assert_msg(documents(help, option), "`$invocation` names $option, which `zban $command` does not take")
+                // Example values must be valid words, and placeholders are uppercase. `list` takes the
+                // same words and refuses any other.
+                let is_word = option == "--status" || option == "--type" || option == "--priority"
+                if is_word && starts_with_lowercase(value) {
+                    let listed = suite.zban(dir.path(), ["list", option.clone(), value.clone()])?
+                    std.test.assert_msg(listed.code == 0, "`$invocation` gives $option the invalid $value")
+                }
+                options_checked += 1
+            }
+            invocations += 1
+        }
+        std.test.assert_msg(invocations >= 10, "only $invocations invocations found")
+        std.test.assert_msg(options_checked >= 40, "only $options_checked options found")
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_lists_every_command_agents_use" {
+    provide { std.sys.Host } {
+        let guide = guide()?
+        let spans = code_spans(guide)
+        for command in commands()? {
+            if !is_for_agents(command) { continue }
+            std.test.assert_msg(guide.contains("\n- `zban $command "), "the reference lists no `zban $command`")
+            std.test.assert_msg(spans.any({ span => span.starts_with("zban ") && first_word(span[5..]) == command }), command)
+        }
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_covers_its_sections_within_150_lines" {
+    provide { std.sys.Host } {
+        for guide in guides()? {
+            let lines = guide.lines()
+            assert lines.filter({ line => line.starts_with("## ") }) == [
+                "## Track work in zban",
+                "## Before starting",
+                "## While working",
+                "## Finishing",
+                "## Committing",
+                "## Handoffs",
+                "## Finding work",
+                "## Reference",
+            ]
+            std.test.assert_msg(lines.len() <= 150, "the guide has ${lines.len()} lines")
+        }
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_parks_work_that_must_not_start_as_draft" {
+    provide { std.sys.Host } {
+        for guide in guides()? {
+            let guide = guide.replace("\n  ", " ")
+            std.test.assert_msg(guide.contains("- Park planned epics, backlog and human-only work as `draft`"), guide)
+            std.test.assert_msg(guide.contains("no ancestor is closed, blocked or a `draft`."), guide)
+        }
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "mcp_guide_fits_the_instructions_budget" {
+    provide { std.sys.Host } {
+        let length: u64 = 0
+        for _ in mcp_guide()?.chars() { length += 1 }
+        std.test.assert_msg(length <= MCP_BUDGET, "the MCP guide has $length characters, more than $MCP_BUDGET")
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "mcp_server_sends_the_guide_inside_a_project" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let sent = instructions(root, [])?
+        assert_snapshot(MCP_SNAPSHOT, sent)?
+        std.test.assert_msg(sent != guide()?, "not rendered for MCP")
+
+        suite.write_files(root, [("src/deep/file.txt", "")])?
+        std.test.assert_eq_str("below the root", instructions("$root/src/deep", [])?, sent)
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        std.test.assert_eq_str("with -C", instructions(outside.path(), ["-C", root.clone()])?, sent)
+
+        let invalid = suite.project([(".zban/config.toml", "format_version = 99\n")])?
+        defer invalid.close_quiet()
+        std.test.assert_eq_str("with an invalid configuration", instructions(invalid.path(), [])?, sent)
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "mcp_server_sends_a_short_note_outside_a_project" {
+    provide { std.sys.Host } {
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let note = instructions(outside.path(), [])?
+        std.test.assert_msg(note.contains("`directory`"), note)
+        std.test.assert_msg(note.contains("`zban prime -C <dir>`"), note)
+        std.test.assert_msg(note.contains(".zban/"), note)
+        std.test.assert_msg(note.lines().len() <= 6, note)
+        std.test.assert_msg(!note.contains("## "), note)
+    }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_names_only_tools_and_parameters_that_exist" {
+    provide { std.sys.Host } {
+        let tools = tools()?
+        let schemas: Map<str, std.json.Value> = Map.new()
+        for i in 0..tools.len() { schemas.insert(suite.get_str(tools, "$i.name")?, suite.get(tools, "$i.inputSchema")?) }
+        let calls: u64 = 0
+        let params_checked: u64 = 0
+        for (tool, rest) in tool_spans(mcp_guide()?) {
+            let .Some(schema) = schemas.lookup(tool) else { fail suite.broken("`$tool` is not a tool; zban has ${schemas.keys()}") }
+            if rest.is_empty() { continue }
+            calls += 1
+            let arguments = call_arguments(rest)?
+            for name in suite.keys(arguments)? {
+                let .Some(property) = suite.get(schema, "properties")?.get_view(name) else {
+                    fail suite.broken("`$tool $rest` names `$name`, which it does not take")
+                }
+                std.test.assert_eq_str("`$tool $rest`: `$name`", schema_type(property)?, value_type(suite.get(arguments, name)?)?)
+                params_checked += 1
+            }
+        }
+        std.test.assert_msg(calls >= 10, "only $calls calls found")
+        std.test.assert_msg(params_checked >= 20, "only $params_checked parameters found")
+    }
+}
+
+/// The option of the command line for a tool's parameter. `--tag` is `tags`, like the issue field, and
+/// `--not-tag` is `not_tags` (`REQ-MCP-STDIO`).
+priv fn option_of(parameter: str) -> str {
+    match parameter {
+        "tags" => "--tag"
+        "not_tags" => "--not-tag"
+        _ => "--${parameter.replace("_", "-")}"
+    }
+}
+
+/// The options in the help of a command, sorted, without those that every command takes.
+priv fn offered(help: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for words in option_lines(help) {
+        if words.find({ word => word.starts_with("--") }) is .Some(option) {
+            if option != "--help" && option != "--json" && option != "--directory" { found.push(option) }
+        }
+    }
+    found.sort()
+    found.dedup()
+    found
+}
+
+/// The positional arguments in a synopsis such as `zban update ID [--title T]`: the words outside
+/// brackets after the command.
+priv fn positional(synopsis: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let depth: u64 = 0
+    let words = synopsis.split_whitespace()
+    for i in 2..words.len() {
+        if depth == 0 && !words[i].starts_with("[") { found.push(words[i].clone()) }
+        depth += std.text.count(words[i], "[")
+        depth -= std.text.count(words[i], "]")
+    }
+    found
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "guide_lists_every_option_of_each_command" {
+    provide { std.sys.Host } {
+        let parts = guide()?.split("\n## Reference\n")
+        std.test.assert_msg(parts.len() >= 2, "the guide has no reference")
+        let reference = parts[1].clone()
+        let tools = tools()?
+        for command in commands()? {
+            if !is_for_agents(command) { continue }
+            let .Ok(at) = try reference.find("\n- `zban $command") else { fail suite.broken("the reference lists no `zban $command`") }
+            let line = reference[at + 4..].clone()
+            let synopsis = line[..line.find("`")?].clone()
+            let listed: Vec<str> = [option.0.clone() for option in options(synopsis)]
+            listed.sort()
+            listed.dedup()
+            let help = succeeded(suite.zban(".", [command.clone(), "--help"])?)
+            std.test.assert_eq("`zban $command`", listed, offered(help))
+
+            // The tool takes the same options as parameters, named with underscores, besides `directory`
+            // and the positional arguments.
+            let parameters: Vec<str> = []
+            for i in 0..tools.len() {
+                if suite.get_str(tools, "$i.name")?.split("_")[0] != command { continue }
+                for name in suite.keys(suite.get(tools, "$i.inputSchema.properties")?)? { parameters.push(option_of(name)) }
+                break
+            }
+            std.test.assert_msg(!parameters.is_empty(), "no tool for `zban $command`")
+            for option in listed { std.test.assert_msg(parameters.contains(option), "the tool for `zban $command` lacks $option") }
+            for name in parameters {
+                let is_extra = name == "--directory" || name == "--id" || name == "--ids" || name == "--title"
+                std.test.assert_msg(listed.contains(name) || is_extra, "the tool for `zban $command` takes $name")
+            }
+
+            // Positional arguments, such as `<ID>` in `Usage: zban update [OPTIONS] <ID>`. The help of
+            // `show` says `[ID]...`, although the program requires one.
+            let .Some(usage) = help.lines().find({ line => line.starts_with("Usage: ") }) else { fail suite.broken("no usage in $help") }
+            let arguments: Vec<str> = []
+            for word in usage.split_whitespace() {
+                if word.starts_with("<") || command == "show" && word == "[ID]..." {
+                    arguments.push(word.replace("<", "").replace(">", "").replace("[", "").replace("]", ""))
+                }
+            }
+            std.test.assert_eq("the arguments of `zban $command`", positional(synopsis), arguments)
+        }
+    }
+}
+
+/// The line that `docs/agents.mara.md` recommends for a project's agent instructions: the Markdown block
+/// that starts with `**IMPORTANT**`, with its final line break.
+priv fn recommended_line() -> str needs { suite.World } fails { suite.Broken } {
+    let documented = suite.read(suite.repository.root()?, "docs/agents.mara.md")?
+    let fence = "```markdown\n"
+    try {
+        let start = documented.find("$fence**IMPORTANT**")? + fence.len()
+        documented[start..documented.find_from("\n```\n", start)? + 1].clone()
+    } catch { _ => fail suite.broken("docs/agents.mara.md recommends no **IMPORTANT** line") }
+}
+
+// @mara verifies REQ-AGENT-GUIDE
+test "setup_line_names_the_heading_the_guide_starts_with" {
+    provide { std.sys.Host } {
+        let line = recommended_line()?
+        std.test.assert_msg(line.contains("`# zban workflow`"), line)
+        std.test.assert_msg(line.contains("`zban prime`"), line)
+        for guide in guides()? { std.test.assert_msg(guide.starts_with("# zban workflow\n"), guide) }
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let note = instructions(outside.path(), [])?
+        std.test.assert_msg(!note.contains("# zban workflow"), note)
+    }
+}
+
+/// This repository's `AGENTS.md` loads the guide with the line that `docs/agents.mara.md` recommends, as
+/// a paragraph of its own, and `zban prime` prints the guide for a copy of its `.zban/`.
+// @mara verifies REQ-AGENT-GUIDE
+test "this_repository_loads_the_guide" {
+    provide { std.sys.Host } {
+        let line = recommended_line()?
+        let agents = suite.read(suite.repository.root()?, "AGENTS.md")?
+        std.test.assert_msg(agents.contains("\n\n$line\n"), "AGENTS.md lacks the recommended line:\n$line")
+
+        // Compared with a new project's guide, not the snapshot, which only
+        // `prime_prints_the_guide_inside_a_project` reads and writes.
+        let dir = suite.repository.backlog()?
+        defer dir.close_quiet()
+        std.test.assert_eq_str("the guide", succeeded(suite.zban(dir.path(), ["prime"])?), guide()?)
+    }
+}

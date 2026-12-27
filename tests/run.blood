@@ -37,7 +37,7 @@ pub fn zban_bin() -> str needs { World } fails { Broken } {
 /// What a finished zban printed.
 @derive(Show)
 pub struct Output {
-    /// The exit status, or -1 for a zban that a signal ended.
+    /// The exit status.
     code: i64
     stdout: str
     stderr: str
@@ -114,7 +114,8 @@ pub fn Running.read_more(mut r: Running, mut into: std.bytes.Bytes) -> bool need
     try { r.child.read_stdout_some(mut into)? > 0 } catch { e => fail broken("${r.command}: $e") }
 }
 
-/// Closes the standard input, waits for the end and returns the output. Fails at the deadline.
+/// Closes the standard input, waits for the end and returns the output. Fails at the deadline, and for
+/// a zban that a signal ended, because that is a crash whatever it printed.
 pub fn Running.finish(mut r: Running) -> Output needs { World } fails { Broken } {
     r.child.close_stdin()
     let stdout = std.bytes.Bytes.new()
@@ -126,7 +127,7 @@ pub fn Running.finish(mut r: Running) -> Output needs { World } fails { Broken }
     } catch { e => fail broken("${r.command}: $e") }
     let code: i64 = match exit {
         .Some(.Code(status)) => status.to_i64()
-        .Some(_) => -1
+        .Some(_) => fail broken("a signal ended ${r.command}")
         .None => fail broken("${r.command} did not end by the deadline")
     }
     let texts = try { (stdout.to_str()?, stderr.to_str()?) } catch { _ => fail broken("${r.command} printed invalid UTF-8") }
@@ -136,7 +137,8 @@ pub fn Running.finish(mut r: Running) -> Output needs { World } fails { Broken }
 /// Kills zban, as a crash would, and waits for its end.
 pub fn Running.interrupt(mut r: Running) needs { World } fails { Broken } {
     try { std.sys.Process.kill(r.child.pid().to_u64(), KILL)? } catch { e => fail broken("${r.command}: $e") }
-    let _ = r.finish()?
+    let exit = try { r.child.wait_within(DEADLINE.ns.to_u64())? } catch { e => fail broken("${r.command}: $e") }
+    if exit.is_none() { fail broken("${r.command} did not end by the deadline") }
 }
 
 /// Kills zban if it still runs, and frees what belongs to it.
