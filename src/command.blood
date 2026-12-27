@@ -263,15 +263,18 @@ pub fn has_project(start: str) -> bool needs { std.sys.Fs } fails { Error } {
     true
 }
 
-/// Whether `--json` is an option of `words`, which failed to parse. Only a free text takes the next
-/// word whatever it is, as in `--search --json`. The value of another option never starts with a hyphen.
+/// Whether `--json` is an option of `words`, which failed to parse. Only the option of a free
+/// text takes the next word whatever it is, as in `--search --json`. The value of another option never starts with a hyphen.
 priv fn json_requested(words: Vec<str>) -> bool {
     let is_value = false
     for word in words {
         if is_value { is_value = false; continue }
         if word == "--" { return false }
         if word == "--json" { return true }
-        is_value = word.starts_with("--") && is_free_text(word.replace("--", "").replace("-", "_"))
+        is_value = match word {
+            "--title" | "--body" | "--append" | "--handoff" | "--search" | "--replace-old" | "--replace-new" => true
+            _ => false
+        }
     }
     false
 }

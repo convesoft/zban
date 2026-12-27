@@ -68,12 +68,14 @@ test "only one directory counts, and never a mistyped one" {
 
 // @mara verifies REQ-JSON-OUTPUT
 test "a usage error is JSON exactly when `--json` is an option" {
-    let rows: [(str, bool); 18] = [
+    let rows: [(str, bool); 23] = [
         ("--json nope", true), ("nope --json", true), ("list --json --status --force", true), ("list --status --json", true),
         ("list -s --json", true), ("init --prefix --json", true), ("list --search -- --json --status=-x", true),
         ("list --all --search -- --json --status=-x", true), ("list --tag=a --search -- --json -C=a", true),
         ("list --all -- --json", false), ("list -- --json", false), ("list -- --status --json", false),
         ("list --status -- --json", false), ("list -s -- --json", false), ("-C -- list --json", false), ("list --json=false", false),
+        ("show --id --json", true), ("list --search-- --json", true), ("update --replace_old --json", true), ("list --id -- --json", false),
+        ("show --body --json", false),
         ("list --search --json --status=-x", false), ("update a --title --json --nope", false),
     ]
     for row in rows {
