@@ -1,18 +1,22 @@
 ---
-title: Test that replacing an issue keeps its permissions and syncs its contents
-status: draft
+title: Promise that an update keeps the permissions of an issue file
+status: todo
 type: task
 priority: low
 discovered_from: zb-ma79nk
 created_at: 2026-12-25T15:16:41Z
 ---
 
-Disabling either step in `src/store.rs` leaves all tests green.
+`zban update` keeps the permissions of the file that it replaces, and a test in Blood fails without it. No Mara item promises it, so a later change could drop it on purpose without anyone noticing.
 
-- `replace_and_place` copies the permissions of the old file. No Mara item promises this.
-- `Staged::write` syncs the file before the rename. Without it, a power loss could leave an empty or partial file, which REQ-PRESERVE-CONTENT rules out for an interrupted write. A test that kills the process cannot show this.
+The other half of this issue is done: the content is synced before the file gets its name, and a test fails without that.
 
 ## Done when
 
-- [ ] Decide whether kept permissions are a promise. If so, add it to a requirement with a test.
-- [ ] Find a practical check for the content sync, such as a fault at the write boundary, or record the gap as a RISK with the maintainer's decision.
+- [ ] REQ-PRESERVE-CONTENT promises that a replaced file keeps its permissions, and the existing test has the marker `@mara verifies REQ-PRESERVE-CONTENT`.
+- [x] A test fails when the content is not synced before the rename.
+
+## Notes
+
+- Checked on 2026-12-27: `node reference/guards.mjs 'the permissions of the file stay|the content is synced'` reports both as caught.
+- Touches `docs/issues.mara.md` and `src/files_tests.blood` only.
