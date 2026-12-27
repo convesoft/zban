@@ -13,7 +13,7 @@ The Blood program is on `main` since #130, still as 1.0.0. The user chose a rele
 ## Tasks
 
 - [x] Set the version to 2.0.0-rc.1.
-- [ ] The dry run of `release.yml` passes with the tag `next`.
+- [x] The dry run of `release.yml` passes with the tag `next`.
 - [ ] The user agrees to publish.
 - [ ] Publish from `main` with the tag `next`, and check that `latest` is still 1.0.0.
 - [ ] The user switches the installed zban to the release candidate and uses it for daily work.
