@@ -275,7 +275,7 @@ writes any file. Even a single saved append would run twice on retry.
 | Type | Decision |
 | --- | --- |
 | ID | ADR-READ-AHEAD |
-| Status | Draft |
+| Status | Accepted |
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 | Enforcement | behavioral |
 
@@ -287,13 +287,15 @@ many files together instead of one after the other.
 The limit is 30 µs an entry. On the laptop where this was measured, the median file took 6 µs
 from memory and 62 µs from its NVMe disk. A disk that answers faster than the limit gains
 nothing. A long delay while reading from memory costs one batch of needless advice. Loads from
-memory were at most 1% slower at the median. Do nothing on macOS, where Blood ignores the
+memory were 0.1 to 1.5% slower at the median, which the faster first command outweighs. Do nothing on macOS, where Blood ignores the
 advice and the extra opens would be wasted.
 
 Advice is only a hint. It runs under the shared lock of ADR-WRITE-LOCK, a failure
 is ignored, and every file is then read as before, so that errors stay the same. Check just
 before the open that the entry is still a regular file, because opening a pipe would take its
-writer away from the read. No test sees the advice itself, only the opens around it.
+writer away from the read. Accept that a pipe can still appear between the check and the
+open. The read then waits for a second writer with the lock held, as it already does for a
+swapped pipe without a writer. No test sees the advice itself, only the opens around it.
 
 Rejected: advising every file, because a load from memory would open each file twice.
 Rejected: timing each file, which made loads from memory more than 1% slower. Rejected: judging only the first files, because the rest may differ. Rejected: threads,
