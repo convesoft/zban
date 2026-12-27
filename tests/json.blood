@@ -29,9 +29,28 @@ pub fn get_str(value: std.json.Value, path: str) -> str needs { World } fails { 
     text
 }
 
-/// The JSON document that `text` holds.
+/// The JSON document that `text` holds, with the keys of each object sorted. So two documents that
+/// differ only in the order of keys are equal, because no requirement promises that order.
 pub fn parse(text: str) -> std.json.Value needs { World } fails { Broken } {
-    try { std.json.Value.parse(text)? } catch { e => fail broken("not one JSON document ($e): '$text'") }
+    sorted(try { std.json.Value.parse(text)? } catch { e => fail broken("not one JSON document ($e): '$text'") })
+}
+
+priv fn sorted(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let order: Vec<u64> = [i for i in 0..keys.len()]
+            order.sort_by { a, b => keys[a].cmp(keys[b]) }
+            let object = std.json.object()
+            for i in order { object.push(keys[i], sorted(values[i])) }
+            object.finish()
+        }
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(sorted(items[i])) }
+            std.json.Value.List(move out.items)
+        }
+        _ => value.clone()
+    }
 }
 
 /// `text` as it stands between the quotes of a JSON string, for a path in an expected document.

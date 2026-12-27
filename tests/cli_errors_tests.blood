@@ -1,0 +1,241 @@
+/// Errors, exit statuses and damaged issue files.
+namespace suite.cli_errors
+
+// The issues of `suite.fixture.project`.
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const C: str = "zb-cccccc"
+priv const D: str = "zb-dddddd"
+priv const E: str = "zb-eeeeee"
+priv const G: str = "zb-gggggg"
+
+/// An issue file with the marks of a merge conflict in its header.
+priv const CONFLICTED: str = "---\n<<<<<<< HEAD\ntitle: Ours\n=======\ntitle: Theirs\n>>>>>>> branch\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"
+
+test "no_arguments_prints_help_as_invalid_usage" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let output = suite.zban(dir.path(), [])?
+        assert output.code == 2
+        std.test.assert_msg(output.stderr.contains("Usage: zban"), output.stderr)
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "failures_print_an_error_object_and_exit_with_status_1" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before = suite.snapshot("$root/.zban", [])?
+        assert suite.error_code(root, ["show", "zb-000000"])? == "not_found"
+
+        let output = suite.zban(root, ["show", "zb-000000"])?
+        assert output.code == 1
+        std.test.assert_eq_str("the standard output", output.stdout, "")
+        std.test.assert_msg(output.stderr.starts_with("error: ") && output.stderr.ends_with("[not_found]\n"), output.stderr)
+        std.test.assert_msg(output.stderr.contains("another branch or worktree"), output.stderr)
+        // Only an ID in this project's format gets the hint; any other value learns the ID format
+        // instead, in human and JSON output.
+        for (id, is_hinted) in [("zb-000000", true), ("nonsense", false)] {
+            let (_, value) = suite.run_json(root, ["show", id.clone()])?
+            for message in [suite.get_str(value, "error.message")?, suite.zban(root, ["show", id.clone()])?.stderr.clone()] {
+                std.test.assert_msg(message.contains("another branch or worktree") == is_hinted, message)
+                std.test.assert_msg(message.contains("IDs look like") == !is_hinted, message)
+            }
+        }
+        assert suite.snapshot("$root/.zban", [])? == before
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "invalid_usage_exits_with_status_2" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before = suite.snapshot("$root/.zban", [])?
+        let cases: Vec<Vec<str>> = [
+            ["--no-such-option"],
+            [],
+            ["create"],
+            ["show"],
+            ["update", A, "--parent", E, "--no-parent"],
+            ["update", A, "--discovered-from", E, "--no-discovered-from"],
+            ["update", A, "--replace-old", "one"],
+            ["update", A, "--replace-old", "one", "--replace-old", "two", "--replace-new", "x"],
+            ["update", A, "--replace-old", "", "--replace-new", "x"],
+            ["update", A, "--body", "-", "--append", "-"],
+            ["update", A, "--add-tag", "x", "--remove-tag", "x"],
+            ["update", A, "--add-blocked-by", B, "--remove-blocked-by", B],
+            ["update", A, "--add-related", C, "--remove-related", "ZB-CCCCCC"],
+        ]
+        for args in cases {
+            let name = "zban ${std.text.join(args, " ")}"
+            std.test.assert_eq_str(name, suite.error_code(root, args)?, "usage")
+
+            let output = suite.zban(root, args)?
+            std.test.assert_msg(output.code == 2, "$name: $output")
+            std.test.assert_msg(output.stdout.is_empty(), "$name: $output")
+            std.test.assert_msg(!output.stderr.is_empty(), "$name: $output")
+        }
+        assert suite.snapshot("$root/.zban", [])? == before
+    }
+}
+
+/// Every error code. "the error codes are those of the Rust version" in
+/// `src/vocabulary_tests.blood` fails when zban gets another one, which then needs a case below.
+priv const CODES: [str; 18] = [
+    "usage", "project_not_found", "project_exists", "invalid_config", "not_found", "ambiguous_id", "unreadable",
+    "invalid_value", "invalid_reference", "cycle", "unchecked_items", "open_children", "referenced",
+    "text_not_found", "text_ambiguous", "invalid_handoff", "conflict", "io",
+]
+
+/// A run in `dir` and the error code that it must give.
+priv struct Case {
+    code: str
+    dir: str
+    args: Vec<str>
+}
+
+/// A case produces each of `CODES`. `conflict` comes from racing updates.
+// @mara verifies REQ-JSON-OUTPUT
+test "each_error_code_is_produced" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        suite.write_files(root, [
+            (".zban/zb-hhhhhh.md", suite.issue("Unfinished", "todo", "task", "", 8, "- [ ] open item\n")),
+            (".zban/zb-kkkkkk.md", CONFLICTED),
+            (".zban/zb-wwwwww.md", suite.issue("Twin", "todo", "task", "", 9, "")),
+            (".zban/archive/zb-wwwwww.md", suite.issue("Twin", "done", "task", "", 9, "")),
+        ])?
+        let bad = suite.project([(".zban/config.toml", "format_version = 2\n")])?
+        defer bad.close_quiet()
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let before = suite.snapshot("$root/.zban", [])?
+
+        let cases: Vec<Case> = [
+            Case { code: "usage", dir: root.clone(), args: ["update", A, "--add-tag", "x", "--remove-tag", "x"] },
+            Case { code: "project_not_found", dir: outside.path().clone(), args: ["list"] },
+            Case { code: "project_exists", dir: root.clone(), args: ["init"] },
+            Case { code: "invalid_config", dir: bad.path().clone(), args: ["list"] },
+            Case { code: "not_found", dir: root.clone(), args: ["show", "zb-000000"] },
+            Case { code: "not_found", dir: root.clone(), args: ["update", "nonsense", "-s", "todo"] },
+            Case { code: "ambiguous_id", dir: root.clone(), args: ["show", "zb-wwwwww"] },
+            Case { code: "unreadable", dir: root.clone(), args: ["show", "zb-kkkkkk"] },
+            Case { code: "invalid_value", dir: root.clone(), args: ["create", "New", "-s", "blocked"] },
+            Case { code: "invalid_value", dir: root.clone(), args: ["update", A, "-t", "story"] },
+            Case { code: "invalid_value", dir: root.clone(), args: ["update", A, "--title", "Two\nlines"] },
+            Case { code: "invalid_value", dir: root.clone(), args: ["update", A, "--add-tag", "Bad Tag"] },
+            Case { code: "invalid_value", dir: root.clone(), args: ["list", "--priority", "urgent"] },
+            Case { code: "invalid_reference", dir: root.clone(), args: ["create", "New", "--parent", "zb-000000"] },
+            Case { code: "invalid_reference", dir: root.clone(), args: ["update", A, "--add-blocked-by", "nonsense"] },
+            Case { code: "invalid_reference", dir: root.clone(), args: ["update", A, "--add-related", A] },
+            Case { code: "cycle", dir: root.clone(), args: ["update", E, "--parent", D] },
+            Case { code: "cycle", dir: root.clone(), args: ["update", D, "--add-blocked-by", E] },
+            Case { code: "unchecked_items", dir: root.clone(), args: ["update", "zb-hhhhhh", "-s", "done"] },
+            Case { code: "open_children", dir: root.clone(), args: ["update", E, "-s", "cancelled"] },
+            Case { code: "referenced", dir: root.clone(), args: ["delete", B] },
+            Case { code: "text_not_found", dir: root.clone(), args: ["update", A, "--replace-old", "nowhere", "--replace-new", "x"] },
+            Case { code: "text_ambiguous", dir: root.clone(), args: ["update", A, "--replace-old", "- [", "--replace-new", "x"] },
+            Case { code: "invalid_handoff", dir: root.clone(), args: ["update", A, "--handoff", "# Heading"] },
+            Case { code: "io", dir: root.clone(), args: ["-C", "missing", "list"] },
+        ]
+        let produced: Vec<str> = []
+        for case in cases {
+            std.test.assert_eq_str(std.text.join(case.args, " "), suite.error_code(case.dir, case.args)?, case.code)
+            produced.push(case.code.clone())
+        }
+        assert suite.snapshot("$root/.zban", [])? == before
+
+        let raced = suite.fixture.project()?
+        defer raced.close_quiet()
+        for (_, output) in suite.racing_updates(raced.path(), A)? {
+            if output.code != 0 { produced.push(suite.error_of(output.code, suite.document(output)?)?) }
+        }
+        for code in CODES { std.test.assert_msg(produced.contains(code), "no case produces $code") }
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+test "commands_outside_a_project_fail_with_project_not_found" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let commands: Vec<Vec<str>> = [["list"], ["show", A], ["create", "New"], ["update", A, "-s", "done"], ["delete", A]]
+        for args in commands {
+            let name = std.text.join(args, " ")
+            std.test.assert_eq_str(name, suite.error_code(dir.path(), args)?, "project_not_found")
+            let output = suite.zban(dir.path(), args)?
+            std.test.assert_msg(output.stderr.contains("[project_not_found]"), "$name: $output")
+        }
+        assert suite.names(dir.path())?.is_empty()
+    }
+}
+
+/// The code and the path, relative to `root`, of each warning in `document`.
+priv fn warnings(document: std.json.Value, root: str) -> Vec<(str, str)> needs { suite.World } fails { suite.Broken } {
+    let listed = suite.get_list(document, "warnings")?
+    let found: Vec<(str, str)> = []
+    for i in 0..listed.len() {
+        std.test.assert_msg(suite.keys(suite.get(listed, "$i")?)? == ["code", "message", "path"], "$listed")
+        let path = suite.get_str(listed, "$i.path")?
+        std.test.assert_msg(path.starts_with("$root/"), path)
+        found.push((suite.get_str(listed, "$i.code")?, path[root.len() + 1..].clone()))
+    }
+    found
+}
+
+// @mara verifies REQ-DAMAGED-DATA
+test "broken_files_do_not_stop_work_on_other_issues" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (suite.open("zb-cccccc"), CONFLICTED),
+            (suite.open("zb-vvvvvv"), suite.issue("Invalid", "blocked", "task", "", 1, "")),
+            (suite.open(D), suite.issue("Dangling", "todo", "task", "blocked_by:\n  - zb-000000\n", 2, "")),
+            (suite.open("zb-wwwwww"), suite.issue("Twin", "todo", "task", "", 3, "")),
+            (suite.archived("zb-wwwwww"), suite.issue("Twin", "done", "task", "", 3, "")),
+            (suite.open(G), suite.issue("Good", "todo", "task", "", 4, "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let expected: Vec<(str, str)> = [
+            ("duplicate_id", suite.archived("zb-wwwwww")),
+            ("unparseable", suite.open("zb-cccccc")),
+            ("invalid_value", suite.open("zb-vvvvvv")),
+            ("duplicate_id", suite.open("zb-wwwwww")),
+        ]
+
+        let listing = suite.ok(root, ["list"])?
+        assert suite.ids(listing)? == [D, G]
+        assert warnings(listing, root)? == expected
+        assert suite.get(listing, "issues.0.not_ready")? == suite.parse("[\"blocked_by:zb-000000\"]")?
+        let shown = suite.ok(root, ["show", G])?
+        assert suite.ids(shown)? == [G]
+        assert warnings(shown, root)? == expected
+
+        let output = suite.zban(root, ["list"])?
+        assert output.code == 0
+        let lines = output.stderr.lines()
+        std.test.assert_msg(lines.len() == 4, output.stderr)
+        std.test.assert_msg(lines[1].starts_with("warning: skipped ") && lines[1].ends_with("[unparseable]"), output.stderr)
+
+        let updated = suite.ok(root, ["update", D, "-s", "in-progress"])?
+        assert suite.get_str(updated, "status")? == "in-progress"
+        assert suite.get(updated, "blocked_by")? == suite.parse("[\"zb-000000\"]")?
+
+        let before = suite.snapshot("$root/.zban", [])?
+        for id in ["zb-cccccc", "zb-vvvvvv"] {
+            std.test.assert_eq_str("show $id", suite.error_code(root, ["show", id.clone()])?, "unreadable")
+            std.test.assert_eq_str("update $id", suite.error_code(root, ["update", id.clone(), "-s", "in-progress"])?, "unreadable")
+        }
+        assert suite.error_code(root, ["show", "zb-wwwwww"])? == "ambiguous_id"
+        assert suite.error_code(root, ["update", "zb-wwwwww", "-s", "in-progress"])? == "ambiguous_id"
+        assert suite.error_code(root, ["update", G, "--parent", "zb-cccccc"])? == "unreadable"
+        assert suite.snapshot("$root/.zban", [])? == before
+    }
+}

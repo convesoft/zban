@@ -1,0 +1,304 @@
+/// Listing, its filters and `child_counts`.
+namespace suite.cli_list
+
+// The issues of `suite.fixture.project`.
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const C: str = "zb-cccccc"
+priv const D: str = "zb-dddddd"
+priv const E: str = "zb-eeeeee"
+priv const F: str = "zb-ffffff"
+priv const G: str = "zb-gggggg"
+
+/// Arguments of `list` and the IDs that it must print, in this order.
+priv struct Case {
+    args: Vec<str>
+    expected: Vec<str>
+}
+
+/// The issue `id` in a `list` or `show` document.
+priv fn issue_of(document: std.json.Value, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let issues = suite.get_list(document, "issues")?
+    for i in 0..issues.len() {
+        if suite.get_str(issues, "$i.id")? == id { return suite.get(issues, "$i")? }
+    }
+    fail suite.broken("no $id in $document")
+}
+
+/// Checks the `child_counts` in `issue`.
+priv fn assert_counts(issue: std.json.Value, closed: u64, total: u64) needs { suite.World } fails { suite.Broken } {
+    std.test.assert_eq_str("child_counts", "${suite.get(issue, "child_counts")?}", "{\"closed\":$closed,\"total\":$total}")
+}
+
+/// The line of `text` that starts with `id`.
+priv fn line_of(text: str, id: str) -> str needs { suite.World } fails { suite.Broken } {
+    for line in text.lines() {
+        if line.starts_with(id) { return line.clone() }
+    }
+    fail suite.broken("no line for $id in $text")
+}
+
+// @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-JSON-OUTPUT
+test "list_excerpts_show_the_first_matching_body_line" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (suite.open(A), suite.issue("Read files", "todo", "task", "", 1, "Notes\n\t\n  İstanbul café 🦀  \nAnother café\n")),
+            (suite.archived(F), suite.issue("Café fix", "done", "task", "", 2, "Old café\n")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let row = suite.zban(root, ["list"])?.stdout
+        std.test.assert_msg(row.lines().len() == 1, row)
+        std.test.assert_msg(row.starts_with(A), row)
+        let plain: Vec<Vec<str>> = [["list"], ["list", "--search", ""], ["list", "--search", "READ"], ["list", "--search", "\t"]]
+        for args in plain {
+            let name = std.text.join(args, " ")
+            std.test.assert_eq_str(name, suite.zban(root, args)?.stdout, row)
+            let result = suite.ok(root, args)?
+            std.test.assert_eq_str(name, suite.get_str(result, "issues.0.id")?, A)
+            std.test.assert_msg(suite.get(result, "issues.0")?.get_view("excerpt").is_none(), "$name: $result")
+        }
+
+        std.test.assert_eq_str("list --search CAFÉ", suite.zban(root, ["list", "--search", "CAFÉ"])?.stdout, "$row  İstanbul café 🦀\n")
+        let result = suite.ok(root, ["list", "--search", "CAFÉ", "--all"])?
+        assert suite.ids(result)? == [A, F]
+        assert suite.get(result, "issues.0.excerpt")? == suite.parse(r#"{"field": "body", "line": 3, "text": "İstanbul café 🦀"}"#)?
+        assert suite.get(result, "issues.1.excerpt")? == suite.parse(r#"{"field": "body", "line": 1, "text": "Old café"}"#)?
+    }
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "list_filters_select_issues_in_listing_order" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let cases: Vec<Case> = [
+            Case { args: [], expected: [B, A, E, D, C] },
+            Case { args: ["--all"], expected: [B, A, G, E, D, F, C] },
+            Case { args: ["--status", "todo"], expected: [A, E, D] },
+            Case { args: ["-s", "todo", "--status", "draft"], expected: [A, E, D, C] },
+            Case { args: ["--status", "done"], expected: [F] },
+            Case { args: ["--status", "done", "--status", "cancelled"], expected: [G, F] },
+            Case { args: ["--type", "task"], expected: [A, D] },
+            Case { args: ["--type", "task", "-t", "bug"], expected: [B, A, D] },
+            Case { args: ["--type", "task", "--all"], expected: [A, G, D, F] },
+            Case { args: ["--priority", "high"], expected: [A] },
+            Case { args: ["--priority", "high", "--all"], expected: [A, G] },
+            Case { args: ["--priority", "normal", "-p", "low"], expected: [E, D, C] },
+            Case { args: ["--tag", "storage"], expected: [B, A] },
+            Case { args: ["--tag", "cli"], expected: [B] },
+            Case { args: ["--tag", "cli", "--all"], expected: [B, F] },
+            Case { args: ["--tag", "storage", "--tag", "cli"], expected: [B, A] },
+            Case { args: ["--parent", E], expected: [B, A] },
+            Case { args: ["--parent", E, "--all"], expected: [B, A, F] },
+            Case { args: ["--parent", "ZB-AAAAAA"], expected: [D] },
+            Case { args: ["--parent", F, "--all"], expected: [] },
+            Case { args: ["--ready"], expected: [A] },
+            Case { args: ["--search", "frontmatter"], expected: [A] },
+            Case { args: ["--search", "SEARCH"], expected: [C] },
+            Case { args: ["--search", "storage"], expected: [E] },
+            Case { args: ["--search", "old"], expected: [] },
+            Case { args: ["--search", "old", "--all"], expected: [F] },
+            Case { args: ["--type", "task", "--tag", "storage"], expected: [A] },
+            Case { args: ["--status", "todo", "--priority", "normal"], expected: [E, D] },
+            Case { args: ["--parent", E, "--type", "bug"], expected: [B] },
+            Case { args: ["--ready", "--tag", "cli"], expected: [] },
+            Case { args: ["--ready", "--all", "--search", "files"], expected: [A] },
+        ]
+        for case in cases { std.test.assert_eq(std.text.join(case.args, " "), suite.listed(root, case.args)?, case.expected) }
+
+        let listing = suite.ok(root, ["list", "--all"])?
+        assert suite.get(issue_of(listing, A)?, "not_ready")? == suite.parse("[]")?
+        assert suite.get(issue_of(listing, D)?, "not_ready")? == suite.parse("[\"blocked_by:$B\"]")?
+        assert suite.get(issue_of(listing, C)?, "not_ready")? == suite.parse("[\"status\"]")?
+        assert suite.get(issue_of(listing, E)?, "not_ready")? == suite.parse("[\"epic\"]")?
+    }
+}
+
+/// `--not-tag` leaves out every issue carrying any of its tags, even one that `--tag` selects, and
+/// composes with the other filters. In the fixture, A carries `storage`, B carries `storage` and
+/// `cli`, and the closed F carries `cli`. The test adds H, a ready task carrying `cli`, so that ready
+/// work holds an issue each exclusion keeps and one it drops. Each case keeps some issues and drops
+/// others.
+// @mara verifies REQ-LIST-FILTERS
+test "list_not_tag_leaves_out_issues_carrying_an_excluded_tag" {
+    provide { std.sys.Host } {
+        let h = "zb-hhhhhh"
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        suite.write_files(root, [(suite.open(h), suite.issue("Tidy files", "todo", "task", "tags:\n  - cli\n", 8, ""))])?
+        let cases: Vec<Case> = [
+            Case { args: [], expected: [B, A, E, D, h.clone(), C] },
+            Case { args: ["--all"], expected: [B, A, G, E, D, F, h.clone(), C] },
+            Case { args: ["--not-tag", "cli"], expected: [A, E, D, C] },
+            Case { args: ["--not-tag", "storage"], expected: [E, D, h.clone(), C] },
+            Case { args: ["--not-tag", "cli", "--all"], expected: [A, G, E, D, C] },
+            Case { args: ["--not-tag", "storage", "--all"], expected: [G, E, D, F, h.clone(), C] },
+            Case { args: ["--not-tag", "cli", "--not-tag", "storage", "--all"], expected: [G, E, D, C] },
+            // A valid tag that no issue carries leaves out nothing.
+            Case { args: ["--not-tag", "absent"], expected: [B, A, E, D, h.clone(), C] },
+            // B carries both the wanted and the excluded tag.
+            Case { args: ["--tag", "storage", "--not-tag", "cli"], expected: [A] },
+            Case { args: ["--tag", "cli", "--not-tag", "storage", "--all"], expected: [F, h.clone()] },
+            Case { args: ["--tag", "cli", "--not-tag", "cli", "--all"], expected: [] },
+            Case { args: ["--ready"], expected: [A, h.clone()] },
+            Case { args: ["--ready", "--not-tag", "cli"], expected: [A] },
+            Case { args: ["--ready", "--not-tag", "storage"], expected: [h.clone()] },
+            Case { args: ["--parent", E, "--not-tag", "cli", "--all"], expected: [A] },
+            Case { args: ["--type", "task", "--not-tag", "storage"], expected: [D, h.clone()] },
+            Case { args: ["--status", "todo", "--not-tag", "cli"], expected: [A, E, D] },
+            Case { args: ["-s", "todo", "-s", "in-progress", "--not-tag", "storage"], expected: [E, D, h.clone()] },
+            Case { args: ["--search", "files"], expected: [A, D, h.clone()] },
+            Case { args: ["--search", "files", "--not-tag", "storage"], expected: [D, h.clone()] },
+            Case { args: ["--search", "files", "--not-tag", "cli"], expected: [A, D] },
+        ]
+        for case in cases { std.test.assert_eq(std.text.join(case.args, " "), suite.listed(root, case.args)?, case.expected) }
+
+        // A value that no issue could carry is refused, in `--tag` as in `--not-tag`, like an unknown
+        // status (`REQ-LIST-FILTERS`).
+        let before = suite.snapshot("$root/.zban", [])?
+        let refused: Vec<Vec<str>> = [
+            ["list", "--not-tag", "Bad Tag"],
+            ["list", "--not-tag", ""],
+            ["list", "--not-tag", "cli", "--not-tag", "x-"],
+            ["list", "--tag", "storage", "--not-tag", "CLI"],
+            ["list", "--tag", "Storage"],
+        ]
+        for args in refused { std.test.assert_eq_str(std.text.join(args, " "), suite.error_code(root, args)?, "invalid_value") }
+        assert suite.snapshot("$root/.zban", [])? == before
+    }
+}
+
+/// `-s`, `-t` and `-p` are short for `--status`, `--type` and `--priority` in `list`, as in `create`
+/// and `update`.
+// @mara verifies REQ-LIST-FILTERS
+test "list_short_options_select_what_the_long_options_select" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let pairs: Vec<(Case, Case)> = [
+            (Case { args: ["-s", "todo"], expected: [A, E, D] }, Case { args: ["--status", "todo"], expected: [A, E, D] }),
+            (
+                Case { args: ["-s", "done", "-s", "cancelled"], expected: [G, F] },
+                Case { args: ["--status", "done", "--status", "cancelled"], expected: [G, F] },
+            ),
+            (Case { args: ["-t", "task"], expected: [A, D] }, Case { args: ["--type", "task"], expected: [A, D] }),
+            (
+                Case { args: ["-t", "task", "-t", "bug", "--all"], expected: [B, A, G, D, F] },
+                Case { args: ["--type", "task", "--type", "bug", "--all"], expected: [B, A, G, D, F] },
+            ),
+            (Case { args: ["-p", "high", "--all"], expected: [A, G] }, Case { args: ["--priority", "high", "--all"], expected: [A, G] }),
+            (
+                Case { args: ["-s", "todo", "-t", "task", "-p", "normal"], expected: [D] },
+                Case { args: ["--status", "todo", "--type", "task", "--priority", "normal"], expected: [D] },
+            ),
+        ]
+        for (short, long) in pairs {
+            std.test.assert_eq(std.text.join(long.args, " "), suite.listed(dir.path(), long.args)?, long.expected)
+            std.test.assert_eq(std.text.join(short.args, " "), suite.listed(dir.path(), short.args)?, short.expected)
+        }
+    }
+}
+
+/// `list --parent` resolves its ID as `show` does, so a parent that cannot be shown fails with the
+/// same code instead of listing nothing.
+// @mara verifies REQ-LIST-FILTERS
+test "list_parent_fails_on_an_issue_show_cannot_find" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        suite.write_files(root, [
+            (".zban/zb-kkkkkk.md", suite.issue("Invalid", "blocked", "task", "", 8, "")),
+            (".zban/zb-wwwwww.md", suite.issue("Twin", "todo", "task", "", 9, "")),
+            (".zban/archive/zb-wwwwww.md", suite.issue("Twin", "done", "task", "", 9, "")),
+        ])?
+        for (parent, code) in [
+            ("zb-000000", "not_found"),
+            ("nonsense", "not_found"),
+            ("zb-kkkkkk", "unreadable"),
+            ("zb-wwwwww", "ambiguous_id"),
+        ] {
+            std.test.assert_eq_str("show $parent", suite.error_code(root, ["show", parent.clone()])?, code)
+            std.test.assert_eq_str("list --parent $parent", suite.error_code(root, ["list", "--parent", parent.clone()])?, code)
+        }
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "child_counts_count_direct_children_only" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let listed = suite.ok(root, ["list", "--all"])?
+        // E's grandchild D counts only for its parent A; the archived F counts.
+        assert_counts(issue_of(listed, E)?, 1, 3)?
+        assert_counts(issue_of(listed, A)?, 0, 1)?
+        assert_counts(issue_of(listed, D)?, 0, 0)?
+        let shown = suite.ok(root, ["show", E, D])?
+        assert_counts(issue_of(shown, E)?, 1, 3)?
+        assert_counts(issue_of(shown, D)?, 0, 0)?
+        assert suite.get(shown, "issues.0.children")? == suite.parse("[\"$B\", \"$A\", \"$F\"]")?
+
+        // Mutations return the counts, which follow the children's statuses: `done` and `cancelled`
+        // children both count as closed, archived or not.
+        assert_counts(suite.ok(root, ["update", G, "--parent", E])?, 0, 0)?
+        assert_counts(suite.ok(root, ["update", B, "-s", "done"])?, 0, 0)?
+        assert_counts(suite.ok(root, ["update", E, "--add-tag", "epic"])?, 3, 4)?
+
+        // An epic under an epic: each counts its direct children only.
+        let sub_epic = suite.get_str(suite.ok(root, ["create", "Sub epic", "-t", "epic", "--parent", E])?, "id")?
+        assert_counts(suite.ok(root, ["create", "Sub step", "--parent", sub_epic.clone()])?, 0, 0)?
+        let listed = suite.ok(root, ["list"])?
+        assert_counts(issue_of(listed, E)?, 3, 5)?
+        assert_counts(issue_of(listed, sub_epic)?, 0, 1)?
+
+        // A reparented child leaves its old parent's counts for its new one's.
+        let _ = suite.ok(root, ["update", D, "--parent", E])?
+        let listed = suite.ok(root, ["list"])?
+        assert_counts(issue_of(listed, A)?, 0, 0)?
+        assert_counts(issue_of(listed, E)?, 3, 6)?
+
+        // Human output shows child progress only for issues with children.
+        let text = suite.zban(root, ["list"])?.stdout
+        std.test.assert_msg(line_of(text, E)?.ends_with("  children 3/6 closed"), text)
+        let line = line_of(text, A)?
+        std.test.assert_msg(line.ends_with("  [1/2]") && !line.contains("children"), text)
+        let text = suite.zban(root, ["show", E, A])?.stdout
+        std.test.assert_msg(text.contains("\nchild_counts: 3/6 closed\n"), text)
+        std.test.assert_msg(text.split("child_counts").len() == 2, text)
+    }
+}
+
+// @mara verifies REQ-DAMAGED-DATA
+test "an_ambiguous_child_is_left_out_of_child_counts_but_blocks_closing" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (suite.open(E), suite.issue("Epic", "todo", "epic", "", 1, "")),
+            (suite.archived(F), suite.issue("Old task", "done", "task", "parent: $E\n", 2, "")),
+            (suite.open(A), suite.issue("Twin", "todo", "task", "parent: $E\n", 3, "")),
+            (suite.archived(A), suite.issue("Twin", "done", "task", "parent: $E\n", 3, "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let shown = suite.ok(root, ["show", E])?
+        assert_counts(suite.get(shown, "issues.0")?, 1, 1)?
+        assert suite.get(shown, "issues.0.children")? == suite.parse("[\"$F\"]")?
+        let warnings = suite.get_list(shown, "warnings")?
+        std.test.assert_msg(warnings.len() == 2, "$shown")
+        for i in 0..warnings.len() {
+            std.test.assert_msg(suite.get_str(warnings, "$i.code")? == "duplicate_id", "$shown")
+            std.test.assert_msg(suite.get_str(warnings, "$i.path")?.ends_with("$A.md"), "$shown")
+        }
+        assert suite.listed(root, ["--all", "--parent", E])? == [F]
+        let (code, refused) = suite.run_json(root, ["update", E, "-s", "done"])?
+        assert code == 1
+        assert suite.get_str(refused, "error.code")? == "open_children"
+        let message = suite.get_str(refused, "error.message")?
+        std.test.assert_msg(message.contains(A), message)
+    }
+}
