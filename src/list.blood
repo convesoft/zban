@@ -295,15 +295,27 @@ priv const DOTTED_I: u32 = 0x130
 // @mara implements REQ-LIST-FILTERS
 // @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn lower_case(text: str) -> str {
-    let lower = ""
-    for c in text.chars() {
-        if c == DOTTED_I {
-            lower.push("i\u{307}")
-        } else if c == 'ς' {
-            lower.push("σ")
+    // `list --search` puts every body into lower case, and most are all ASCII.
+    if std.text.is_ascii(text) { return std.text.ascii_lower_str(text) }
+    let lower = std.text.Builder.with_capacity(text.len())
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() {
+        let byte = bytes[at]
+        if byte < 128 {
+            lower.push_byte(std.text.ascii_lower(byte))
+            at += 1
+            continue
+        }
+        let next = std.text.decode_char(text, at)
+        at += next.len
+        if next.c == DOTTED_I {
+            lower.push_str("i\u{307}")
+        } else if next.c == 'ς' {
+            lower.push_str("σ")
         } else {
-            lower.push_scalar(std.text.lower_char(c))
+            lower.push_scalar(std.text.lower_char(next.c))
         }
     }
-    lower
+    lower.to_str()
 }
