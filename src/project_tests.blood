@@ -119,7 +119,7 @@ test "a move blocked by a file named archive reports the saved contents" {
 /// declared C symbols, so the sources must hold neither.
 test "no source of the port can start a program" {
     provide { std.sys.SystemFs } {
-        // `port/blood` runs the tests in `port/`.
+        // `scripts/blood` runs the tests in `src/`.
         let read: u64 = 0
         for entry in std.sys.Fs.list(".")? {
             if !entry.name.ends_with(".blood") || entry.name.ends_with("_tests.blood") { continue }

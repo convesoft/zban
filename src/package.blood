@@ -1,4 +1,4 @@
-/// The trial port of zban to Blood. `docs/decisions.mara.md` pins the toolchain.
+/// zban. `ADR-BLOOD-BINARY` pins the toolchain.
 Package {
     name: "zban"
     version: "1.0.0"

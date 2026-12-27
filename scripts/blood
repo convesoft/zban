@@ -1,13 +1,13 @@
 #!/bin/sh
-# Runs Blood on the port with a store of this checkout's own, such as `port/blood test`.
+# Runs Blood on src/ with a store of this checkout's own, such as `scripts/blood test`.
 #
 # The first run in a new worktree copies the shared warm store, so that it takes about 2 s instead
-# of 14 s. `port/blood --share` saves this checkout's store as the next warm one. Run it on the
-# integration branch after a passing `port/blood test`.
+# of 14 s. `scripts/blood --share` saves this checkout's store as the next warm one. Run it on the
+# integration branch after a passing `scripts/blood test`.
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../src"
 version=$(sed -n 's/^ *toolchain: "\(.*\)".*/\1/p' package.blood)
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/zban-port/$version
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/zban-blood/$version
 own=$cache/checkouts/$(pwd -P | cksum | tr ' ' '-')
 copy() { cp -a --reflink=auto "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }
 

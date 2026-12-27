@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the release program for one target of ADR-BLOOD-BINARY, with its licence notices.
 #
-#   port/release.sh TARGET DIR
+#   scripts/build-release.sh TARGET DIR
 #
 # Writes DIR/zban and DIR/THIRD-PARTY-NOTICES.txt. Linux targets need musl-dev and are built on a
 # machine of the same processor. Both macOS targets are built on Apple silicon.
@@ -9,7 +9,7 @@ set -eu
 target=$1
 mkdir -p "$2"
 dir=$(cd "$2" && pwd -P)
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../src"
 
 # Blood compiles for newer processors by default. The macOS version is the oldest with the calls
 # that Blood's runtime needs, not the version of the machine.
@@ -26,9 +26,9 @@ rm -f "$dir/zban"
 rm -f "$dir/THIRD-PARTY-NOTICES.txt"
 new=$(mktemp -d "$dir/.release.XXXXXXXX")
 trap 'rm -rf "$new"' EXIT
-./blood build --release --target "$target" -o "$new/zban"
+../scripts/blood build --release --target "$target" -o "$new/zban"
 
-# The test hook of port/debug.blood must not be in a release (ADR-DEBUG-PAUSE-POINT). grep exits
+# The test hook of src/debug.blood must not be in a release (ADR-DEBUG-PAUSE-POINT). grep exits
 # with 1 only when it read the whole file and found nothing.
 status=0
 LC_ALL=C grep -aq ZBAN_TEST_ "$new/zban" || status=$?
