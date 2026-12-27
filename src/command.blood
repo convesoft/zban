@@ -10,7 +10,7 @@ priv const VERSION: str = "2.0.0-rc.1"
 @derive(cli.Command)
 @cli.Command(name: "zban", about: "A file-based issue tracker for you and your coding agents")
 pub struct Arguments {
-    @cli.Command(help: "Print one JSON document instead of text for humans")
+    @cli.Command(prescan: true, help: "Print one JSON document instead of text for humans")
     pub json: bool
     @cli.Command(short: "C", value_name: "DIR", default: ".", help: "Run as if zban was started in DIR")
     pub directory: str
@@ -77,15 +77,19 @@ pub fn Arguments.parse(words: Vec<str>) -> Arguments fails { cli.Usage } {
     arguments
 }
 
+/// Whether the option or operand `field` may start with a hyphen.
+priv fn is_free_text(field: str) -> bool {
+    match field {
+        "title" | "id" | "ids" | "command" | "body" | "append" | "replace_old" | "replace_new" | "handoff" | "search" => true
+        _ => false
+    }
+}
+
 /// Refuses a value that is probably a mistake. `cli` lets an option take the next one as its value,
 /// so that `--status --json` would lose the `--json`, and it reads `-C=DIR` as the directory `=DIR`,
 /// which could be another project.
 priv fn check_value(field: str, value: str) fails { cli.Usage } {
-    let is_free = match field {
-        "title" | "id" | "ids" | "command" | "body" | "append" | "replace_old" | "replace_new" | "handoff" | "search" => true
-        _ => false
-    }
-    if !is_free && value.starts_with("-") { fail cli.refuse("option value '$value' starts with a hyphen; is a value missing before it?") }
+    if !is_free_text(field) && value.starts_with("-") { fail cli.refuse("option value '$value' starts with a hyphen; is a value missing before it?") }
     if field == "directory" && (value.is_empty() || value.starts_with("=")) {
         fail cli.refuse("'$value' is no directory; write `-C DIR` or `--directory=DIR`")
     }
@@ -165,10 +169,9 @@ pub fn run_command(words: Vec<str>) -> u8
         write_err(cli.help(spec(), cli.ROOT_CMD, .Long))
         return 2
     }
-    let json = json_requested(words)
     let arguments = Arguments.parse(words) catch {
         stop => {
-            if stop.code != 0 { return report_error(json, Error.new(.Usage, cli.show(stop).trim_end())) }
+            if stop.code != 0 { return report_error(json_requested(words), Error.new(.Usage, cli.show(stop).trim_end())) }
             write_out(cli.show(stop))
             return 0
         }
@@ -260,14 +263,18 @@ pub fn has_project(start: str) -> bool needs { std.sys.Fs } fails { Error } {
     true
 }
 
-/// Whether `--json` appears among the options of arguments that may fail to parse. A `--` after an
-/// option can be its value, as in `--search --`, and then does not end the options.
+/// Whether `--json` is an option of `words`, which failed to parse. An option that needs a value but
+/// is followed by `--json`, as in `--status --json`, does not take it.
 priv fn json_requested(words: Vec<str>) -> bool {
-    let after_option = false
-    for word in words {
-        if word == "--" && !after_option { return false }
-        if word == "--json" { return true }
-        after_option = word.starts_with("-") && !after_option
+    if !cli.prescan(spec(), words).is_empty() { return true }
+    for i in 1..words.len() {
+        if words[i] != "--json" || !words[i - 1].starts_with("-") || words[i - 1] == "--" { continue }
+        let field = words[i - 1].replace("--", "").replace("-", "_")
+        if is_free_text(field) { continue }
+        // Without that option, `--json` counts unless it follows the end of the options.
+        let others = words.slice(0, i - 1)
+        others.append_cloned(words.slice(i, words.len()))
+        if !cli.prescan(spec(), others).is_empty() { return true }
     }
     false
 }

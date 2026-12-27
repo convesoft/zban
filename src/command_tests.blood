@@ -67,12 +67,20 @@ test "only one directory counts, and never a mistyped one" {
 }
 
 // @mara verifies REQ-JSON-OUTPUT
-test "a usage error is JSON whenever `--json` is an option" {
-    for line in ["list --search -- --json --status=-x", "--json nope", "list --json --status --force"] {
+test "a usage error is JSON exactly when `--json` is an option" {
+    let rows: [(str, bool); 14] = [
+        ("--json nope", true), ("nope --json", true), ("list --json --status --force", true), ("list --status --json", true),
+        ("list -s --json", true), ("init --prefix --json", true), ("list --search -- --json --status=-x", true),
+        ("list --all --search -- --json --status=-x", true), ("list --tag=a --search -- --json -C=a", true),
+        ("list --all -- --json", false), ("list -- --json", false), ("list -- --status --json", false),
+        ("list --search --json --status=-x", false), ("update a --title --json --nope", false),
+    ]
+    for row in rows {
         provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
-            assert run_command(line.split(" ")) == 2
-            assert std.sys.Stdio.Capture.stdout_text()?.starts_with(r#"{"error":{"code":"usage""#)
-            assert std.sys.Stdio.Capture.stderr_text()? == ""
+            assert run_command(row.0.split(" ")) == 2
+            let printed = std.sys.Stdio.Capture.stdout_text()?
+            std.test.assert_eq(row.0, printed.starts_with(r#"{"error":{"code":"usage""#), row.1)
+            assert std.sys.Stdio.Capture.stderr_text()?.is_empty() == row.1
         }
     }
 }

@@ -31,7 +31,7 @@ A trial with `update` and `show` on Blood 0.0.24 took the same options: `--json`
 
 ## Summary of Changes
 
-`cli` reads the arguments, writes the help and words the usage errors. The options are declared on `CreateRequest`, `ListRequest` and `UpdateRequest`, which the MCP tools also read. `src/help.blood` is gone and `src/command.blood` has 300 lines instead of 515.
+`cli` reads the arguments, writes the help and words the usage errors. The options are declared on `CreateRequest`, `ListRequest` and `UpdateRequest`, which the MCP tools also read. `src/help.blood` is gone and `src/command.blood` has 307 lines instead of 515.
 
 - `--help-all` and `--completions SHELL` come with `cli`. ADR-BLOOD-DEPENDENCIES records that zban does not promise them.
 - `cli` lets an option take the next one as its value. zban refuses that, except for free text, because `--status --json` would lose the `--json`. The review found this.
@@ -39,6 +39,6 @@ A trial with `update` and `show` on Blood 0.0.24 took the same options: `--json`
 - Flags such as `--json` and `--force` may be given twice, and `--version` also works after a command. A short option takes its value as `-t bug` or `-tbug`, no longer as `-t=bug`.
 - Compared with 2.0.0-rc.1, the program grows from 1.31 to 1.61 MB and a `list` of an empty project takes 1.0 instead of 0.6 ms.
 
-Checks: `verify:contracts` (166 Blood and 117 Rust tests, 32 contracts, 0 problems), `check`, `check:assumptions`, `verify:cli` (358 match, 104 accepted) and 200 random sessions. CI on the pull request covers macOS no more than before: not at all.
+Checks: `verify:contracts` (166 Blood and 117 Rust tests, 32 contracts, 0 problems), `check`, `check:assumptions`, `verify:cli` (358 match, 104 accepted) 200 random sessions, and 10,000 random command lines whose exit status and output kind match the Rust version except where a free text takes the next word or a flag is repeated. CI on the pull request covers macOS no more than before: not at all.
 
 Ruled out: rewriting `-t=bug` before `cli` reads it, because no document ever named that form.
