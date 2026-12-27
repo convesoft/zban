@@ -17,18 +17,28 @@ pub struct Initialized {
 }
 
 /// A new issue as the caller gave it. The JSON keys are the arguments of the MCP tool.
-@derive(std.Json)
+@derive(cli.Command, std.Json)
 pub struct CreateRequest {
+    @cli.Command(positional: true, help: "A single line")
     pub title: str
     @std.Json(rename: "type")
+    @cli.Command(long: "type", short: "t", value_name: "TYPE", help: "epic, feature, bug or task [default: task]")
     pub issue_type: Option<str> = .None
+    @cli.Command(short: "s", value_name: "STATUS", help: "draft, todo, in-progress, done or cancelled [default: todo]")
     pub status: Option<str> = .None
+    @cli.Command(short: "p", value_name: "PRIORITY", help: "critical, high, normal, low or deferred [default: normal]")
     pub priority: Option<str> = .None
+    @cli.Command(long: "tag", value_name: "T")
     pub tags: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub parent: Option<str> = .None
+    @cli.Command(value_name: "ID")
     pub blocked_by: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub related: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub discovered_from: Option<str> = .None
+    @cli.Command(value_name: "TEXT|-", help: "The body, or `-` to read it from standard input")
     pub body: Option<str> = .None
 }
 

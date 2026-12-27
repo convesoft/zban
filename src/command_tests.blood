@@ -2,53 +2,71 @@
 /// memory, so they run every time.
 namespace zban
 
-/// The fault in the arguments of an `update` command, or an empty text.
+/// What `cli` prints instead of running a command with the arguments in `line`.
 priv fn argument_fault(line: str) -> str {
     try {
-        let _ = Arguments.parse(line.split(" "))?.request()?
+        let _ = Arguments.parse(line.split(" "))?
         ""
-    } catch { e => {
-        assert e.code == .Usage
-        e.message.clone()
+    } catch { stop => {
+        assert stop.code == 2
+        cli.show(stop).trim_end()
     } }
 }
 
 test "options are accepted in every form" {
     let words: Vec<str> = [
-        "--json", "-C", "/p", "update", "-sdone", "-t=bug", "--priority=low", "--add-tag", "a", "--add-tag=b"
+        "--json", "-C", "/p", "update", "-sdone", "-tbug", "--priority=low", "--add-tag", "a", "--add-tag=b"
         "--title", "-x", "--append", "--force", "--replace-old", "--", "--replace-new=", "--parent", "-", "--", "--id"
     ]
     let arguments = Arguments.parse(words)?
-    assert arguments.has("--json") && arguments.one("--directory") == .Some("/p") && !arguments.has("--force")
-    let request = arguments.request()?
+    assert arguments.json && arguments.directory == "/p"
+    let .Update(request) = arguments.command else {
+        assert false
+        return
+    }
+    assert !request.force
     assert request.id == "--id" && request.status == .Some("done") && request.issue_type == .Some("bug")
     assert request.priority == .Some("low") && request.add_tags == ["a", "b"] && request.title == .Some("-x")
     assert request.append == .Some("--force") && request.replace_old == ["--"] && request.replace_new == [""]
     assert request.parent == .Some("-") && request.body.is_none()
 }
 
-test "arguments that clap rejects are usage errors" {
-    let rows: [(str, str); 18] = [
-        ("update", "the following required arguments were not provided: <ID>"),
-        ("update a b", "unexpected argument 'b' found"),
-        ("update a --nope", "unexpected argument '--nope' found"),
-        ("update a -é", "unexpected argument '-é' found"),
-        ("update a --version", "unexpected argument '--version' found"),
-        ("update a --parent", "a value is required for '--parent' but none was supplied"),
-        ("update a --parent -x", "a value is required for '--parent' but none was supplied"),
-        ("-C= update a", "a value is required for '--directory' but none was supplied"),
-        ("update a --force=x", "the argument '--force' takes no value"),
-        ("update a -s x --status y", "the argument '--status' cannot be used multiple times"),
-        ("update --json a --json", "the argument '--json' cannot be used multiple times"),
-        ("update a --replace-old b", "the following required arguments were not provided: --replace-new <TEXT>"),
-        ("-- update a", "unexpected argument 'update' found"),
-        ("update a --parent b --no-parent", "the argument '--parent' cannot be used with '--no-parent'"),
+test "arguments that the program does not take are usage errors" {
+    let rows: [(str, str); 13] = [
+        ("update", "missing required arguments: <ID>"),
+        ("show", "missing required arguments: <ID>"),
+        ("update a b", "unexpected argument 'b'"),
+        ("update a --stats x", "unrecognized flag '--stats' (did you mean '--status'?)"),
+        ("update a -é", "unrecognized flag '-é'"),
+        ("update a --parent", "flag '--parent' requires a value"),
+        ("--directory= list", "flag '--directory' requires a value"),
+        ("update a --force=x", "flag '--force' takes no value"),
+        ("update a -s x --status y", "flag '--status' given more than once"),
+        ("-- update a", "unexpected argument 'update'"),
         ("nope", "unrecognized subcommand 'nope'"),
-        ("help ", "unrecognized subcommand ''"),
-        ("help list show", "unexpected argument 'show' found"),
-        ("--json", "'zban' requires a subcommand but one was not provided; `zban --help` lists them"),
+        ("help nope", "unrecognized subcommand 'nope'"),
+        ("--json", "a subcommand is required"),
     ]
     for row in rows { assert argument_fault(row.0) == row.1 }
+}
+
+test "an option that takes the next one as its value changes nothing" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
+        put_linked()?
+        let before = text_at("/w/.zban/zb-aaaaaa.md")
+        for option in ["--status", "--type", "--priority", "--parent", "--discovered-from", "--add-tag", "--remove-tag", "--add-blocked-by", "--remove-blocked-by", "--add-related", "--remove-related"] {
+            assert run_command(["-C", "/w", "update", "zb-aaaaaa", option.clone(), "--force"]) == 1
+        }
+        assert text_at("/w/.zban/zb-aaaaaa.md") == before
+    }
+}
+
+test "help and the version are printed instead of a command" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
+        assert run_command(["help", "delete"]) == 0 && run_command(["--version"]) == 0
+        let printed = std.sys.Stdio.Capture.stdout_text()?
+        assert printed.starts_with("Delete an issue") && printed.ends_with("\nzban $VERSION\n")
+    }
 }
 
 /// The error that the arguments `raw` of a tool call give, or an empty text.

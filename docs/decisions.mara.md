@@ -352,9 +352,11 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 | Supersedes | [ADR-DEPENDENCIES](#01M779N7PPXZEFMF6M942DMS6H) |
 
-Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban. Record a decision before adding another package.
+Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the issue graph and the configuration reader in zban. Record a decision before adding another package.
 
 Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [accepted.json](../reference/accepted.json) lists each accepted difference with its exact output for `verify:cli`.
+
+Read arguments and write help with `cli` from the standard library, declared on the requests that the MCP tools also use, so the two surfaces share one list of fields. It also answers `--help-all` and `--completions SHELL`. zban neither documents nor promises them (ADR-SMALL-SCOPE). An option takes the next argument as its value even if that starts with a hyphen. No status, type, priority, tag or ID does, so `--status --force` is still refused.
 
 Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot above, which `std.text.lower` maps differently, and a final `ς` equals `σ`. Telling the two sigmas apart would miss a Greek word written in capitals.
 

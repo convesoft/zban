@@ -9,32 +9,53 @@ pub enum Surface { Cli, Mcp }
 
 /// An update as the caller gave it. An absent field changes nothing. The JSON keys are the
 /// arguments of the MCP tool.
-@derive(std.Json)
+@derive(cli.Command, std.Json)
 pub struct UpdateRequest {
+    @cli.Command(positional: true)
     pub id: str
     pub title: Option<str> = .None
+    @cli.Command(short: "s", value_name: "STATUS", help: "draft, todo, in-progress, done or cancelled")
     pub status: Option<str> = .None
     @std.Json(rename: "type")
+    @cli.Command(long: "type", short: "t", value_name: "TYPE", help: "epic, feature, bug or task")
     pub issue_type: Option<str> = .None
+    @cli.Command(short: "p", value_name: "PRIORITY", help: "critical, high, normal, low or deferred")
     pub priority: Option<str> = .None
     @std.Json(rename: "add_tag")
+    @cli.Command(long: "add-tag", value_name: "T")
     pub add_tags: Vec<str> = []
     @std.Json(rename: "remove_tag")
+    @cli.Command(long: "remove-tag", value_name: "T")
     pub remove_tags: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub parent: Option<str> = .None
+    @cli.Command(conflicts: "parent")
     pub no_parent: bool = false
+    @cli.Command(value_name: "ID")
     pub add_blocked_by: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub remove_blocked_by: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub add_related: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub remove_related: Vec<str> = []
+    @cli.Command(value_name: "ID")
     pub discovered_from: Option<str> = .None
+    @cli.Command(conflicts: "discovered_from")
     pub no_discovered_from: bool = false
+    @cli.Command(value_name: "TEXT|-", help: "Replace the body; `-` reads it from standard input")
     pub body: Option<str> = .None
+    @cli.Command(value_name: "TEXT", help: "Text that occurs exactly once in the body; repeatable, paired in order with `--replace-new`", require: "replace_new")
     pub replace_old: Vec<str> = []
+    @cli.Command(value_name: "TEXT", help: "The replacement for the `--replace-old` at the same position", require: "replace_old")
     pub replace_new: Vec<str> = []
+    @cli.Command(value_name: "TEXT|-", help: "Append to the body after a blank line; `-` reads standard input")
     pub append: Option<str> = .None
+    @cli.Command(value_name: "TEXT|-", help: "Write the handoff note, replacing any earlier one; `-` reads standard input")
     pub handoff: Option<str> = .None
+    @cli.Command(help: "Remove the handoff note", conflicts: "handoff")
     pub no_handoff: bool = false
+    @cli.Command(help: "Close even with unchecked task items or open children")
     pub force: bool = false
 }
 
