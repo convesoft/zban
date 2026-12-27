@@ -200,7 +200,8 @@ archives and npm packages. A real release then runs `dev release publish`, which
 `[release]` in [`dev.toml`](dev.toml). It pushes the `vX.Y.Z` tag and publishes the four
 platform packages and then `@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it
 creates the GitHub Release with its notes, the archives and `SHA256SUMS`. A prerelease gets
-the npm dist-tag `next`, and a stable version gets `latest`.
+the npm dist-tag `next`, and a stable version gets `latest`. If that tag is already on a
+higher version, the new one gets `old`.
 
 If the job that publishes stops, choose **Re-run failed jobs** in the same run. It continues
 with the same files. Do not start a new run for that version, because its files can differ

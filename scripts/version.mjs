@@ -30,6 +30,7 @@ export function readVersion() {
 }
 
 function writeVersion(version) {
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`not a version: ${version}`);
   for (const [file, pattern] of places) {
     const text = read(file).replace(pattern, (_, before, _old, after) => before + version + after);
     writeFileSync(path.join(root, file), text);

@@ -184,8 +184,8 @@ of its own with a read-only token and no approval, because it publishes nothing.
 Publish only from `main`, through the environment `npm`, which trusted publishing
 names. A dry run may also run from `release/*`, where it leaves out the check of `dev`,
 which refuses commits that are not on `main`. The version decides the dist-tag: `next` for
-a prerelease and `latest` for a stable version, so no input can give a release candidate
-to every user.
+a prerelease and `latest` for a stable version, or `old` if that tag is on a higher
+version. So no input can give a release candidate to every user.
 
 ---
 
