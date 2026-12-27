@@ -1,5 +1,5 @@
-/// The closing and archiving tests of `tests/suite/lifecycle.rs`, and updates that compare a whole
-/// file, without a file system. Expected values are those of the Rust tests.
+/// Closing and archiving, and updates that compare a whole file, without a file system. Expected
+/// values are those of the Rust tests that these replaced.
 namespace zban
 
 /// A line for each file that `request` changes: its place, `open` or `archive`, and its new text.
@@ -139,10 +139,10 @@ test "a metadata update keeps the body bytes and the unknown keys" {
         raw_issue("zb-yj8xta", "todo", "", "")
     ]
     let request = UpdateRequest {
-        id: "zb-n938cw", title: .Some("Parse and write issue files"), status: .Some("todo"), priority: .Some("normal"), add_tags: ["format"]
+        id: "zb-n938cw", title: .Some("Parse and write issue files"), status: .Some("todo"), issue_type: .Some("bug"), priority: .Some("normal"), add_tags: ["format"]
         no_parent: true, remove_blocked_by: ["zb-naex76", "zb-2b3mf7"], add_related: ["zb-yj8xta"]
     }
-    let expected = "---\ntitle: Parse and write issue files\nstatus: todo\ntype: feature\ntags:\n  - storage\n  - yaml-1\n  - format\nrelated:\n  - zb-ramrc1\n  - zb-yj8xta\ndiscovered_from: zb-as3s58\ncreated_at: 2026-11-11T20:00:00Z\n$unknown---\n\n$body"
+    let expected = "---\ntitle: Parse and write issue files\nstatus: todo\ntype: bug\ntags:\n  - storage\n  - yaml-1\n  - format\nrelated:\n  - zb-ramrc1\n  - zb-yj8xta\ndiscovered_from: zb-as3s58\ncreated_at: 2026-11-11T20:00:00Z\n$unknown---\n\n$body"
     std.test.assert_eq("file", change_texts(files, request), "/p/.zban/zb-n938cw.md -> open\n$expected")
 }
 

@@ -360,7 +360,7 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, `yaml` for issue headers, `md` for tasks and headings in bodies, and the standard library for JSON and random bytes. Write the issue graph and the configuration reader in zban. Record a decision before adding another package.
 
-Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [accepted.json](../reference/accepted.json) lists each accepted difference with its exact output for `verify:cli`.
+Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [mcp_session_tests.blood](../tests/mcp_session_tests.blood) pins these answers.
 
 Read arguments and write help with `cli` from the standard library, declared on the requests that the MCP tools also use, so the two surfaces share one list of fields. It also answers `--help-all` and `--completions SHELL`. zban neither documents nor promises them (ADR-SMALL-SCOPE). `cli` lets an option take the next one as its value and reads `-C=DIR` as the directory `=DIR`. zban refuses both, because the first can lose a `--json` and the second can name another project. A directory whose name starts with `=` must be written as `./=DIR`. `cli` answers `--help` before zban checks the values, so help wins over a wrong value. Only free text may start with a hyphen. An option for free text therefore takes the next word whatever it is, and a usage error is text after `--body --json`, also under a command without `--body`. `--directory` may be given once.
 
@@ -368,7 +368,7 @@ Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot 
 
 Refuse a project whose path is not valid UTF-8 with a clear error, because Blood resolves only text paths.
 
-Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, and nothing but blank lines and comments may come before the first one, so that no text of an unknown key can hide another key or be lost. A header with quoted or indented keys or in braces is therefore refused, and so is a carriage return within a line, which YAML takes for the end of the line. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes, except that it quotes every hexadecimal and octal integer, because `yaml` takes those beyond 64 bits for text.
+Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, and nothing but blank lines and comments may come before the first one, so that no text of an unknown key can hide another key or be lost. A header with quoted or indented keys or in braces is therefore refused, and so is a carriage return within a line, which YAML takes for the end of the line. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. Before the Rust version left the repository, about 40,000 generated headers were compared with it: whatever zban read was the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes, except that it quotes every hexadecimal and octal integer, because `yaml` takes those beyond 64 bits for text.
 
 Read the tasks (REQ-CLOSE-CHECKLIST) and headings (REQ-HANDOFF) of a body with `md`, so that zban counts what GitHub shows. The body itself stays opaque text: `md` only gives positions, and zban never writes Markdown from its result. `md` 0.0.24 misses a task nested in a list item that holds nothing but a link definition (`- [a]: b`). Accepted, because no issue has one.
 
@@ -402,35 +402,32 @@ Blood caches a test's result until code that it uses changes, but never for a te
 
 Write these outside tests in Blood too, so that the repository needs one toolchain. `tests/` is a package of its own: only it declares `.Process`, so the compiler still refuses zban every way to start a program that needs this capability (REQ-NO-GIT), and it cannot use zban's code. Its tests are never cached.
 
-This gives up a judge that shares nothing with the program. A fault in Blood's compiler or standard library, such as in JSON, can now hide in both. To limit that, each test moved from Rust must catch the faults that its original catches, shown by breaking the program, and the comparison with the last Rust version (ADR-REFERENCE-CHECK) stays until all tests have moved.
+This gives up a judge that shares nothing with the program. A fault in Blood's compiler or standard library, such as in JSON, can now hide in both. To limit that, each test moved from Rust must catch the faults that its original catches, shown by breaking the program. The comparison with the last Rust version (ADR-REFERENCE-CHECK) stayed until all tests had moved.
 
 The cached results belong to one directory. `scripts/blood` starts a new worktree from a copy of a warm store, so only tests whose code differs run again. A CI runner runs every test.
 
-Rejected: testing every operation on the in-memory file system, because each run would repeat all of it. Rejected: outside tests in `src/` with `test_caps`, because `reference/guards.mjs` runs the tests of `src/` once for each guard, without a program to start.
+Rejected: testing every operation on the in-memory file system, because each run would repeat all of it. Rejected: outside tests in `src/` with `test_caps`, because `scripts/verify-guards.mjs` runs the tests of `src/` once for each guard, without a program to start.
 
 ---
 
-<a id="01MASY1QMJ7CJWFX9205C40HDX"></a>
+<a id="01MAVT26XSKB106EVMQTNX9ENX"></a>
 
-### Compare zban with the last Rust version until the first Blood release
+### Break each guard against lost writes to show that a test notices
 
 | Type | Decision |
 | --- | --- |
-| ID | ADR-REFERENCE-CHECK |
+| ID | ADR-GUARD-CHECK |
 | Status | Accepted |
 | Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
 | Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
-| Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
+| Justifies | [REQ-NO-LOST-UPDATES](issues.mara.md#01M76XFGSJMTW8EQ1TN4W3KV1F) |
+| Supersedes | [ADR-REFERENCE-CHECK](#01MASY1QMJ7CJWFX9205C40HDX) |
 
-`verify:cli` runs the same cases through this checkout's zban and a build of the last Rust commit, and compares output, exit status and files. `reference/accepted.json` lists every accepted difference with its exact output. Delete `reference/` once a release ships the Blood version, because that version then defines the behaviour. Keep `reference/guards.mjs`.
+`scripts/verify-guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test in `src/` then fails. Run it after a change to `src/files.blood`, and add the broken form of a new guard.
 
-`tests/suite` alone is not enough: a build that skips the check before a delete, ignores refused hard links, never syncs directories and starts another program passes it. The tests in `src/` cover these.
+The tests in `tests/` are not enough: a build that skips the check before a delete, ignores refused hard links or never syncs directories passes them. The tests in `src/` cover these, and a passing test alone does not show that it would notice a missing guard.
 
-`reference/guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test then fails. Run it after a change to `src/files.blood`.
-
-`reference/sessions.mjs` runs random sequences of commands, MCP calls and hand edits on both versions and compares the results after each one. It finds faults that need a history of changes, which the fixed cases do not build up.
-
-Rejected: recorded snapshots, which could be refreshed from the version under test.
+No earlier version judges the program any more. The tests define the behaviour, together with the recorded results of the Rust version in `src/testdata/`.
 
 ---
 
@@ -556,7 +553,7 @@ Blood is pre-alpha. The port met a target that does not compile, valid code that
 
 ## Retired decisions
 
-Blood decisions replaced these when the Blood sources replaced the Rust ones.
+The first three gave way to Blood decisions when the Blood sources replaced the Rust ones. The last one ended with the comparison that it describes.
 
 ---
 
@@ -622,3 +619,27 @@ dependency.
 Use one synchronous Rust core for issue operations. Thin CLI and MCP adapters
 translate inputs and results. Independent implementations would drift on validation
 and errors. Only the MCP server starts an async runtime.
+
+---
+
+<a id="01MASY1QMJ7CJWFX9205C40HDX"></a>
+
+### Compare zban with the last Rust version until the first Blood release
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-REFERENCE-CHECK |
+| Status | Retired |
+| Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
+| Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
+
+`verify:cli` runs the same cases through this checkout's zban and a build of the last Rust commit, and compares output, exit status and files. `reference/accepted.json` lists every accepted difference with its exact output. Delete `reference/` once a release ships the Blood version, because that version then defines the behaviour. Keep `reference/guards.mjs`.
+
+`tests/suite` alone is not enough: a build that skips the check before a delete, ignores refused hard links, never syncs directories and starts another program passes it. The tests in `src/` cover these.
+
+`reference/guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test then fails. Run it after a change to `src/files.blood`.
+
+`reference/sessions.mjs` runs random sequences of commands, MCP calls and hand edits on both versions and compares the results after each one. It finds faults that need a history of changes, which the fixed cases do not build up.
+
+Rejected: recorded snapshots, which could be refreshed from the version under test.

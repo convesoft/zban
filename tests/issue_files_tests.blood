@@ -159,3 +159,132 @@ test "init_that_cannot_write_its_configuration_leaves_no_zban" {
         assert suite.read(root, ".zban/config.toml")? == suite.CONFIG
     }
 }
+
+/// Runs a program of the system that must succeed, for what Blood's file system service does not offer.
+priv fn system(program: str, args: [str]) needs { suite.World } fails { suite.Broken } {
+    let command = std.sys.command(program)
+    for arg in args { command.args.push(arg.clone()) }
+    let name = "$program ${std.text.join(command.args, " ")}"
+    try { let _ = std.sys.Process.run(command)? } catch {
+        std.sys.IoError { kind, .. } => fail suite.broken("$name: $kind")
+        std.sys.Nonzero { .. } => fail suite.broken("$name failed")
+    }
+}
+
+/// The read, write and execute permissions of `path`.
+priv fn permissions(path: str) -> u32 needs { suite.World } fails { suite.Broken } {
+    let mode = try { std.sys.Fs.stat(path)?.mode } catch { e => fail suite.broken("$path: $e") }
+    mode.to_u32() & 511
+}
+
+/// Others who share the checkout can read what zban creates as far as the umask lets them, not only
+/// the user who ran it. An update leaves the permissions of a file as they are.
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-PRESERVE-CONTENT
+test "new_files_have_the_permissions_that_the_umask_allows" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        system("touch", ["$root/file"])?
+        system("mkdir", ["$root/directory"])?
+        let file = permissions("$root/file")?
+        let directory = permissions("$root/directory")?
+        let _ = suite.ok(root, ["init"])?
+        let open = suite.get_str(suite.ok(root, ["create", "Open"])?, "path")?
+        let closed = suite.get_str(suite.ok(root, ["create", "Closed", "-s", "done"])?, "path")?
+        for path in ["$root/.zban", "$root/.zban/archive"] { std.test.assert_eq(path, permissions(path)?, directory) }
+        for path in ["$root/.zban/config.toml", open.clone(), closed.clone()] { std.test.assert_eq(path, permissions(path)?, file) }
+
+        // 0664, 0755 and 0444. A file that nobody may write can still be replaced.
+        for (mode, bits) in [("664", 436u32), ("755", 493), ("444", 292)] {
+            system("chmod", [mode.clone(), open.clone()])?
+            let _ = suite.ok(root, ["update", suite.get_str(suite.ok(root, ["list"])?, "issues.0.id")?, "--append", mode.clone()])?
+            std.test.assert_eq(mode, permissions(open)?, bits)
+            std.test.assert_msg(suite.writes.read_path(open)?.ends_with("\n$mode\n"), mode)
+        }
+    }
+}
+
+/// A link to a file counts as that file, and an update replaces the link and not the file behind it. A
+/// link that leads nowhere and a directory are no issues.
+// @mara verifies REQ-ONE-FILE
+test "a_linked_issue_is_read_and_a_directory_is_not" {
+    provide { std.sys.Host } {
+        let dir = suite.project([("elsewhere.md", suite.issue("Linked", "todo", "task", "", 1, ""))])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let behind = suite.read(root, "elsewhere.md")?
+        std.sys.Fs.symlink("../elsewhere.md", "$root/.zban/zb-aaaaaa.md")?
+        std.sys.Fs.symlink("nowhere", "$root/.zban/zb-bbbbbb.md")?
+        std.sys.Fs.make_dir_all("$root/.zban/zb-cccccc.md")?
+        let listing = suite.ok(root, ["list"])?
+        assert suite.ids(listing)? == ["zb-aaaaaa"] && suite.get_list(listing, "warnings")?.len() == 0
+        for id in ["zb-bbbbbb", "zb-cccccc"] { std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "not_found") }
+
+        let _ = suite.ok(root, ["update", "zb-aaaaaa", "-p", "high"])?
+        assert suite.read(root, ".zban/zb-aaaaaa.md")? == behind.replace("type: task\n", "type: task\npriority: high\n")
+        assert suite.read(root, "elsewhere.md")? == behind
+        let (status, checked) = suite.check_json(root, ["--fix"])?
+        assert status == 0 && suite.get_list(checked, "findings")?.len() == 0
+    }
+}
+
+/// Several checkouts can share one backlog through a link to its `.zban/`, unlike one to its archive.
+// @mara verifies ADR-REFUSE-LINKED-ARCHIVE
+test "a_linked_project_directory_is_used" {
+    provide { std.sys.Host } {
+        let shared = suite.project([(suite.open("zb-aaaaaa"), suite.issue("Shared", "todo", "task", "", 1, ""))])?
+        defer shared.close_quiet()
+        let checkout = suite.temp_dir()?
+        defer checkout.close_quiet()
+        let root = checkout.path()
+        std.sys.Fs.symlink("${shared.path()}/.zban", "$root/.zban")?
+        assert suite.listed(root, [])? == ["zb-aaaaaa"]
+        let closed = suite.ok(root, ["update", "zb-aaaaaa", "-s", "done"])?
+        assert suite.get_str(closed, "path")? == "$root/.zban/archive/zb-aaaaaa.md"
+        assert suite.entries.is_file("${shared.path()}/${suite.archived("zb-aaaaaa")}")
+        let _ = suite.ok(root, ["delete", "zb-aaaaaa"])?
+        assert suite.names("${shared.path()}/.zban/archive")?.is_empty()
+    }
+}
+
+/// A file that cannot be read or is no UTF-8 is reported like other damaged ones, and nothing changes
+/// it.
+// @mara verifies REQ-DAMAGED-DATA
+test "a_file_without_readable_text_is_reported_and_kept" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (suite.open("zb-aaaaaa"), suite.issue("Good", "todo", "task", "", 1, "")),
+            (suite.open("zb-bbbbbb"), suite.issue("Locked", "todo", "task", "", 2, "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let bytes = std.bytes.of_str(suite.issue("Latin", "todo", "task", "", 3, "caf"))
+        for byte in [0xe9u8, 10] { bytes.push(byte) }
+        std.sys.Fs.write("$root/.zban/zb-cccccc.md", bytes.clone())?
+        let locked = "$root/.zban/zb-bbbbbb.md"
+        system("chmod", ["000", locked.clone()])?
+        // Root can read every file.
+        let expected: Vec<(str, str)> = [("zb-cccccc", "not valid UTF-8")]
+        if (try std.sys.Fs.read(locked)).is_err() {
+            expected = [("zb-bbbbbb", "cannot read the file: Permission denied (os error 13)"), ("zb-cccccc", "not valid UTF-8")]
+        }
+
+        let warnings = suite.get_list(suite.ok(root, ["list"])?, "warnings")?
+        let (status, checked) = suite.check_json(root, [])?
+        assert status == 1
+        let findings = suite.get_list(checked, "findings")?
+        assert warnings.len() == expected.len() && findings.len() == expected.len()
+        for i in 0..expected.len() {
+            let (id, reason) = expected[i]
+            for report in [suite.get(warnings, "$i")?, suite.get(findings, "$i")?] {
+                assert suite.get_str(report, "code")? == "unparseable" && suite.get_str(report, "path")? == "$root/.zban/$id.md"
+                std.test.assert_eq_str(id, suite.get_str(report, "message")?, reason)
+            }
+            std.test.assert_eq_str(id, suite.error_code(root, ["update", id.clone(), "--append", "x"])?, "unreadable")
+        }
+        assert std.sys.Fs.read("$root/.zban/zb-cccccc.md")? == bytes
+        assert permissions(locked)? == 0
+    }
+}

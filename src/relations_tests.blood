@@ -1,5 +1,5 @@
-/// The relation and readiness tests of `tests/suite/relations.rs` on the same project, without a
-/// file system. Expected values are those of the Rust tests and of the Rust program.
+/// Relations and readiness, without a file system. Expected values are those of the Rust tests that
+/// these replaced and of the Rust program.
 namespace zban
 
 priv const NO_SUCH: str = "zb-000000"

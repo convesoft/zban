@@ -11,11 +11,10 @@
   "homepage": "https://github.com/convesoft/zban",
   "scripts": {
     "benchmark:cli": "node bench/cli.mjs",
-    "check": "scripts/blood check && scripts/blood --tests check && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings",
+    "check": "scripts/blood check && scripts/blood --tests check",
     "check:assumptions": "zban check && mara --no-daemon schema validate && mara --no-daemon project validate",
-    "verify:cli": "node reference/cli.mjs",
     "verify:contracts": "node scripts/verify-contracts.mjs",
-    "verify:guards": "node reference/guards.mjs"
+    "verify:guards": "node scripts/verify-guards.mjs"
   },
   "devDependencies": {
     "@convesoft/mara": "0.4.1-rc.4",

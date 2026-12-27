@@ -1,5 +1,5 @@
 /// Which directory is the project, which files are issues, and what `check` finds, on a file system
-/// in memory, from `tests/suite/project_layout.rs`, `check.rs`, `lifecycle.rs` and `src/store.rs`.
+/// in memory.
 namespace zban
 
 /// `Pause.Meddle` of `files_tests.blood` for this file: a dotted name is private to its own file.

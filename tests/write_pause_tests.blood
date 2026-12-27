@@ -13,6 +13,7 @@ priv fn success(output: suite.Output) -> std.json.Value needs { suite.World } fa
 // @mara verifies REQ-NO-LOST-UPDATES
 // @mara verifies ADR-WRITE-LOCK
 // @mara verifies REQ-CHECK
+@tag("pause")
 test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
     provide { std.sys.Host } {
         let dir = suite.project([(".zban/zb-aaaaaa.md", suite.file_text("done", "", ""))])?
@@ -40,6 +41,7 @@ test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
 // @mara verifies REQ-NO-LOST-UPDATES
 // @mara verifies REQ-AUTO-ARCHIVE
 // @mara verifies ADR-WRITE-LOCK
+@tag("pause")
 test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" {
     provide { std.sys.Host } {
         let dir = suite.project([(".zban/zb-aaaaaa.md", suite.file_text("todo", "", ""))])?
@@ -75,6 +77,7 @@ test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" 
 }
 
 // @mara verifies ADR-DEBUG-PAUSE-POINT
+@tag("pause")
 test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?
@@ -128,6 +131,7 @@ test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
 }
 
 // @mara verifies ADR-DEBUG-PAUSE-POINT
+@tag("pause")
 test "a_marker_that_cannot_be_created_fails_the_write_and_leaves_no_file" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?

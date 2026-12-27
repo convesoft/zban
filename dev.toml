@@ -4,11 +4,10 @@ format = 1
 run = [
   "pnpm install --frozen-lockfile",
   "scripts/blood pkg fetch",
-  "rustup toolchain install",
 ]
 
 [doctor]
-programs = ["blood", "cargo", "clang", "hyperfine", "ld.lld", "node", "pnpm", "rustup", "tar", "zban"]
+programs = ["blood", "clang", "hyperfine", "ld.lld", "node", "pnpm", "zban"]
 
 # Debug builds, tests and checks take seconds, so they do not wait in the queue. .berth.toml
 # exempts the same commands when they are called directly.
@@ -30,9 +29,6 @@ run = "pnpm run check:assumptions"
 [task.verify.variant.contracts]
 run = "pnpm run verify:contracts"
 weight = "light"
-
-[task.verify.variant.cli]
-run = "pnpm run verify:cli"
 
 [task.verify.variant.guards]
 run = "pnpm run verify:guards"

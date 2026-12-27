@@ -152,6 +152,7 @@ priv fn reported(temporary: [str]) -> Vec<(str, str, str)> {
 }
 
 // @mara verifies REQ-CHECK
+@tag("pause")
 test "check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?
@@ -177,6 +178,7 @@ test "check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave" {
 
 // @mara verifies REQ-CHECK
 // @mara verifies REQ-SURFACE-PARITY
+@tag("pause")
 test "check_issues_reports_and_fixes_what_interrupted_writes_leave_like_the_cli" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?
