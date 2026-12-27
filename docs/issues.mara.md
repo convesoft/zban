@@ -223,6 +223,9 @@ Validate the [header](#editing-the-header) on write. Use no database or index.
 Preserve unknown header entries and the bytes of an unedited body. Each replacement
 is atomic. An interrupted write leaves the old or the complete new file.
 
+A replacement keeps the read, write and execute permissions of the old file, as far
+as the system lets zban read and set them.
+
 ---
 
 <a id="01M76XFGSJMTW8EQ1TN4W3KV1F"></a>
