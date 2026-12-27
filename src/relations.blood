@@ -411,6 +411,8 @@ priv fn check_blocked_by_ancestor(graph: Graph, order: Vec<str>, id: str, before
 priv fn refuse_ancestor(
     graph: Graph, subject: str, id: str, before: Issue, after: Issue, then: Issue, now: Issue,
 ) fails { Error } {
+    // This runs for every descendant of `id`, and walking each chain is slow in a deep one.
+    if now.blocked_by.is_empty() { return }
     let chain = chain_above(graph, subject, now, .Some(Edited { id: id.clone(), parent: after.parent.clone() }))
     let old_chain = chain_above(graph, subject, then, .Some(Edited { id: id.clone(), parent: before.parent.clone() }))
     for blocker in now.blocked_by {
