@@ -18,7 +18,9 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
 const candidate = 'checkout';
 
-/** Runs a command and returns its output. A test run that ends with an error still has a report. */
+const problems = [];
+
+/** Runs a command and returns its output. A test run that fails still has a report, so it only counts as a problem. */
 function run(command, args, { env = {}, mayFail = false } = {}) {
   const { status, stdout, error } = spawnSync(command, args, {
     env: { ...process.env, ...env },
@@ -27,7 +29,11 @@ function run(command, args, { env = {}, mayFail = false } = {}) {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   if (error) throw error;
-  if (status !== 0 && !mayFail) throw new Error(`${command} ${args.slice(0, 3).join(' ')} failed:\n${stdout}`);
+  if (status !== 0) {
+    const failure = `${command} ${args.slice(0, 3).join(' ')} failed`;
+    if (!mayFail) throw new Error(`${failure}:\n${stdout}`);
+    problems.push(failure);
+  }
   return stdout;
 }
 const mara = (...args) => run('pnpm', ['-s', 'mara', '--no-daemon', ...args]);
@@ -69,7 +75,6 @@ function query(kind, name) {
   return JSON.parse(fs.readFileSync(output, 'utf8'));
 }
 
-const problems = [];
 const execution = query('view', 'test-execution');
 for (const [file, line, , name, , , , state, missing] of execution) {
   if (state !== 'pass') problems.push(`${file}:${line} ${name}: ${state} ${missing}`);

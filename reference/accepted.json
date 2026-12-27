@@ -92,39 +92,39 @@
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-client-response": {
-    "actual": "9add73d870fb3ed4",
+    "actual": "d6d184c43983d210",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-duplicate-key": {
-    "actual": "b0c4290cd809a452",
+    "actual": "4698ec1d76e51811",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-empty-lists": {
-    "actual": "b15b9e157e1d9905",
+    "actual": "8eaed88d3d7e52d8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-malformed-line": {
-    "actual": "899c870195f5309b",
+    "actual": "e974f015097003f3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-meta-null": {
-    "actual": "ee56162efc49d48c",
+    "actual": "30a1daaec134c4a3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-null-arguments": {
-    "actual": "ee56162efc49d48c",
+    "actual": "30a1daaec134c4a3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-too-long-message": {
-    "actual": "e60a01fde3287e81",
+    "actual": "1caccf25b05aedc4",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/protocol-2024-11-05": {
-    "actual": "766f1ee0e407c51b",
+    "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/protocol-2025-03-26": {
-    "actual": "766f1ee0e407c51b",
+    "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/file/anchor": {

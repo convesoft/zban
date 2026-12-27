@@ -22,6 +22,7 @@ import {
   normalizer,
   snapshot,
   sorted,
+  withoutVersion,
 } from './cli.mjs';
 
 const DEADLINE = 20_000;
@@ -477,7 +478,8 @@ async function executeSide(side, op, started) {
   const normalize = makeSessionNormalizer(root, generated, started);
   const files = snapshot(root, normalize);
   const normalized = normalizeTree({ step: cloned, errorCode, files }, normalize);
-  return JSON.stringify(normalized, null, 1);
+  const text = JSON.stringify(normalized, null, 1);
+  return op.kind === 'mcp-start' ? withoutVersion(executable, text) : text;
 }
 
 /** Applies a deterministic filesystem hand edit on one side, resolving $N handles. */

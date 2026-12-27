@@ -8,6 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
+mkdir -p target
 failed=
 
 if scripts/blood build zban.debug.main -o out/zban-debug; then
@@ -18,7 +19,16 @@ else
   built=
 fi
 scripts/blood test || failed="$failed blood-test"
-ZBAN_BIN=${ZBAN_BIN:-$built} cargo test --locked "$@" || failed="$failed cargo-test"
+# A filter with a typing error selects no test, which must not look like a pass.
+log=$(mktemp -d "$root/target/test.XXXXXXXX")
+trap 'rm -rf "$log"' EXIT
+{
+  status=0
+  ZBAN_BIN=${ZBAN_BIN:-$built} cargo test --locked "$@" || status=$?
+  echo "$status" > "$log/status"
+} | tee "$log/output"
+[ "$(cat "$log/status")" = 0 ] || failed="$failed cargo-test"
+if grep -q '^running 0 tests' "$log/output"; then failed="$failed no-test-selected"; fi
 
 if [ -n "$failed" ]; then
   echo "scripts/test.sh: failed:$failed" >&2

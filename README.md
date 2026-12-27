@@ -164,6 +164,7 @@ for setup. Contributors and coding agents start with [AGENTS.md](AGENTS.md).
 through `scripts/blood`, which gives each checkout its own store:
 
 ```sh
+scripts/blood pkg fetch   # once in a new checkout
 scripts/blood check   # types
 scripts/blood test    # the tests in Blood
 scripts/test.sh       # the tests in Blood, then the tests in Rust

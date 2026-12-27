@@ -54,7 +54,7 @@ threads, first in a new worktree, then again after an edit.
   `BLOOD_NO_VERDICT_CACHE=1` runs them all.
 - Run part of the suite with `scripts/test.sh NAME::`, such as `relation_errors::`. The
   filter matches anywhere in a name. Add a test file as a module of `tests/suite/main.rs`.
-  A file directly under `tests/` becomes another binary to link. Start zban in a test only
+  A file elsewhere in `tests/` is not run. Start zban in a test only
   through `tests/suite/common/`.
 - To run the suite against another executable, set `ZBAN_BIN` to its absolute path:
   `ZBAN_BIN=/path/to/zban cargo test --locked`. It must be a debug build, because the

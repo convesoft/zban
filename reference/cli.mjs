@@ -123,6 +123,20 @@ export function normalizer(root, generated, started, prefixes = 'zb|app') {
       });
 }
 
+/**
+ * Replaces the version that `file` prints in its output `text`: a release changes nothing else.
+ * scripts/version.mjs and targets.yml check that the version is right.
+ */
+export function withoutVersion(file, text) {
+  const { stdout } = spawnSync(file, ['--version'], { encoding: 'utf8', env: environment, timeout: DEADLINE });
+  const version = stdout?.match(/^zban (\d+\.\d+\.\d+\S*)\n$/)?.[1];
+  // The comparison of `--version` itself then fails.
+  if (!version) return text;
+  return text
+    .replaceAll(`"stdout":"zban ${version}\\n"`, '"stdout":"zban <version>\\n"')
+    .replace(/("version": ?)"([^"]+)"/g, (all, key, found) => (found === version ? `${key}"<version>"` : all));
+}
+
 export const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
 
 function created(generated, number) {
@@ -293,7 +307,7 @@ async function observe(file, base, test, mayFail) {
     steps.push({ files: snapshot(root, normalize) });
   }
   if (test.loose) steps.forEach(loosen);
-  let text = normalize(JSON.stringify(steps));
+  let text = withoutVersion(file, normalize(JSON.stringify(steps)));
   if (test.loose) text = text.replace(YAML_REASON, '$1<wording>');
   const files = (key, value) =>
     key === 'files' && value ? sorted(value) : value;

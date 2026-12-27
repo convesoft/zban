@@ -76,6 +76,7 @@ const GUARDS = [
 ];
 
 const pattern = new RegExp(process.argv[2] ?? '');
+if (!GUARDS.some(([name]) => pattern.test(name))) throw new Error(`no guard matches ${pattern}`);
 const base = join(homedir(), '.tmp');
 mkdirSync(base, { recursive: true });
 const scratch = mkdtempSync(join(base, 'guards.'));
