@@ -1,0 +1,6 @@
+# Read by scripts/lint-workflows.sh.
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      # The job test-macos is off on purpose.
+      - 'constant expression "false" in condition'

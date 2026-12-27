@@ -105,6 +105,8 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 - The suite in `tests/` drives the real binary and MCP server. No separate driver is needed.
   It cannot see a missing directory sync or a missing comparison before a delete. The tests in
   `src/` and `dev verify guards` do.
+- After a change to `.github/workflows/`, run `scripts/lint-workflows.sh`, as CI does. It
+  downloads pinned actionlint and shellcheck. It does not show that a workflow works.
 - CI on a pull request checks the contents of the main npm package. The checks in
   `release.yml` run only there: on `main` or `release/*`, for a version without a tag
   or npm release. For a change to that workflow, `scripts/build-release.sh`,
