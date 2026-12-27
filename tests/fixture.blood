@@ -1,0 +1,36 @@
+/// A project with issues of every kind, for tests of the command line. The IDs are one letter
+/// repeated.
+namespace suite.fixture
+
+/// Epic, the parent of A, B and F.
+pub const E: str = "zb-eeeeee"
+/// High task, ready, tagged storage.
+pub const A: str = "zb-aaaaaa"
+/// Critical bug in progress, tagged storage and cli.
+pub const B: str = "zb-bbbbbb"
+/// Low draft feature.
+pub const C: str = "zb-cccccc"
+/// Child of A, blocked by B.
+pub const D: str = "zb-dddddd"
+/// Done child of E, tagged cli.
+pub const F: str = "zb-ffffff"
+/// Cancelled high task.
+pub const G: str = "zb-gggggg"
+
+/// A temporary directory with a project of the issues above.
+pub fn project() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    suite.project([
+        (suite.open(E), suite.issue("Storage epic", "todo", "epic", "", 1, "")),
+        (suite.open(A), suite.issue(
+            "Parse files", "todo", "task", "priority: high\ntags:\n  - storage\nparent: $E\n", 2,
+            "Read the FRONTMATTER.\n\n- [x] one\n- [ ] two\n",
+        )),
+        (suite.open(B), suite.issue(
+            "Crash on empty title", "in-progress", "bug", "priority: critical\ntags:\n  - storage\n  - cli\nparent: $E\n", 3, "",
+        )),
+        (suite.open(C), suite.issue("Search Me", "draft", "feature", "priority: low\n", 4, "")),
+        (suite.open(D), suite.issue("Write files", "todo", "task", "parent: $A\nblocked_by:\n  - $B\n", 5, "")),
+        (suite.archived(F), suite.issue("Old task", "done", "task", "tags:\n  - cli\nparent: $E\n", 6, "")),
+        (suite.archived(G), suite.issue("Dropped idea", "cancelled", "task", "priority: high\n", 7, "")),
+    ])?
+}

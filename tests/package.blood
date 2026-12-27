@@ -1,0 +1,7 @@
+/// The tests that run zban from outside (`ADR-PURE-CORE`). A package of their own, so that they may
+/// start programs while zban may not (`REQ-NO-GIT`), and so that they cannot use its code.
+/// `scripts/blood --tests` runs Blood here with the compiler that `src/package.blood` pins.
+Package {
+    name: "suite"
+    caps: [.Fs, .Clock, .Env, .Process, .Stdio]
+}

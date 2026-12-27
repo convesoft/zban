@@ -1,0 +1,201 @@
+/// CLI and MCP errors, including unsupported tool parameters.
+namespace suite.mcp_errors
+
+// The issues of `suite.client.project`, which the JSON texts below name too.
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const E: str = "zb-eeeeee"
+
+/// A run, the tool call that does the same, and the error code of both.
+priv struct Case {
+    args: Vec<str>
+    tool: str
+    arguments: str
+    code: str = ""
+}
+
+// @mara verifies REQ-SURFACE-PARITY
+test "invalid_arguments_give_the_same_error_codes" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let before = suite.snapshot(s.cli.path(), [])?
+        let cases: Vec<Case> = [
+            Case { args: ["list", "--status", "nope"], tool: "list_issues", arguments: r#"{"status": ["nope"]}"#, code: "invalid_value" },
+            Case { args: ["list", "--nope"], tool: "list_issues", arguments: r#"{"nope": true}"#, code: "usage" },
+            Case { args: ["list", "--ready=yes"], tool: "list_issues", arguments: r#"{"ready": "yes"}"#, code: "usage" },
+            Case { args: ["show"], tool: "show_issues", arguments: "{}", code: "usage" },
+            Case { args: ["create"], tool: "create_issue", arguments: "{}", code: "usage" },
+            Case { args: ["create", "Two\nlines"], tool: "create_issue", arguments: r#"{"title": "Two\nlines"}"#, code: "invalid_value" },
+            Case { args: ["create", "T", "-p", "urgent"], tool: "create_issue", arguments: r#"{"title": "T", "priority": "urgent"}"#, code: "invalid_value" },
+            Case { args: ["create", "T", "--parent", "zb-zzzzzz"], tool: "create_issue", arguments: r#"{"title": "T", "parent": "zb-zzzzzz"}"#, code: "invalid_reference" },
+            Case { args: ["create", "T", "-s", "done", "--body", "- [ ] Step"], tool: "create_issue", arguments: r#"{"title": "T", "status": "done", "body": "- [ ] Step"}"#, code: "unchecked_items" },
+            Case { args: ["create", "T", "--force"], tool: "create_issue", arguments: r#"{"title": "T", "force": true}"#, code: "usage" },
+            Case { args: ["update", A, "--add-blocked-by", A], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "add_blocked_by": ["zb-aaaaaa"]}"#, code: "invalid_reference" },
+            Case { args: ["update", A, "--add-blocked-by", B], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "add_blocked_by": ["zb-bbbbbb"]}"#, code: "cycle" },
+            Case { args: ["update", B, "-s", "done"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "status": "done"}"#, code: "unchecked_items" },
+            Case { args: ["update", B, "--replace-old", "absent", "--replace-new", "x"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "replace_old": ["absent"], "replace_new": ["x"]}"#, code: "text_not_found" },
+            Case { args: ["update", B, "--replace-old", " ", "--replace-new", "x"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "replace_old": [" "], "replace_new": ["x"]}"#, code: "text_ambiguous" },
+            Case { args: ["update", B, "--replace-old", "Step"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "replace_old": ["Step"]}"#, code: "usage" },
+            Case { args: ["update", B, "--handoff", "- x\n## Next"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "handoff": "- x\n## Next"}"#, code: "invalid_handoff" },
+            Case { args: ["update", B, "--handoff", "x", "--no-handoff"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "handoff": "x", "no_handoff": true}"#, code: "usage" },
+            Case { args: ["update", B, "--add-tag", "x", "--remove-tag", "x"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "add_tag": ["x"], "remove_tag": ["x"]}"#, code: "usage" },
+            Case { args: ["update", B, "--parent", E, "--no-parent"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "parent": "zb-eeeeee", "no_parent": true}"#, code: "usage" },
+            Case { args: ["update", B, "--discovered-from", A, "--no-discovered-from"], tool: "update_issue", arguments: r#"{"id": "zb-bbbbbb", "discovered_from": "zb-aaaaaa", "no_discovered_from": true}"#, code: "usage" },
+            Case { args: ["delete", A], tool: "delete_issue", arguments: r#"{"id": "zb-aaaaaa"}"#, code: "referenced" },
+            Case { args: ["delete"], tool: "delete_issue", arguments: "{}", code: "usage" },
+        ]
+        for case in cases {
+            let (status, document) = s.both(case.args, case.tool, case.arguments)?
+            let what = std.text.join(case.args, " ")
+            std.test.assert_eq_str(what, suite.get_str(document, "error.code")?, case.code)
+            std.test.assert_eq(what, status, if case.code == "usage" { 2 } else { 1 })
+        }
+        assert suite.snapshot(s.cli.path(), [])? == before
+        assert suite.snapshot(s.mcp.path(), [])? == before
+    }
+}
+
+/// Whether the error, which must be `not_found`, names another place to look.
+priv fn is_hinted(document: std.json.Value) -> bool needs { suite.World } fails { suite.Broken } {
+    std.test.assert_msg(suite.get_str(document, "error.code")? == "not_found", "$document")
+    suite.get_str(document, "error.message")?.contains("another branch or worktree")
+}
+
+/// A well-formed ID that names no issue fails with `not_found` and the same message on both
+/// surfaces, hinting at another branch or worktree. A value that cannot be an ID gets its own
+/// explanation instead.
+// @mara verifies REQ-SURFACE-PARITY
+test "an_unknown_id_hints_at_another_branch_or_worktree_on_both_surfaces" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let unknown: Vec<Case> = [
+            Case { args: ["show", "zb-zzzzzz"], tool: "show_issues", arguments: r#"{"ids": ["zb-zzzzzz"]}"# },
+            Case { args: ["update", "zb-zzzzzz", "-s", "todo"], tool: "update_issue", arguments: r#"{"id": "zb-zzzzzz", "status": "todo"}"# },
+            Case { args: ["delete", "zb-zzzzzz"], tool: "delete_issue", arguments: r#"{"id": "zb-zzzzzz"}"# },
+            Case { args: ["list", "--parent", "zb-zzzzzz"], tool: "list_issues", arguments: r#"{"parent": "zb-zzzzzz"}"# },
+        ]
+        for case in unknown {
+            let (status, document) = s.both(case.args, case.tool, case.arguments)?
+            std.test.assert_eq(case.tool, status, 1)
+            std.test.assert_msg(is_hinted(document)?, "${case.tool}: $document")
+        }
+        let not_ids: Vec<Case> = [
+            Case { args: ["show", "nonsense"], tool: "show_issues", arguments: r#"{"ids": ["nonsense"]}"# },
+            Case { args: ["list", "--parent", "nonsense"], tool: "list_issues", arguments: r#"{"parent": "nonsense"}"# },
+        ]
+        for case in not_ids {
+            let (status, document) = s.both(case.args, case.tool, case.arguments)?
+            std.test.assert_eq(case.tool, status, 1)
+            std.test.assert_msg(!is_hinted(document)?, "${case.tool}: $document")
+        }
+    }
+}
+
+/// Replacement texts that do not pair up, and a value both set and removed, fail with `usage` in
+/// words that name each surface's parameters.
+// @mara verifies REQ-SURFACE-PARITY
+test "unpaired_replacements_and_set_and_removed_values_are_usage_errors" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let before = suite.snapshot(s.cli.path(), [])?
+
+        let (status, document) = s.both(
+            ["update", B, "--replace-old", "Step", "--replace-old", "Blocked", "--replace-new", "x"],
+            "update_issue",
+            r#"{"id": "zb-bbbbbb", "replace_old": ["Step", "Blocked"], "replace_new": ["x"]}"#,
+        )?
+        assert status == 2
+        assert suite.get_str(document, "error.message")? == "give each --replace-old exactly one --replace-new, in the same order"
+        let called = s.client.call("update_issue", r#"{"id": "zb-bbbbbb", "replace_old": ["Step"], "replace_new": ["x", "y"]}"#)?
+        assert suite.client.error_code(called)? == "usage"
+        assert suite.get_str(called.document, "error.message")? == "give each `replace_old` text exactly one `replace_new` text, at the same position"
+
+        for (key, value) in [("parent", E), ("discovered_from", A), ("handoff", "x")] {
+            let called = s.client.call("update_issue", "{\"id\": \"$B\", \"$key\": \"$value\", \"no_$key\": true}")?
+            std.test.assert_eq_str(key, suite.client.error_code(called)?, "usage")
+            std.test.assert_eq_str(key, suite.get_str(called.document, "error.message")?, "`$key` and `no_$key` exclude each other")
+        }
+        assert suite.snapshot(s.cli.path(), [])? == before
+        assert suite.snapshot(s.mcp.path(), [])? == before
+    }
+}
+
+/// `create_issue` and `list_issues` name the repeatable `--tag` after the issue field, and
+/// `list_issues` names `--not-tag` to match, refusing the singular names `tag` and `not_tag` like
+/// any unknown parameter.
+// @mara verifies REQ-MCP-STDIO
+test "create_and_list_take_tags_and_not_tags_and_refuse_the_singular" {
+    provide { std.sys.Host } {
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+        let before = suite.snapshot(dir.path(), [])?
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        let tools = client.tools()?
+        for (tool, takes, refuses) in [
+            ("create_issue", "tags", "tag"),
+            ("list_issues", "tags", "tag"),
+            ("list_issues", "not_tags", "not_tag"),
+            ("update_issue", "add_tag", "add_tags"),
+            ("update_issue", "remove_tag", "remove_tags"),
+        ] {
+            let is_listed = false
+            for i in 0..tools.len() {
+                if suite.get_str(tools, "$i.name")? != tool { continue }
+                is_listed = true
+                let params = suite.get(tools, "$i.inputSchema.properties")?
+                std.test.assert_eq_str("$tool $takes", suite.get_str(params, "$takes.type")?, "array")
+                std.test.assert_msg(params.get_view(refuses).is_none(), "$tool $refuses")
+            }
+            std.test.assert_msg(is_listed, tool)
+        }
+        for (tool, name, arguments) in [
+            ("create_issue", "tag", r#"{"title": "Tagged", "tag": ["x"]}"#),
+            ("list_issues", "tag", r#"{"tag": ["x"]}"#),
+            ("list_issues", "not_tag", r#"{"not_tag": ["x"]}"#),
+        ] {
+            let called = client.call(tool, arguments)?
+            std.test.assert_eq_str(tool, suite.client.error_code(called)?, "usage")
+            std.test.assert_msg(called.text.contains("`$name`"), called.text)
+        }
+        assert suite.snapshot(dir.path(), [])? == before
+    }
+}
+
+/// Usage failures that only MCP has: a relative `directory`, and tools that do not exist.
+// @mara verifies REQ-MCP-STDIO
+test "a_relative_directory_is_rejected" {
+    provide { std.sys.Host } {
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+        std.sys.Fs.create_dir(dir.join("sub")?)?
+        let before = suite.snapshot(dir.path(), [])?
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        for (tool, arguments) in [
+            ("list_issues", r#"{"directory": "sub"}"#),
+            ("list_issues", r#"{"directory": "."}"#),
+            ("create_issue", r#"{"directory": "sub", "title": "Lost"}"#),
+            ("check_issues", r#"{"directory": "../x"}"#),
+        ] {
+            let called = client.call(tool, arguments)?
+            std.test.assert_eq_str("$tool $arguments", suite.client.error_code(called)?, "usage")
+            std.test.assert_msg(called.text.contains("absolute"), called.text)
+        }
+        assert suite.snapshot(dir.path(), [])? == before
+    }
+}
+
+// @mara verifies REQ-MCP-STDIO
+test "mcp_takes_no_json_option" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let output = suite.zban(dir.path(), ["mcp", "--json"])?
+        assert output.code == 2
+        assert suite.get_str(suite.document(output)?, "error.code")? == "usage"
+    }
+}

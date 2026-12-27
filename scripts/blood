@@ -1,5 +1,6 @@
 #!/bin/sh
 # Runs Blood on src/ with a store of this checkout's own, such as `scripts/blood test`.
+# `scripts/blood --tests ...` runs it on tests/, whose package starts zban from outside.
 #
 # The first run in a new worktree copies the shared warm store, so that it takes about 2 s instead
 # of 14 s. `scripts/blood --share` saves this checkout's store as the next warm one. Run it on the
@@ -28,12 +29,24 @@ if [ "${1:-}" = --share ]; then
   exit
 fi
 
+if [ "${1:-}" = --tests ]; then
+  shift
+  cd ../tests
+  own=$cache/checkouts/$(pwd -P | cksum | tr ' ' '-')
+  # src/package.blood pins the compiler for both packages.
+  export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-$version}"
+  # Longer than the 60 s that a test gives zban, so that the test itself reports a hang.
+  export BLOOD_TEST_TIMEOUT_MS="${BLOOD_TEST_TIMEOUT_MS:-90000}"
+  # The warm store belongs to src/. An empty one costs this package 2 s.
+  cache=
+fi
+
 if [ ! -e "$own/store" ]; then
   mkdir -p "$own"
   # Complete at once, because a cleanup deletes the store of a checkout that it cannot find.
   pwd -P > "$own/checkout.$$"
   mv "$own/checkout.$$" "$own/checkout"
-  if [ -e "$cache/warm/store" ]; then
+  if [ -n "$cache" ] && [ -e "$cache/warm/store" ]; then
     partial=$(mktemp -d "$own/partial.XXXXXXXX")
     # Of two first runs at once, the later one finds the store in place and uses it.
     if copy "$cache/warm/store" "$partial/store"; then

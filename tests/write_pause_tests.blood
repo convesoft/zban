@@ -1,0 +1,151 @@
+/// The pause point of the write path in a debug build (`ADR-DEBUG-PAUSE-POINT`). In the real
+/// binary a write stops once its temporary file is written and before it locks for an archive move.
+/// Removing `paused` resumes the write. A release build has none of it, so these tests need a debug
+/// one. `scripts/build-release.sh` refuses a release build that holds the pause point.
+namespace suite.write_pause
+
+/// The document of a run that must have succeeded.
+priv fn success(output: suite.Output) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    if output.code != 0 { fail suite.broken("$output") }
+    suite.document(output)?
+}
+
+// @mara verifies REQ-NO-LOST-UPDATES
+// @mara verifies ADR-WRITE-LOCK
+// @mara verifies REQ-CHECK
+test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
+    provide { std.sys.Host } {
+        let dir = suite.project([(".zban/zb-aaaaaa.md", suite.file_text("done", "", ""))])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let child = suite.start(root, .Some(pauses.path()), ["check", "--fix", "--json"])?
+        defer child.end()
+        assert child.paused()? == "$root/.zban/zb-aaaaaa.md"
+        let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--status", "todo", "--json"])?)?
+        let reopened = suite.read(root, ".zban/zb-aaaaaa.md")?
+        child.resume()?
+        let output = child.finish()?
+        std.test.assert_msg(output.code != 0, "$output")
+        let printed = suite.document(output)?
+        assert suite.get_str(printed, "error.code")? == "conflict"
+        assert suite.get_str(printed, "error.message")?.contains("retry")
+        assert suite.read(root, ".zban/zb-aaaaaa.md")? == reopened
+        assert !std.sys.Fs.exists("$root/.zban/archive/zb-aaaaaa.md")?
+    }
+}
+
+// @mara verifies REQ-NO-LOST-UPDATES
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-WRITE-LOCK
+test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" {
+    provide { std.sys.Host } {
+        let dir = suite.project([(".zban/zb-aaaaaa.md", suite.file_text("todo", "", ""))])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let path = "$root/.zban/zb-aaaaaa.md"
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let child = suite.start(root, .Some(pauses.path()), ["update", "zb-aaaaaa", "--status", "done", "--append", "First", "--json"])?
+        defer child.end()
+        let _ = child.paused()?
+        child.resume()?
+        assert child.paused()? == path
+        let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--append", "Second", "--json"])?)?
+        let edited = suite.read(root, ".zban/zb-aaaaaa.md")?
+        std.test.assert_msg(edited.ends_with("First\n\nSecond\n"), edited)
+        child.resume()?
+        let output = child.finish()?
+        std.test.assert_msg(output.code != 0, "$output")
+        let printed = suite.document(output)?
+        assert suite.get_str(printed, "error.code")? == "io"
+        let message = suite.get_str(printed, "error.message")?
+        std.test.assert_msg(message.contains("wrote $path"), message)
+        std.test.assert_msg(message.split("do not repeat the command").len() == 2, message)
+        std.test.assert_msg(message.contains("zban check --fix"), message)
+        std.test.assert_msg(!message.contains("retry"), message)
+        assert suite.read(root, ".zban/zb-aaaaaa.md")? == edited
+        assert !std.sys.Fs.exists("$root/.zban/archive/zb-aaaaaa.md")?
+        let _ = success(suite.zban(root, ["check", "--fix", "--json"])?)?
+        assert suite.read(root, ".zban/archive/zb-aaaaaa.md")? == edited
+    }
+}
+
+// @mara verifies ADR-DEBUG-PAUSE-POINT
+test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        assert suite.zban(root, ["init"])?.code == 0
+
+        // Create: the temporary file is written in full and has no issue name yet.
+        let creating = suite.start(root, .Some(pauses.path()), ["create", "Paused", "--json"])?
+        defer creating.end()
+        let temporary = creating.paused()?
+        assert std.path.parent(temporary)? == "$root/.zban"
+        let staged = std.sys.Fs.read_text(temporary)?
+        std.test.assert_msg(staged.contains("title: Paused\n"), staged)
+        assert suite.names("$root/.zban")? == [temporary.replace("$root/.zban/", ""), "config.toml"]
+        std.test.assert_msg(creating.is_running()?, "zban went on")
+        creating.resume()?
+        let created = success(creating.finish()?)?
+        let path = suite.get_str(created, "path")?
+        assert std.sys.Fs.read_text(path)? == staged
+        assert !std.sys.Fs.exists(temporary)?
+        assert suite.names(pauses.path())?.is_empty()
+
+        // Update: the issue keeps its bytes until the write goes on.
+        let before = std.sys.Fs.read_text(path)?
+        let updating = suite.start(root, .Some(pauses.path()), ["update", suite.get_str(created, "id")?, "--append", "Resumed.", "--json"])?
+        defer updating.end()
+        let temporary = updating.paused()?
+        assert std.path.parent(temporary)? == "$root/.zban"
+        let staged = std.sys.Fs.read_text(temporary)?
+        std.test.assert_msg(staged.ends_with("Resumed.\n"), staged)
+        assert std.sys.Fs.read_text(path)? == before
+        std.test.assert_msg(updating.is_running()?, "zban went on")
+        updating.resume()?
+        let _ = success(updating.finish()?)?
+        assert std.sys.Fs.read_text(path)? == staged
+        assert !std.sys.Fs.exists(temporary)?
+        assert suite.names(pauses.path())?.is_empty()
+
+        // An empty value names no directory: the write ends without pausing,
+        // where a relative path would have put `paused` in the project root.
+        let unpaused = suite.start(root, .Some(""), ["create", "Unpaused", "--json"])?
+        defer unpaused.end()
+        let output = unpaused.finish()?
+        std.test.assert_msg(output.code == 0, "$output")
+        assert !std.sys.Fs.exists("$root/paused")?
+    }
+}
+
+// @mara verifies ADR-DEBUG-PAUSE-POINT
+test "a_marker_that_cannot_be_created_fails_the_write_and_leaves_no_file" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        assert suite.zban(root, ["init"])?.code == 0
+        // A directory named `paused` cannot be replaced by the marker.
+        let marker = "${pauses.path()}/paused"
+        std.sys.Fs.create_dir(marker)?
+
+        let child = suite.start(root, .Some(pauses.path()), ["create", "Unwritten", "--json"])?
+        defer child.end()
+        let output = child.finish()?
+        std.test.assert_msg(output.code != 0, "$output")
+        let error = suite.document(output)?
+        assert suite.get_str(error, "error.code")? == "io"
+        let message = suite.get_str(error, "error.message")?
+        std.test.assert_msg(message.starts_with("$marker: "), message)
+        assert suite.names(pauses.path())? == ["paused"]
+        assert suite.names("$root/.zban")? == ["config.toml"]
+    }
+}

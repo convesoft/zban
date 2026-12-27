@@ -14,6 +14,6 @@ pnpm mara --no-daemon project validate
 [The docs index](../docs/index.mara.md) lists the topic pages.
 [Agent instructions](../AGENTS.md#mara) explain how to ground a change,
 link checks, and update the docs. The [configuration](config.toml) indexes
-the declarations and tests of the Blood program and of the Rust suite, and named
+the declarations and tests of the Blood programs and of the Rust suite, and named
 workflow steps. Add a language entry before
 placing markers in another file family.

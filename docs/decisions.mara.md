@@ -398,11 +398,15 @@ Rejected: a strict parser of our own for a part of YAML, which 2.0.0-rc.1 had. I
 
 Each operation loads the files, calls a pure function with the files, the request and the current time, and writes the changes that it returns. The command line and MCP adapters stay thin over the same operations. Independent implementations would drift on validation and errors.
 
-Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. `tests/suite` drives the real binary. It stays in Rust, because it is older than the Blood sources and so judges them independently.
+Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. The tests in `tests/` drive the real binary.
+
+Write these outside tests in Blood too, so that the repository needs one toolchain. `tests/` is a package of its own: only it declares `.Process`, so the compiler still refuses zban every way to start a program that needs this capability (REQ-NO-GIT), and it cannot use zban's code. Its tests are never cached.
+
+This gives up a judge that shares nothing with the program. A fault in Blood's compiler or standard library, such as in JSON, can now hide in both. To limit that, each test moved from Rust must catch the faults that its original catches, shown by breaking the program, and the comparison with the last Rust version (ADR-REFERENCE-CHECK) stays until all tests have moved.
 
 The cached results belong to one directory. `scripts/blood` starts a new worktree from a copy of a warm store, so only tests whose code differs run again. A CI runner runs every test.
 
-Rejected: testing every operation on the in-memory file system, because each run would repeat all of it.
+Rejected: testing every operation on the in-memory file system, because each run would repeat all of it. Rejected: outside tests in `src/` with `test_caps`, because `reference/guards.mjs` runs the tests of `src/` once for each guard, without a program to start.
 
 ---
 
