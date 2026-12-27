@@ -24,6 +24,10 @@ test "the_tool_list_matches_the_design" {
         assert names == ["list_issues", "show_issues", "create_issue", "update_issue", "delete_issue", "check_issues"]
         for i in 0..tools.len() {
             let tool = suite.get(tools, "$i")?
+            // A client may run a read-only tool without asking. `check_issues` can repair files.
+            let has_hint = tool.get_view("annotations").is_some()
+                && suite.get(tool, "annotations.readOnlyHint")? == std.json.Value.Bool(true)
+            std.test.assert_msg(has_hint == (names[i] == "list_issues" || names[i] == "show_issues"), "$tool")
             let schema = suite.get(tool, "inputSchema")?
             std.test.assert_msg(suite.get_str(schema, "type")? == "object", "$tool")
             std.test.assert_msg(suite.get(schema, "additionalProperties")? == std.json.Value.Bool(false), "$tool")

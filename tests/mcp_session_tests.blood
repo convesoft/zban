@@ -151,5 +151,9 @@ test "a_message_may_be_16_mib_long" {
         assert suite.get(found[0], "error.code")? == std.json.Value.from_i64(-32600)
         assert suite.get_str(found[1], "result.structuredContent.status")? == "draft"
         assert suite.read(root, suite.open(A))? == written.replace("status: todo\n", "status: draft\n")
+
+        // The command line has no limit.
+        let output = suite.zban_with_input(root, ["update", A, "--body", "-"], "y$body")?
+        assert output.code == 0 && suite.read(root, suite.open(A))?.ends_with("\n---\n\ny$body\n")
     }
 }
