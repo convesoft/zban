@@ -44,7 +44,7 @@ priv fn command_spec(command: str) -> Option<CommandSpec> {
     }
 }
 
-priv const VERSION: str = "1.0.0"
+priv const VERSION: str = "2.0.0-rc.1"
 
 /// The options accepted both before and after the command.
 priv fn global_options() -> Vec<OptionSpec> {
