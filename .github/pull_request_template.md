@@ -6,10 +6,7 @@ Mara items:
 
 ## Checks
 
-- [ ] `scripts/test.sh`
-- [ ] `pnpm run check`
-- [ ] `pnpm run check:assumptions`
-- [ ] `pnpm run verify:contracts`
+- [ ] `dev checks`
 - [ ] The issue's `Done when` checks pass
 
 ## Known limitations
