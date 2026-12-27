@@ -29,7 +29,7 @@ priv fn run(dir: str, args: [str]) -> Result<std.json.Value, str> needs { suite.
     all.push("--json")
     let output = suite.zban(dir, all)?
     let document = suite.document(output)?
-    if output.code == 0 { .Ok(document) } else { .Err(suite.get_str(document, "error.code")?) }
+    if output.code == 0 { .Ok(document) } else { .Err(suite.error_of(output.code, document)?) }
 }
 
 /// Runs a command that must succeed, and returns its document.
@@ -76,6 +76,8 @@ priv fn Job.run(j: Job, args: [str]) -> Result<std.json.Value, str> needs { std.
     if ended.timed_out || ended.truncated || ended.spawn.is_some() { fail Wrong { why: "no end or no start of $printed" } }
     let document = try { std.json.Value.parse(std.bytes.to_str(ended.stdout)?)? } catch { _ => fail Wrong { why: "no JSON document from $printed" } }
     if ended.status is .Code(0) { return .Ok(document) }
+    // A zban that crashed after it printed an error did not refuse the change.
+    if !(ended.status is .Code(1)) { fail Wrong { why: "a crash after $printed" } }
     let .Some(error) = document.get_view("error") else { fail Wrong { why: "no error from $printed" } }
     let .Some(.Str(code)) = error.get_view("code") else { fail Wrong { why: "no error code from $printed" } }
     .Err(code.clone())

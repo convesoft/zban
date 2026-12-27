@@ -7,13 +7,14 @@
 # absolute path of another debug zban to run them against that one. Every part runs even if an
 # earlier one failed, and the script then fails at the end.
 set -eu
-name=${1:-}
-case $#$name in
-  0 | 1[!-]*) ;;
-  *)
-    echo "usage: scripts/test.sh [NAME]" >&2
-    exit 2
-    ;;
+usage() {
+  echo "usage: scripts/test.sh [NAME]" >&2
+  exit 2
+}
+[ $# -le 1 ] || usage
+name=${1-}
+case ${1-none} in
+  '' | -*) usage ;;
 esac
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
