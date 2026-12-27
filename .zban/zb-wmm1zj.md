@@ -42,7 +42,7 @@ Tried and ruled out:
 
 Extended by the operator on the same day: `dev npm` publishes, checks and verifies with pnpm, so no release job sets up Node. Only the CI job that runs Mara still does. The install test covers npm and pnpm. Trusted Publishing with pnpm is unproven until the next prerelease. To go back, remove `client` from `dev.toml` and set up npm 11.5.1 or later in the jobs that publish and verify.
 
-## Blocked: dev npm 0.4.1 cannot publish with pnpm on GitHub
+## Ruled out for now: publishing with pnpm
 
 `dev npm` reads the dist-tags from the standard output of `pnpm dist-tag ls` and refuses any other line. In GitHub Actions pnpm prints more there:
 
@@ -52,3 +52,5 @@ Extended by the operator on the same day: `dev npm` publishes, checks and verifi
 Missing in `dev npm`: ask for the dist-tags so that only they are on the standard output, such as with `--loglevel=error` for this call, or skip lines that are none.
 
 Not taken: `loglevel: error` in `pnpm-workspace.yaml`. `dev npm check` then works, but pnpm also hides its warnings while it publishes, which say why Trusted Publishing failed.
+
+The operator then chose npm for now. The jobs that preview and publish set up Node 26 for its npm, and every other release job uses the npm of the runner. zb-nc888q switches to pnpm when `dev` has the fix.

@@ -354,6 +354,14 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0 # The release notes need every commit and tag.
 
+      # Trusted Publishing needs npm 11.5.1 or later, and the runner has 10.9. Omit `registry-url`, so
+      # that no NODE_AUTH_TOKEN line in `.npmrc` gets in its way.
+      - &npm
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+
       # Without the cache, so that nothing that another run stored reaches the job that publishes.
       - &tools
         uses: ./.github/actions/install-tools
@@ -413,6 +421,7 @@ jobs:
     env: *release-env
     steps:
       - *checkout
+      - *npm
       - *tools
       - *download
       - *verify

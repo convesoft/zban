@@ -9,8 +9,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # Needs no Node, because pnpm 12 and dev are native programs. pnpm publishes the releases, and an
-    # older version of this action broke Trusted Publishing (https://github.com/pnpm/pnpm/issues/11513).
+    # Needs no Node, because pnpm 12 and dev are native programs.
     - uses: pnpm/action-setup@v6
       with:
         cache: ${{ inputs.cache }}

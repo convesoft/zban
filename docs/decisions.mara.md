@@ -163,9 +163,11 @@ notes would expose unrelated work.
 Ship a main package with the command and versioned docs, and exact optional dependencies
 on four platform packages, which hold the program and its notices. `[extension.npm]` in
 `dev.toml` declares them, and `dev npm` packs, publishes and checks them, so zban has no npm
-scripts of its own. It publishes and checks with pnpm, which does Trusted Publishing itself, so
-the workflow sets up neither Node nor npm. Only packing uses npm, and the one of the runner is
-enough. The Linux programs are static, so their platforms name no C library.
+scripts of its own. It uses npm for all of this. The npm of the runner is enough, except to
+publish, because Trusted Publishing needs npm 11.5.1 or later. Publishing with pnpm would need no
+Node, but waits for a fix: `dev npm` 0.4.1 cannot read the dist-tags from pnpm on GitHub, where
+pnpm prints more lines with them. The Linux programs are static, so their platforms name no C
+library.
 
 The launcher is `direct`: an install script of the main package puts the program in the place
 of the command. So no Node process stands around it, and it is the process that the caller
