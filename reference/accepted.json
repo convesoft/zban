@@ -1,75 +1,59 @@
 {
   "file/anchor": {
-    "actual": "2004cc950887ac43",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ff52d2f84321dd5a",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/bad-escape": {
-    "actual": "c9b72c2af29ef9a4",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ad6dc960c936966d",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/bad-indent": {
-    "actual": "26fcc09de99d05b7",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "7dcc216092c81a79",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/bad-mapping": {
-    "actual": "696a00375cffa47e",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "eb69ca8f4e09ef95",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/conflict-markers": {
-    "actual": "628640ae208d54d4",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "86bb2b6ecefd1fc1",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/duplicate-key": {
-    "actual": "a28b07358de9e927",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "file/flow-tags": {
-    "actual": "b434511a947f3a87",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "file/folded": {
-    "actual": "c9f6b6a037503d2a",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "file/literal": {
-    "actual": "97410d163b0fae58",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "file/multiline-plain": {
-    "actual": "2d53dbf96c9a4745",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "2c03e17d66752fd7",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/scalar-header": {
-    "actual": "1fb6fdce080c9534",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ccade81a50f72f49",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/sequence-header": {
-    "actual": "1f23b52d14535c53",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "259cad7674bab9c4",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/tab-indent": {
-    "actual": "e9ac9b3397fb41c7",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "98d47e627bf71ddf",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/tagged": {
-    "actual": "201265950694fe04",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "9b709613dc25a8c8",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/two-documents": {
-    "actual": "7339a045442e423b",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "46f83363ea013c12",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/unclosed-flow": {
-    "actual": "93a1e074972d066b",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "b3be8bbe290ae6bd",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/unclosed-quote": {
-    "actual": "bacdb38266b433ac",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "58690dd2617f2f27",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/undefined-alias": {
-    "actual": "1e38af06a8bd2d2a",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "bf4c0f75baa90b48",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "linked-archive/check": {
     "actual": "74cee9d8dc305c8f",
@@ -136,76 +120,60 @@
     "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/file/anchor": {
-    "actual": "2004cc950887ac43",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ff52d2f84321dd5a",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/bad-escape": {
-    "actual": "c9b72c2af29ef9a4",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ad6dc960c936966d",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/bad-indent": {
-    "actual": "26fcc09de99d05b7",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "7dcc216092c81a79",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/bad-mapping": {
-    "actual": "696a00375cffa47e",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "eb69ca8f4e09ef95",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/conflict-markers": {
-    "actual": "628640ae208d54d4",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "86bb2b6ecefd1fc1",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/duplicate-key": {
-    "actual": "a28b07358de9e927",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "wording/file/flow-tags": {
-    "actual": "b434511a947f3a87",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "wording/file/folded": {
-    "actual": "c9f6b6a037503d2a",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "wording/file/literal": {
-    "actual": "97410d163b0fae58",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
-  },
-  "wording/file/multiline-plain": {
-    "actual": "2d53dbf96c9a4745",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "2c03e17d66752fd7",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/scalar-header": {
-    "actual": "1fb6fdce080c9534",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "ccade81a50f72f49",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/sequence-header": {
-    "actual": "1f23b52d14535c53",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "259cad7674bab9c4",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/tab-indent": {
-    "actual": "e9ac9b3397fb41c7",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "98d47e627bf71ddf",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/tagged": {
-    "actual": "201265950694fe04",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "9b709613dc25a8c8",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/two-documents": {
-    "actual": "7339a045442e423b",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "46f83363ea013c12",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/unclosed-flow": {
-    "actual": "93a1e074972d066b",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "b3be8bbe290ae6bd",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/unclosed-quote": {
-    "actual": "bacdb38266b433ac",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "58690dd2617f2f27",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/undefined-alias": {
-    "actual": "1e38af06a8bd2d2a",
-    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+    "actual": "bf4c0f75baa90b48",
+    "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/help/check": {
     "actual": "d0c4b601085232c6",
