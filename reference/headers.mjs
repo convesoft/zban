@@ -1,9 +1,9 @@
-// Compares how the Blood port and the pinned Rust version read generated issue headers.
+// Compares how zban and the pinned Rust version read generated issue headers.
 //
 //   node reference/headers.mjs CANDIDATE
 //
 // Every header combines two pieces of YAML in one place of a header, about 40,000 in all, in
-// disposable projects. The port reads a strict subset, so it may refuse what Rust reads. But
+// disposable projects. zban reads a strict subset, so it may refuse what Rust reads. But
 // whatever it does read must be the same issue. Text below an unknown key is not checked, so there
 // it may read an issue that Rust refuses, with the other keys as written.
 // It prints up to 20 faults and the counts, and exits with 1 on any fault.
@@ -113,7 +113,7 @@ try {
   fs.rmSync(base, { recursive: true, force: true });
 }
 for (const { text, theirs, ours } of faults.slice(0, 20)) {
-  console.log(`${JSON.stringify(text)}\n  rust: ${JSON.stringify(theirs)}\n  port: ${JSON.stringify(ours)}`);
+  console.log(`${JSON.stringify(text)}\n  rust: ${JSON.stringify(theirs)}\n  zban: ${JSON.stringify(ours)}`);
 }
 console.log(JSON.stringify({ ...totals, faults: faults.length }));
 // Fewer would mean that the generator no longer makes headers that both read.

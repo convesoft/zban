@@ -34,8 +34,8 @@ letters or digits. The six random characters after the hyphen use
 ## Editing the header
 
 The header is a small part of YAML between `---` lines. zban writes only these
-forms. The Blood version refuses any other form for the keys that zban knows and
-names the line in `zban check`. The Rust version also reads more of YAML.
+forms. It refuses any other form for the keys that it knows, and `zban check` names
+the line.
 
 ```yaml
 title: Plain text
@@ -134,7 +134,7 @@ appears in the ready list exactly when Phase 1 is finished.
 
 Setting `done` or `cancelled` moves the file to `.zban/archive/` and records
 `closed_at`. Reopening moves it back. Archived issues still show up in `show`,
-in searches, in relations and in `list --all`. The Blood version refuses a project
+in searches, in relations and in `list --all`. zban refuses a project
 whose `archive/` is a symbolic link, because the link could lead to another project.
 
 zban refuses to close unfinished work unless you force it:

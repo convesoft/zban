@@ -120,7 +120,7 @@ test "a move blocked by a file named archive reports the saved contents" {
 /// and everything that needs it. It accepts `std.sys.ProcSys`, which starts programs directly, and
 /// declared C symbols, so the sources must hold neither.
 // @mara enforces REQ-NO-GIT
-test "no source of the port can start a program" {
+test "no source of zban can start a program" {
     provide { std.sys.SystemFs } {
         // `scripts/blood` runs the tests in `src/`.
         let read: u64 = 0

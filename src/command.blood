@@ -1,4 +1,4 @@
-/// The command line (`ADR-CLI-AND-MCP`): turns arguments into operation requests, and results into
+/// The command line (`ADR-PURE-CORE`): turns arguments into operation requests, and results into
 /// output and an exit status.
 namespace zban
 

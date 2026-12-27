@@ -1,5 +1,5 @@
 /// The project configuration in `.zban/config.toml`. The file has exactly two keys, so zban reads
-/// the TOML it needs with a small parser (`ADR-DEPENDENCIES`). Anything else is invalid.
+/// the TOML it needs with a small parser (`ADR-BLOOD-DEPENDENCIES`). Anything else is invalid.
 namespace zban
 
 /// The only `.zban/` format this version of zban reads and writes.

@@ -1,8 +1,10 @@
-//! Writes `issue_cases_tests.blood`, the results of the Rust version that the Blood port must match.
-//! They are JSON in string constants, because a Blood test that reads a file is never cached. Run it after a change to `src/` or to a case below, from the repository root:
+//! Writes `issue_cases_tests.blood`, the results of the last Rust version, which zban must match.
+//! They are JSON in string constants, because a Blood test that reads a file is never cached. Run it
+//! after a change to a case below, from the repository root:
 //!
 //! ```sh
 //! dir=$(mktemp -d "$HOME/.tmp/agent.XXXXXXXX")
+//! mkdir "$dir/rust" && git archive 9a6cbc79bd7e46907422b4ebdbb728657a1f0664 | tar -x -C "$dir/rust"
 //! cat > "$dir/Cargo.toml" <<END
 //! [package]
 //! name = "issue_cases"
@@ -10,12 +12,12 @@
 //! edition = "2024"
 //! [[bin]]
 //! name = "issue_cases"
-//! path = "$PWD/port/testdata/issue_cases.rs"
+//! path = "$PWD/src/testdata/issue_cases.rs"
 //! [dependencies]
-//! zban = { path = "$PWD" }
+//! zban = { path = "$dir/rust" }
 //! serde_json = "1"
 //! END
-//! cp Cargo.lock "$dir/" && cargo run --offline --manifest-path "$dir/Cargo.toml" -- port/testdata "$dir"
+//! cp "$dir/rust/Cargo.lock" "$dir/" && cargo run --offline --manifest-path "$dir/Cargo.toml" -- src/testdata "$dir"
 //! ```
 //!
 //! The arguments are the output directory and a directory for a throwaway project.

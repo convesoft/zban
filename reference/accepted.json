@@ -73,19 +73,19 @@
   },
   "linked-archive/check": {
     "actual": "74cee9d8dc305c8f",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/create": {
     "actual": "3c4ff6d5f95ea315",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/delete": {
     "actual": "c418718e8ed57fb5",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/list": {
     "actual": "9b5cd2a40e09a1a5",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "mcp/end-of-input": {
     "actual": "80c71472fda43a5e",
