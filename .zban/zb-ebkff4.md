@@ -1,6 +1,6 @@
 ---
 title: Replace the Rust program with the Blood port
-status: todo
+status: in-progress
 type: task
 parent: zb-kwegj8
 created_at: 2026-12-27T00:30:45Z

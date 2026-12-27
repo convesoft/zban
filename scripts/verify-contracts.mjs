@@ -87,10 +87,13 @@ for (const id of elsewhere.keys()) contracts.delete(id);
 
 const gate = spawnSync(
   'pnpm',
-  ['-s', 'mara', '--no-daemon', 'query', 'gate', 'tests-passed', ...[...contracts].flatMap((id) => ['--id', id]), ...inputs],
+  ['-s', 'mara', '--no-daemon', 'query', 'gate', 'tests-passed', '--limit', '100', ...[...contracts].flatMap((id) => ['--id', id]), ...inputs],
   { encoding: 'utf8' },
 );
-if (gate.status !== 0) problems.push(`the gate tests-passed did not pass:\n${gate.stdout}${gate.stderr}`);
+if (gate.status !== 0) {
+  const refused = gate.stdout.split('\n').filter((line) => /: (failed|unavailable)$/.test(line));
+  problems.push(['the gate tests-passed did not pass:', ...refused, gate.stderr].join('\n').trimEnd());
+}
 
 if (!execution.length || !contracts.size) problems.push('Mara found no tests or no linked contracts');
 for (const [id, place] of elsewhere) console.log(`not judged here: ${id}, which ${place} checks`);
