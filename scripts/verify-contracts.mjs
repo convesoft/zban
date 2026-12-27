@@ -7,7 +7,7 @@
 // that only runs there. The script lists it and cannot judge it.
 // Leave the sources alone while it runs, because Mara compares the results with the files.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -58,19 +58,8 @@ function bloodRows(folder, options = []) {
 const inside = bloodRows('src');
 const outside = bloodRows('tests', ['--tests']);
 
-const junit = 'target/nextest/default/junit.xml';
-fs.rmSync(junit, { force: true });
-run('cargo', ['nextest', 'run', '--locked', '--no-fail-fast', '--status-level', 'fail'], { env, mayFail: true });
-const metadata = path.join(dir, 'metadata.json');
-fs.writeFileSync(metadata, execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked']));
-
 const cases = path.join(dir, 'cases.json');
-const rows = [
-  ...inside,
-  ...outside,
-  ...read('nextest', [junit, '--reporter', 'nextest', '--cargo-metadata', metadata]),
-];
-fs.writeFileSync(cases, JSON.stringify(rows));
+fs.writeFileSync(cases, JSON.stringify([...inside, ...outside]));
 
 const inputs = ['--input', `candidate=${candidate}`, '--input', `test_case=@${cases}`, '--complete', 'test_case'];
 

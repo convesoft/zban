@@ -10,9 +10,9 @@ test "init_creates_the_project_once" {
         let output = suite.zban(root, ["init"])?
         std.test.assert_msg(output.code == 0, output.stderr)
         std.test.assert_msg(output.stdout.contains("ID prefix zb"), output.stdout)
-        assert suite.writes.is_file("$root/.zban/config.toml")
+        assert suite.entries.is_file("$root/.zban/config.toml")
         assert !std.sys.Fs.exists("$root/.zban/archive")?
-        assert suite.writes.names("$root/.zban")? == ["config.toml"]
+        assert suite.names("$root/.zban")? == ["config.toml"]
 
         let output = suite.zban(root, ["init", "--prefix", "web"])?
         std.test.assert_msg(output.code == 1, "$output")
@@ -30,11 +30,11 @@ test "init_uses_the_directory_option" {
         std.sys.Fs.make_dir_all("$root/a/b")?
         let output = suite.zban("$root/a", ["-C", "b", "init"])?
         std.test.assert_msg(output.code == 0, output.stderr)
-        assert suite.writes.is_file("$root/a/b/.zban/config.toml")
+        assert suite.entries.is_file("$root/a/b/.zban/config.toml")
 
         let output = suite.zban(root, ["init", "--directory", "$root/a"])?
         std.test.assert_msg(output.code == 0, output.stderr)
-        assert suite.writes.is_file("$root/a/.zban/config.toml")
+        assert suite.entries.is_file("$root/a/.zban/config.toml")
         assert !std.sys.Fs.exists("$root/.zban")?
 
         let output = suite.zban(root, ["-C", "missing", "init"])?

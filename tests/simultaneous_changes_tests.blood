@@ -194,7 +194,7 @@ priv fn Waiting.assert_ends(move w: Waiting) needs { suite.World } fails { suite
     defer child.end()
     std.sys.Fs.close_quiet(move held)
     let output = child.finish()?
-    std.test.assert_msg(output.code == 0, "`${child.command}` failed: $output")
+    suite.require(output.code == 0, "`${child.command}` failed: $output")?
 }
 
 /// Checks that none of `waiting` finishes within `LOCK_WAIT_MS`, then releases each lock and checks that
@@ -202,7 +202,7 @@ priv fn Waiting.assert_ends(move w: Waiting) needs { suite.World } fails { suite
 priv fn assert_wait(mut waiting: Vec<Waiting>) needs { suite.World } fails { suite.Broken } {
     std.sys.Clock.sleep(std.time.millis(LOCK_WAIT_MS))
     for i in 0..waiting.len() {
-        std.test.assert_msg(waiting[i].child.is_running()?, "`${waiting[i].child.command}` finished while locked")
+        suite.require(waiting[i].child.is_running()?, "`${waiting[i].child.command}` finished while locked")?
     }
     while (try waiting.pop_linear()) is .Ok(one) { one.assert_ends()? }
 }
@@ -262,7 +262,7 @@ test "reads_wait_for_a_write_but_not_for_another_read" {
             defer read.end()
             // The output of one issue fits the pipe, so the command ends without a reader.
             while read.child.is_running()? {
-                std.test.assert_msg(timer.elapsed_ns() < READ_LIMIT_NS, "`${read.child.command}` waited for another read")
+                suite.require(timer.elapsed_ns() < READ_LIMIT_NS, "`${read.child.command}` waited for another read")?
                 std.sys.Clock.sleep(std.time.millis(1))
             }
             let output = read.child.finish()?

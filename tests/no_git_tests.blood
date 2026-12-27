@@ -14,7 +14,7 @@ test "every_command_works_outside_git_and_writes_only_inside_zban" {
             above = std.path.parent(above) ?? "/"
         }
         suite.write_files(root, [("README.md", "# Project\n"), ("src/lib.rs", "// code\n"), (".gitignore", "target/\n")])?
-        let before = suite.writes.snapshot(root, [".zban"])?
+        let before = suite.snapshot(root, [".zban"])?
 
         let _ = suite.ok(root, ["init", "--prefix", "np"])?
         let first = suite.get_str(suite.ok(root, ["create", "First", "--body", "- [ ] step"])?, "id")?
@@ -42,8 +42,8 @@ test "every_command_works_outside_git_and_writes_only_inside_zban" {
         std.test.assert_msg(output.code == 0, "$output")
         std.test.assert_msg(output.stdout.contains("First"), output.stdout)
 
-        std.test.assert_eq("the files outside .zban", suite.writes.snapshot(root, [".zban"])?, before)
+        std.test.assert_eq("the files outside .zban", suite.snapshot(root, [".zban"])?, before)
         assert !std.sys.Fs.exists("$root/.git")?
-        assert suite.writes.is_file(archived)
+        assert suite.entries.is_file(archived)
     }
 }

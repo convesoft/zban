@@ -34,7 +34,7 @@ test "removing_a_link_that_a_damaged_issue_may_store_fails_on_both_surfaces" {
     provide { std.sys.Host } {
         let dir = fixture()?
         defer dir.close_quiet()
-        let before = suite.writes.snapshot(dir.path(), [])?
+        let before = suite.snapshot(dir.path(), [])?
         let client = suite.client.connect(dir.path(), [])?
         defer client.end()
         let cases: Vec<(Vec<str>, str, str)> = [
@@ -66,7 +66,7 @@ test "removing_a_link_that_a_damaged_issue_may_store_fails_on_both_surfaces" {
             std.test.assert_msg(called.document == from_cli, "$args: $called, but the CLI printed $from_cli")
         }
         assert client.finish()? == 0
-        std.test.assert_eq("a refused request wrote", suite.writes.snapshot(dir.path(), [])?, before)
+        std.test.assert_eq("a refused request wrote", suite.snapshot(dir.path(), [])?, before)
     }
 }
 
@@ -83,7 +83,7 @@ priv fn after_cli(id: str, removed: [str], kept: [str]) -> Vec<suite.Entry> need
     let (code, document) = suite.run_json(dir.path(), args)?
     std.test.assert_msg(code == 0, "$args: exit status $code: $document")
     std.test.assert_msg(suite.get(document, "related")? == suite.parse(list_of(kept))?, "$args: $document")
-    suite.writes.snapshot(dir.path(), [])?
+    suite.snapshot(dir.path(), [])?
 }
 
 /// The same through MCP, without a check of the links that are left.
@@ -95,7 +95,7 @@ priv fn after_mcp(id: str, removed: [str]) -> Vec<suite.Entry> needs { suite.Wor
     let called = client.call("update_issue", "{\"id\":\"$id\",\"remove_related\":${list_of(removed)}}")?
     std.test.assert_msg(!called.is_error, "$called")
     std.test.assert_msg(client.finish()? == 0, "the server failed")
-    suite.writes.snapshot(dir.path(), [])?
+    suite.snapshot(dir.path(), [])?
 }
 
 /// `items` as a JSON list.
@@ -114,7 +114,7 @@ test "a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignore
         // A stores no link to the unknown issue, so nothing is written.
         let dir = fixture()?
         defer dir.close_quiet()
-        let before = suite.writes.snapshot(dir.path(), [])?
+        let before = suite.snapshot(dir.path(), [])?
         let (code, document) = suite.run_json(dir.path(), ["update", A, "--remove-related", UNKNOWN])?
         std.test.assert_msg(code == 0, "exit status $code: $document")
         std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$document")
@@ -124,7 +124,7 @@ test "a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignore
         std.test.assert_msg(!called.is_error, "$called")
         std.test.assert_msg(called.document == document, "$called, but the CLI printed $document")
         assert client.finish()? == 0
-        std.test.assert_eq("the files after removing a link that is not there", suite.writes.snapshot(dir.path(), [])?, before)
+        std.test.assert_eq("the files after removing a link that is not there", suite.snapshot(dir.path(), [])?, before)
 
         // Each removal on its own edits only C.
         let removals: Vec<str> = [B, D, UNKNOWN]
@@ -212,24 +212,24 @@ test "a_failed_removal_writes_none_of_the_other_changes" {
             ])?
             defer dir.close_quiet()
             suite.write_files(dir.path(), damage)?
-            let before = suite.writes.snapshot(dir.path(), [])?
+            let before = suite.snapshot(dir.path(), [])?
             let client = suite.client.connect(dir.path(), [])?
             defer client.end()
             let (code, from_cli) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A, "--remove-related", T])?
             std.test.assert_msg(code == 1, "$expected: exit status $code: $from_cli")
             std.test.assert_msg(suite.get_str(from_cli, "error.code")? == expected, "$from_cli")
-            std.test.assert_eq("$expected: the CLI wrote", suite.writes.snapshot(dir.path(), [])?, before)
+            std.test.assert_eq("$expected: the CLI wrote", suite.snapshot(dir.path(), [])?, before)
             let called = client.call("update_issue", "{\"id\":\"$E\",\"append\":\"More\",\"remove_related\":[\"$A\",\"$T\"]}")?
             std.test.assert_msg(called.is_error, "$expected: $called")
             std.test.assert_msg(called.document == from_cli, "$expected: $called, but the CLI printed $from_cli")
             assert client.finish()? == 0
-            std.test.assert_eq("$expected: MCP wrote", suite.writes.snapshot(dir.path(), [])?, before)
+            std.test.assert_eq("$expected: MCP wrote", suite.snapshot(dir.path(), [])?, before)
 
             // Without the damaged target, the same request writes both changes.
             let (code, document) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A])?
             std.test.assert_msg(code == 0, "$expected: exit status $code: $document")
             std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$expected: $document")
-            std.test.assert_msg(suite.writes.snapshot(dir.path(), [])? != before, "$expected: nothing was written")
+            std.test.assert_msg(suite.snapshot(dir.path(), [])? != before, "$expected: nothing was written")
         }
     }
 }

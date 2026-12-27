@@ -72,16 +72,16 @@ priv fn start_update(pair: Pair, pauses: str, change: [str]) -> suite.Running ne
 priv fn stage_both(pair: Pair, mut update: suite.Running, before: (str, str)) needs { suite.World } fails { suite.Broken } {
     // The named issue is staged first, then B.
     let first = update.paused()?
-    std.test.assert_eq_str("the directory of the first file", std.path.parent(first) ?? "", std.path.parent(pair.a.path) ?? "-")
+    suite.require((std.path.parent(first) ?? "") == (std.path.parent(pair.a.path) ?? "-"), "$first is not beside ${pair.a.path}")?
     update.resume()?
     let second = update.paused()?
-    std.test.assert_eq_str("the directory of the second file", std.path.parent(second) ?? "", std.path.parent(pair.b.path) ?? "-")
+    suite.require((std.path.parent(second) ?? "") == (std.path.parent(pair.b.path) ?? "-"), "$second is not beside ${pair.b.path}")?
     let staged = suite.writes.read_path(second)?
-    std.test.assert_msg(staged.contains("title: B\n"), staged)
-    std.test.assert_msg(suite.writes.is_file(first) && suite.writes.is_file(second), "$first or $second is gone")
+    suite.require(staged.contains("title: B\n"), staged)?
+    suite.require(suite.entries.is_file(first) && suite.entries.is_file(second), "$first or $second is gone")?
     let (a, b) = texts(pair)?
-    std.test.assert_eq_str("A before the save", a, before.0)
-    std.test.assert_eq_str("B before the save", b, before.1)
+    suite.require(a == before.0, "A changed before the save: $a")?
+    suite.require(b == before.1, "B changed before the save: $b")?
 }
 
 /// The texts of A and B.
@@ -107,7 +107,7 @@ test "an_update_replaces_both_files_only_after_staging_both" {
         defer update.end()
         stage_both(pair, mut update, before)?
         let output = finish(mut update)?
-        assert suite.writes.names(pauses.path())?.is_empty()
+        assert suite.names(pauses.path())?.is_empty()
         std.test.assert_msg(output.code == 0, "$output")
         let a = suite.writes.read_path(pair.a.path)?
         std.test.assert_msg(a.ends_with("Unlinked.\n"), a)
@@ -133,7 +133,7 @@ test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
             stage_both(pair, mut update, before)?
             std.sys.write_text(pair.b.path, edited)?
             let output = finish(mut update)?
-            assert suite.writes.names(pauses.path())?.is_empty()
+            assert suite.names(pauses.path())?.is_empty()
 
             // The update failed with `conflict` naming B, A keeps its bytes and its directory, B holds
             // `edited`, and no temporary file is left.
@@ -147,7 +147,7 @@ test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
             let dir = "${pair.dir.path()}/.zban"
             let expected: Vec<str> = [pair.a.path.replace("$dir/", ""), pair.b.path.replace("$dir/", ""), "config.toml"]
             expected.sort()
-            let found = suite.writes.names(dir)?
+            let found = suite.names(dir)?
             std.test.assert_msg(found == expected, "$change: $found")
             assert !std.sys.Fs.exists("$dir/archive")?
         }
@@ -248,7 +248,7 @@ test "a_rename_that_fails_after_the_first_names_what_was_replaced" {
         // B's temporary file may be left in the archive, because the read-only directory can keep zban
         // from removing it; nothing here checks for it.
         archive.end()
-        assert suite.writes.names(pauses.path())?.is_empty()
+        assert suite.names(pauses.path())?.is_empty()
         let a = suite.writes.read_path(pair.a.path)?
         std.test.assert_msg(a.ends_with("Unlinked.\n"), a)
         if archive.replaceable {

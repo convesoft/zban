@@ -154,12 +154,12 @@ without the repository.
 ## Development
 
 zban is written in Blood. `src/` is the Blood package. The tests in `tests/` run
-the program from outside. They are moving from Rust to Blood. The specification is maintained with
+the program from outside. The specification is maintained with
 [Mara](https://github.com/convesoft/mara); see [`.mara/README.md`](.mara/README.md)
 for setup. Contributors and coding agents start with [AGENTS.md](AGENTS.md).
 
 [`src/package.blood`](src/package.blood) pins the exact Blood version, and
-[`rust-toolchain.toml`](rust-toolchain.toml) the Rust version of the remaining Rust tests.
+[`rust-toolchain.toml`](rust-toolchain.toml) the Rust version of the comparison with the last Rust release.
 `rustup toolchain install` in the checkout installs that Rust version. Run Blood
 through `scripts/blood`, which gives each checkout its own store:
 

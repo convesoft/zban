@@ -53,8 +53,8 @@ priv fn reported(root: str, path: str) -> str needs { suite.World } fails { suit
 /// Every file under `.zban/` with its content. Directories are left out, because closing creates
 /// `.zban/archive/` when it is missing.
 priv fn files(root: str) -> Vec<suite.Entry> needs { suite.World } fails { suite.Broken } {
-    let found = suite.writes.snapshot("$root/.zban", [])?
-    found.retain { entry => suite.writes.is_file("$root/.zban/${entry.path}") }
+    let found = suite.snapshot("$root/.zban", [])?
+    found.retain { entry => suite.entries.is_file("$root/.zban/${entry.path}") }
     found
 }
 
@@ -115,7 +115,7 @@ test "closing_and_reopening_follow_the_rules_and_move_the_file" {
         // Once the child is closed, one request can check the last item, append a summary and close
         // without force.
         let _ = suite.ok(root, ["update", D, "-s", "cancelled"])?
-        assert suite.writes.is_file("$root/${suite.archived(D)}")
+        assert suite.entries.is_file("$root/${suite.archived(D)}")
         let done = suite.ok(root, [
             "update", A, "--replace-old", "- [ ] Write", "--replace-new", "- [x] Write",
             "--append", "## Summary of Changes\n\nBoth written.", "-s", "done",
@@ -196,7 +196,7 @@ test "archived_issues_appear_everywhere_but_the_default_listing" {
         defer dir.close_quiet()
         let root = dir.path()
         let _ = suite.ok(root, ["update", A, "-s", "cancelled", "--force"])?
-        assert suite.writes.is_file("$root/${suite.archived(A)}")
+        assert suite.entries.is_file("$root/${suite.archived(A)}")
 
         let listings: Vec<(Vec<str>, Vec<str>)> = [
             ([], [E, B, C, D]),
@@ -261,7 +261,7 @@ test "archived_issues_appear_everywhere_but_the_default_listing" {
         assert suite.get(a, "blocks")? == texts([B, follow_up])?
         let _ = suite.ok(root, ["update", C, "--remove-related", A])?
         assert suite.get(suite.shown(root, A)?, "related")? == texts([])?
-        assert suite.writes.is_file("$root/${suite.archived(A)}")
+        assert suite.entries.is_file("$root/${suite.archived(A)}")
         assert !std.sys.Fs.exists("$root/${suite.open(A)}")?
         assert suite.get_str(fails_with(root, ["delete", A])?, "code")? == "referenced"
     }

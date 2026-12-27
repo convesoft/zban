@@ -17,8 +17,8 @@ rules below add to the guide.
 ## Project and scope
 
 zban tracks issues in Markdown files in the repository. The program is the Blood
-package in `src/`. The tests that drive it from outside are in `tests/`: a second Blood package,
-and in `tests/suite/` those still in Rust (zb-exzx6g). Keep the tool small
+package in `src/`. The tests that drive it from outside are in `tests/`, a second Blood package.
+The helpers in `tests/suite/` are what is left of the Rust tests (zb-ry54d2). Keep the tool small
 (`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new capability.
 V1 excludes claims, cross-worktree state, Git automation, agent execution,
 UIs, query languages, templates, and custom fields. For an exception, propose
@@ -38,10 +38,10 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, in Blood and in Rust, against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 164, 12 and 105 | None. Results go to the terminal. |
+| `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Needs Blood. | 53 s, then 25 s | 164 and 117 | None. Results go to the terminal. |
 | `dev check` | `pnpm run check`: `blood check` for both packages, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
-| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 164, 12 and 105 | The rows of each Mara query as JSON in `target/contracts/`. |
+| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above. | 73 s, then 49 s | 164 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
 | `dev verify cli [CANDIDATE]` | `pnpm run verify:cli`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
 | `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
@@ -59,13 +59,13 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   always run.
   `BLOOD_NO_VERDICT_CACHE=1` runs them all.
 - Run part of the tests in `tests/` with `dev test NAME::`, such as `ids::`. The filter
-  matches anywhere in a name and selects both languages.
+  matches anywhere in a name.
 - To add an outside test, write `tests/<name>_tests.blood` with `namespace suite.<name>`. No list
   names the files. The namespace keeps its helpers apart from those of other files. Start zban
   only through `tests/run.blood` or `tests/client.blood` (MCP), and see `tests/ids_tests.blood`
   for the form. Follow each `start`, `connect` or temporary directory with the `defer` that its
   comment names. A failed `assert` ends the test without running any `defer`, a failed `?` runs
-  them. Add no Rust test.
+  them. So check with `suite.require` while a zban runs. Add no Rust test.
 - To run these tests against another executable, set `ZBAN_BIN` to its absolute path:
   `ZBAN_BIN=/path/to/zban scripts/test.sh`. It must be a debug build, because the tests of
   interrupted writes need the pause.
@@ -87,8 +87,7 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `dev setup`. `dev doctor` names missing programs. On a new machine, also run
   `pnpm mara --no-daemon code add blood` and the same with `rust` and `yaml`. Release builds
   on Linux need `musl-dev`, `clang` and `lld`. For the benchmark, run
-  `cargo install hyperfine --version 2.0.0 --locked`, and for `dev verify contracts` install
-  [cargo-nextest](https://nexte.st).
+  `cargo install hyperfine --version 2.0.0 --locked`.
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
   `dev check --variant assumptions` in a Linux environment that meets this.

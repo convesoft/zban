@@ -73,3 +73,10 @@ Each was built into zban in a scratch copy with the normal toolchain and run aga
 - `std.sys.Fs.write` for the changes during the reads: it syncs each file, which leaves fewer changes for the reads to meet.
 
 Compared with its base, `verification-changes` reports nothing lost, and `test-changes` 281 tests before and after, 31 of them moved. CI on the pull request covers the workflows.
+
+The review of the first head found two gaps, both fixed:
+
+1. The tests of the lock started zban with an open pipe as its standard input. A zban that waited for input looked like one that waited for the lock, so a `delete` with only a shared lock passed. `suite.start` gives zban no input now, as the Rust tests did.
+2. A failed `assert` skips each `defer`, so a zban that still ran was left behind. Checks made while a zban runs use `suite.require` now, which ends the test with a failure that runs them, also in the tests of the pause point.
+
+Every group now shares `names` and `snapshot`, which fail for a name that is not UTF-8, and one `is_file`. No Rust test is left after this change, so `scripts/test.sh` and `scripts/verify-contracts.mjs` run only Blood, and `.config/nextest.toml` is gone. `scripts/test.sh` takes a NAME and no option of `cargo test`. The rest of the Rust goes with zb-ry54d2.

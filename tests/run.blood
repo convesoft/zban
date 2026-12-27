@@ -43,8 +43,14 @@ pub struct Output {
     stderr: str
 }
 
-/// A zban that runs. Write `defer child.end()` after `start`. A failed `assert` skips it, but then a
-/// server sees its input end and a paused write sees its directory go, so both end by themselves.
+/// Ends the test with `why` unless `ok`. Use this and not `assert` while a zban runs, because a failed
+/// `assert` skips the `defer` that kills it.
+pub fn require(ok: bool, why: str) needs { std.sys.Stdio } fails { Broken } {
+    if !ok { fail broken(why) }
+}
+
+/// A zban that runs. Write `defer child.end()` after `start`, and check with `require` until it has
+/// ended. After a failed `assert`, a server only ends because its input does.
 pub linear struct Running {
     child: std.sys.IoChild
     command: str
@@ -52,13 +58,17 @@ pub linear struct Running {
     marker: str
 }
 
-/// Starts zban with `args` in `dir`. Its standard input is a pipe that `finish` closes. With
-/// `pauses`, its writes stop there (`ADR-DEBUG-PAUSE-POINT`). An empty text sets an empty variable.
+/// Starts zban with `args` in `dir`, with nothing on its standard input: a zban that waits for input
+/// must not look like one that waits for a lock. With `pauses`, its writes stop there
+/// (`ADR-DEBUG-PAUSE-POINT`). An empty text sets an empty variable.
 pub fn start(dir: str, pauses: Option<str>, args: [str]) -> Running needs { World } fails { Broken } {
-    start_with(dir, pauses, args, .Capture)?
+    let running = start_with(dir, pauses, args, .Capture)?
+    running.child.close_stdin()
+    running
 }
 
-/// `start`, with the place where the standard error goes.
+/// `start`, with a pipe as the standard input, which `feed` writes to and `finish` closes, and with the
+/// place where the standard error goes.
 pub fn start_with(dir: str, pauses: Option<str>, args: [str], move stderr: std.sys.Stream) -> Running needs { World } fails { Broken } {
     let command = std.sys.command(zban_bin()?)
     for arg in args { command.args.push(arg.clone()) }
@@ -152,7 +162,7 @@ pub fn zban(dir: str, args: [str]) -> Output needs { World } fails { Broken } { 
 
 /// Runs zban with `input` on its standard input.
 pub fn zban_with_input(dir: str, args: [str], input: str) -> Output needs { World } fails { Broken } {
-    let running = start(dir, .None, args)?
+    let running = start_with(dir, .None, args, .Capture)?
     defer running.end()
     running.feed(input)?
     running.finish()?
@@ -167,7 +177,7 @@ pub fn racing_updates(dir: str, id: str) -> Vec<(str, Output)> needs { World } f
     for round in 0..50 {
         let running = Vec.new_linear<Running>()
         defer running.drain_with { move run => run.end() }
-        for _ in 0..8 { running.push_linear(start(dir, .None, ["--json", "update", id.clone(), "--append", "-"])?) }
+        for _ in 0..8 { running.push_linear(start_with(dir, .None, ["--json", "update", id.clone(), "--append", "-"], .Capture)?) }
         for i in 0..running.len() { running[i].feed("Round $round, run $i.")? }
         for i in 0..running.len() { running[i].child.close_stdin() }
         let runs: Vec<(str, Output)> = []
@@ -175,7 +185,7 @@ pub fn racing_updates(dir: str, id: str) -> Vec<(str, Output)> needs { World } f
         for i in 0..running.len() {
             let output = running[i].finish()?
             let code = json_error_code(output)
-            std.test.assert_msg(output.code == 0 || code == "conflict", "round $round, run $i: ${output.stdout}")
+            require(output.code == 0 || code == "conflict", "round $round, run $i: ${output.stdout}")?
             is_conflict = is_conflict || code == "conflict"
             runs.push(("Round $round, run $i.", output))
         }

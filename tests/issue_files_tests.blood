@@ -50,9 +50,9 @@ test "unknown_block_scalars_survive_an_update_and_indented_headers_are_refused" 
             let dir = suite.project([(suite.open(id), refused.clone())])?
             defer dir.close_quiet()
             let root = dir.path()
-            let unchanged = suite.writes.snapshot(root, [])?
+            let unchanged = suite.snapshot(root, [])?
             std.test.assert_eq_str(refused, suite.error_code(root, update)?, "unreadable")
-            std.test.assert_eq(refused, suite.writes.snapshot(root, [])?, unchanged)
+            std.test.assert_eq(refused, suite.snapshot(root, [])?, unchanged)
         }
     }
 }
@@ -90,7 +90,7 @@ test "update_fails_with_conflict_when_another_run_replaced_the_file" {
 /// wrong place.
 priv fn path_of(root: str, id: str) -> str needs { suite.World } fails { suite.Broken } {
     for path in ["$root/${suite.open(id)}", "$root/${suite.archived(id)}"] {
-        if suite.writes.is_file(path) { return path.clone() }
+        if suite.entries.is_file(path) { return path.clone() }
     }
     fail suite.broken("$id has no file in .zban/ or its archive")
 }
@@ -124,7 +124,7 @@ test "update_renames_a_new_file_over_the_issue" {
             std.test.assert_msg(std.sys.Fs.read(original)? == bytes, "$args wrote the original file in place")
         }
         assert suite.get_str(suite.shown(root, id)?, "status")? == "done"
-        assert suite.writes.is_file("$root/${suite.archived(id)}")
+        assert suite.entries.is_file("$root/${suite.archived(id)}")
         suite.writes.assert_no_temporary_files("$root/.zban")?
         suite.writes.assert_no_temporary_files("$root/.zban/archive")?
     }
@@ -152,7 +152,7 @@ test "init_that_cannot_write_its_configuration_leaves_no_zban" {
         std.test.assert_msg(!ended.timed_out && !ended.truncated && ended.spawn.is_none(), "$output")
         std.test.assert_msg(output.code == 1, "$output")
         assert suite.json_error_code(output) == "io"
-        assert suite.writes.names(root)?.is_empty()
+        assert suite.names(root)?.is_empty()
 
         let output = suite.zban(root, ["init"])?
         std.test.assert_msg(output.code == 0, output.stderr)

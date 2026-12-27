@@ -41,11 +41,6 @@ priv fn body(root: str, path: str) -> str needs { suite.World } fails { suite.Br
     if rest.starts_with("\n") { rest[1..].clone() } else { rest.clone() }
 }
 
-/// Whether `path` names a file.
-priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch { _ => false }
-}
-
 /// Runs a command with `input` on standard input, which must succeed, and returns its JSON document.
 priv fn ok_with(root: str, args: [str], input: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
     let all: Vec<str> = ["--json"]
@@ -107,7 +102,7 @@ test "every_command_prints_one_json_document" {
         assert is_json(created, "not_ready", "[]")?
         let path = suite.get_str(created, "path")?
         assert path == "$root/.zban/$id.md"
-        std.test.assert_msg(is_file(path), path)
+        std.test.assert_msg(suite.entries.is_file(path), path)
 
         let listing = suite.ok(root, ["list"])?
         assert suite.keys(listing)? == ["issues", "warnings"]
@@ -172,7 +167,7 @@ test "directory_option_behaves_like_starting_there" {
             std.test.assert_eq("a start in src", suite.ok("$root/src", ["list", "--all"])?, expected)
         }
         let created = suite.ok(outside.path(), ["-C", deep.clone(), "create", "From deep"])?
-        assert is_file("$root/${suite.open(suite.get_str(created, "id")?)}")
+        assert suite.entries.is_file("$root/${suite.open(suite.get_str(created, "id")?)}")
         assert !std.sys.Fs.exists("$deep/.zban")?
         assert suite.names(outside.path())?.is_empty()
     }
@@ -379,11 +374,11 @@ test "create_reopen_and_delete_place_files_by_status" {
         let created = suite.ok(root, ["create", "Already done", "-s", "done"])?
         let id = suite.get_str(created, "id")?
         assert suite.get(created, "closed_at")?.is_str()
-        assert is_file("$root/${suite.archived(id)}")
+        assert suite.entries.is_file("$root/${suite.archived(id)}")
 
         let reopened = suite.ok(root, ["update", id.clone(), "-s", "todo"])?
         assert is_json(reopened, "closed_at", "null")?
-        assert is_file("$root/${suite.open(id)}")
+        assert suite.entries.is_file("$root/${suite.open(id)}")
         assert !std.sys.Fs.exists("$root/${suite.archived(id)}")?
 
         let deleted = suite.ok(root, ["delete", std.text.upper(id)])?
