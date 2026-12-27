@@ -56,7 +56,8 @@ test "a handoff is the first section up to the next heading" {
 }
 
 test "only handoff headings outside fences count" {
-    let bodies: [str; 7] = [
+    let bodies: [str; 9] = [
+        "## Hand&#111;ff\n", "## Hand\\off\n",
         "```\n## Handoff\n```\n", "### Handoff\n", "## Handoff notes\n", "## Handoff (yesterday)\n",
         "## Handoff (2026-11-12)\n", "##Handoff\n", "    ## Handoff\n",
     ]

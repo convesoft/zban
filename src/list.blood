@@ -141,9 +141,8 @@ pub fn list_issues(graph: Graph, wanted: ValidList) -> Listing fails { Error } {
     // Fails for an unknown or unreadable parent, as `show` does.
     if wanted.parent is .Some(parent) { let _ = graph.resolve(parent)? }
     let issues: Vec<ListedIssue> = []
-    for id in graph.listing() {
+    for id in graph.listing_of({ issue => wanted.matches(issue) }) {
         let .Some(issue) = graph.issue(id) else { continue }
-        if !wanted.matches(issue) { continue }
         let excerpt: Option<MatchExcerpt> = if wanted.search.is_empty() { .None } else { body_excerpt(issue.body, wanted.search) }
         if !wanted.search.is_empty() && excerpt.is_none() && !lower_case(issue.title).contains(wanted.search) { continue }
         let not_ready = graph.not_ready(id, issue)
