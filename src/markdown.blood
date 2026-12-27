@@ -108,7 +108,7 @@ priv fn ends_line(b: u8) -> bool { b == '\n' || b == '\r' }
 
 /// Whether `text` leaves a block open that would swallow what follows a blank line, such as a fenced
 /// code block or a comment. Such a block in a list item swallows only what is indented like it, so
-/// a heading is tried in the column of the last block.
+/// a line is tried in the column of the last block. It must not become part of a block of `text`.
 pub fn leaves_block_open(text: str) -> bool {
     let column: u64 = 0
     // How many quotes are open. A blank line ends them all.
@@ -134,13 +134,14 @@ pub fn leaves_block_open(text: str) -> bool {
     let probed = "$text\n\n"
     for _ in 0..column { probed.push(" ") }
     probed.push("# End\n")
-    let is_found = false
+    let is_open = false
     md.parse_events(probed, .Gfm) { batch, _ =>
         for i in 0..batch.events.len {
-            if batch.events[i] is .Heading { .. } && batch.sources[i].end > text.len() + 2 { is_found = true }
+            let is_block = batch.events[i] is .Code { .. } || batch.events[i] is .Raw { .. }
+            if is_block && batch.sources[i].start < text.len() && batch.sources[i].end > text.len() + 2 { is_open = true }
         }
     }
-    !is_found
+    is_open
 }
 
 /// The column of the first text from `at` in its line, with tab stops every four columns. `md` lets a
