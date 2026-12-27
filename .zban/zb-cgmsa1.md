@@ -1,5 +1,5 @@
 ---
-title: Let auto-merge wait for every check, the static Linux builds included
+title: Build the static Linux programs after each merge, not on pull requests
 status: todo
 type: task
 blocked_by:
@@ -7,19 +7,22 @@ blocked_by:
 created_at: 2026-12-27T11:28:03Z
 ---
 
-Auto-merge waits only for the checks that the rules of `main` name. The static Linux builds of `targets.yml` are not among them, because they run only when certain files change, and a required check that never starts blocks a pull request forever. So agents hold back auto-merge by hand. A skipped job also counts as passed, which is how the macOS test is "green" today.
+`targets.yml` builds and tests the static Linux programs on pull requests, but auto-merge does not wait for it, so agents hold back auto-merge by hand. It also does not run on `main`, so two changes that break the build only together stay unnoticed until the next release.
+
+The user decided on 2026-12-27: tests run on the pull request, and the static builds after the merge. `ci.yml` stays as it is. A broken build cannot ship, because the dry run and the release build and test every target again.
 
 ## Tasks
 
-- [ ] One job, `Checks`, needs every job of a pull request, runs with `if: always()` and passes only if each of them succeeded. A cancelled or failed job fails it.
-- [ ] The static Linux builds for x86_64 and arm64 are among them, so they move into `ci.yml` or are called from there. If they are left out for some changes, such as `.zban/` only, `Checks` proves that this was the reason and does not accept any skipped job.
-- [ ] The macOS test stays off for now. It is not a need of `Checks` until it runs, and a comment says how to turn it on.
-- [ ] Shown to work on the pull request: a deliberate failure in one build fails `Checks`.
-- [ ] After the merge: `Checks` is the only required check of `main`, in place of the four names. The user allowed this change of the settings on 2026-12-27. Change the settings only once `Checks` is on `main`, because a required check that does not exist blocks every pull request. Update pull requests that are open then, so that they run it.
-- [ ] AGENTS.md no longer asks to wait for these builds by hand.
+- [ ] `targets.yml` runs on a push to `main` with the present path filter, and by hand (`workflow_dispatch`). It no longer runs on pull requests.
+- [ ] Runs on `main` do not cancel each other, so that a failure points to its commit.
+- [ ] AGENTS.md: auto-merge needs no wait for these builds. After a merge that starts the workflow, follow its run, and fix or revert a failure before other work.
+- [ ] AGENTS.md: before the merge of another Blood release or of a change to `scripts/build-release.sh`, run the workflow by hand on the branch, because the tests of the pull request do not cover these.
+- [ ] The comments in `targets.yml` and `ci.yml`, ADR-BLOOD-BINARY and ADR-REFERENCE-CHECK still hold, or are corrected.
+- [ ] After the merge, the run on `main` passes.
 
 ## Notes
 
-- See `checks-x64` in `.github/workflows/ci.yml` of `convesoft/mara`.
 - `.github/workflows/` is a sensitive path, so the review is `thermo-nuclear-review`.
-- Merge zb-m318kj first. It also edits `ci.yml`.
+- Merge zb-m318kj first. It lints the workflows and also edits AGENTS.md.
+- Rejected: one required check that includes these builds, as Mara has. It makes every pull request wait for builds that seldom fail when the tests pass.
+- The required checks of `main` stay as they are.
