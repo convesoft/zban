@@ -51,6 +51,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Mara needs Node 26.1 or later, and the runner has 22.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
       - uses: ./.github/actions/install-tools
       # Spares required checks from download outages. `code add` fetches what is
       # missing and replaces files that do not match .mara/config.toml.
@@ -62,6 +67,7 @@ jobs:
       - run: pnpm mara --no-daemon code add blood
       - run: pnpm mara --no-daemon code add yaml
       - run: dev check --variant assumptions
+      # Packing needs the programs for all four platforms, so only release.yml does it.
       # @mara enforces ADR-NPM-DISTRIBUTION
-      - name: Check the contents of @convesoft/zban
-        run: bash scripts/pack-npm-main.sh
+      - name: Check that npm has the packages of dev.toml
+        run: dev npm check

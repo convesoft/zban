@@ -45,8 +45,8 @@ needs = [
   { task = "verify", variant = "contracts" },
 ]
 
-# Only release.yml runs `dev release publish`, because it builds the archives and npm packages in
-# dist/ on each platform.
+# Only release.yml runs `dev release publish`, because it builds the archives on each platform and
+# packs the npm packages from them. Both are then in dist/.
 [release]
 tag = "v{version}"
 read_version = "node scripts/version.mjs"
@@ -59,3 +59,19 @@ assets = [
   "dist/zban-x86_64-apple-darwin.tar.gz",
   "dist/SHA256SUMS",
 ]
+
+# `dev npm pack` makes these packages from the four release programs, which only release.yml has.
+# The Linux programs are static, so their platforms name no C library.
+[extension.npm]
+license = "MIT OR Apache-2.0"
+workflow = "release.yml"
+environment = "npm"
+
+[[extension.npm.package]]
+name = "@convesoft/zban"
+description = "A file-based issue tracker for you and your coding agents: Markdown issues in your repository, managed through a CLI and MCP server"
+platforms = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"]
+program = "dist/{platform}/zban"
+launcher = "direct"
+files = ["docs"]
+platform_files = ["dist/{platform}/THIRD-PARTY-NOTICES.txt"]

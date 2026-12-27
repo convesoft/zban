@@ -51,21 +51,32 @@ distributed through [npm](https://www.npmjs.com/package/@convesoft/zban) and
 
 ### npm
 
-Install globally with npm (or pnpm), or run directly with `npx`:
+Install it with npm, pnpm or mise:
 
 ```sh
-npm install -g @convesoft/zban
-zban --version
+npm install -g --allow-scripts=@convesoft/zban @convesoft/zban
+pnpm add -g --allow-build=@convesoft/zban @convesoft/zban
+mise use -g 'npm:@convesoft/zban[allow_builds=@convesoft/zban]'
 ```
 
-or without a global install:
+or run it without an installation:
 
 ```sh
-npx @convesoft/zban --version
+npx -y --allow-scripts=@convesoft/zban @convesoft/zban --version
 ```
 
-`@convesoft/zban` installs only the native binary package for your platform via
-`optionalDependencies`, with no postinstall script.
+From version 2.0.0, a small install script puts the native program for your platform in the
+place of the command, so zban starts without Node. The options above allow this script. If
+your package manager blocks it, `zban` only prints how to allow it and exits with 127.
+
+- **Update from an earlier version:** run the command for a new installation again. With mise,
+  then also run `mise upgrade npm:@convesoft/zban`. If mise already installed 2.0.0 or later
+  without the option, run `mise install -f npm:@convesoft/zban` instead.
+- **npm 12:** each update with npm needs `--allow-scripts` again. If `npx` ran once without
+  the option, it keeps the blocked copy. Delete it with
+  `rm -rf "$(npm config get cache)/_npx"`, which only empties the cache of `npx`.
+- **`ignore-scripts=true` in your npm settings:** also add `--ignore-scripts=false` to the
+  commands of `npm` and `npx`.
 
 ### Prebuilt binary
 
@@ -195,13 +206,15 @@ To cut a release:
 5. Start it again from `main` with `dry_run` off, and approve the job that publishes. It
    uses the environment `npm`.
 
-The workflow builds the four targets, runs the tests, and packs and tries the
-archives and npm packages. A real release then runs `dev release publish`, which reads
-`[release]` in [`dev.toml`](dev.toml). It pushes the `vX.Y.Z` tag and publishes the four
+The workflow builds the four targets and runs the tests. It packs the npm packages once with
+`dev npm pack`, as `[extension.npm]` in [`dev.toml`](dev.toml) declares, and installs these
+files with npm and pnpm on Linux and macOS. A real release then runs `dev release publish`,
+which reads `[release]` in the same file. It pushes the `vX.Y.Z` tag and publishes the four
 platform packages and then `@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it
 creates the GitHub Release with its notes, the archives and `SHA256SUMS`. A prerelease gets
 the npm dist-tag `next`, and a stable version gets `latest`. If that tag is already on a
-higher version, the new one gets `old`.
+higher version, the new one gets `old`. After that, `dev npm verify` installs the version from
+npm and starts it.
 
 If the job that publishes stops, choose **Re-run failed jobs** in the same run. It continues
 with the same files. Do not start a new run for that version, because its files can differ

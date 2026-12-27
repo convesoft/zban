@@ -1,6 +1,8 @@
-# Builds and smoke-tests all four targets on manual dispatch. Then either `dry-run` previews the npm
-# packages and release notes, which is the default, or `publish` publishes and tags. The other one
-# is skipped. No job depends on either, because GitHub also skips what depends on a skipped job.
+# Builds and tests all four targets on manual dispatch, packs the npm packages once and installs them.
+# Then either `dry-run` previews the npm packages and release notes, which is the default, or
+# `publish` publishes and tags exactly these files, and `verify` tries what npm hands out. The other
+# one is skipped. Only `verify` depends on `publish`, because GitHub also skips what depends on a
+# skipped job.
 name: Release
 
 on:
@@ -21,7 +23,7 @@ concurrency:
 
 jobs:
   prepare:
-    name: Prepare release metadata and main npm package
+    name: Prepare release metadata
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -30,26 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
       # @mara enforces ADR-NPM-DISTRIBUTION
       - name: Check the branch and the version
         id: meta
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: scripts/prepare-release.sh
-
-      # @mara enforces ADR-NPM-DISTRIBUTION
-      - name: Pack main npm package (@convesoft/zban)
-        run: bash scripts/pack-npm-main.sh
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: zban-npm-main
-          path: ${{ runner.temp }}/dist/convesoft-zban-${{ steps.meta.outputs.version }}.tgz
-          if-no-files-found: error
 
   build:
     name: Build (${{ join(matrix.targets, ', ') }})
@@ -64,13 +52,10 @@ jobs:
           # cross-compiling for x86_64. Only this entry names that runner.
           - os: ubuntu-24.04
             targets: [x86_64-unknown-linux-musl]
-            native_npm_pkg: convesoft-zban-linux-x64
           - os: ubuntu-24.04-arm
             targets: [aarch64-unknown-linux-musl]
-            native_npm_pkg: convesoft-zban-linux-arm64
           - os: macos-15
             targets: [aarch64-apple-darwin, x86_64-apple-darwin]
-            native_npm_pkg: convesoft-zban-darwin-arm64
     runs-on: ${{ matrix.os }}
     env:
       TARGETS: ${{ join(matrix.targets, ' ') }}
@@ -78,9 +63,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       # Blood with its packages and, on Linux, musl (ADR-BLOOD-BINARY).
       - uses: ./.github/actions/install-blood
       # Writes the program and its licence notices into the directory that its
@@ -201,8 +183,9 @@ jobs:
           ends init
           ends create "Pause check"
           "$zban" list | grep -F "Pause check"
-      # @mara enforces ADR-BLOOD-BINARY
-      - name: Package release archives and platform npm packages
+      # The archives also carry the programs and notices to the job `pack`, because tar keeps the
+      # executable mode, which an artifact loses.
+      - name: Package release archives
         shell: bash
         env:
           # Keeps macOS tar from adding AppleDouble `._` files.
@@ -213,76 +196,150 @@ jobs:
           for target in $TARGETS; do
             staging="$RUNNER_TEMP/zban-$target"
             cp README.md LICENSE-MIT LICENSE-APACHE "$staging"
-            archive="dist/zban-$target.tar.gz"
-            tar -czf "$archive" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt
-
-            pkg_dir=$(node scripts/package-npm.mjs platform "$target" "$staging" "$RUNNER_TEMP/npm-stage")
-            tgz="dist/$(npm pack "$pkg_dir" --pack-destination dist | tail -n 1)"
-
-            # Both tarballs hold the notices of everything in the program: Blood's
-            # standard library and packages, Unicode's data and, on Linux, musl.
-            sentences=("Copyright (c) 2026 Anomaly" "UNICODE LICENSE V3")
-            case "$target" in
-              *-linux-musl) sentences+=("musl as a whole is licensed under the following standard MIT license:") ;;
-            esac
-            for packed in "$archive THIRD-PARTY-NOTICES.txt" "$tgz package/THIRD-PARTY-NOTICES.txt"; do
-              read -r tarball member <<< "$packed"
-              if ! text=$(tar -xzOf "$tarball" "$member"); then
-                echo "::error::$member is missing from $tarball"
-                exit 1
-              fi
-              for sentence in "${sentences[@]}"; do
-                if ! grep -Fq -- "$sentence" <<< "$text"; then
-                  echo "::error::$member in $tarball lacks the line: $sentence"
-                  exit 1
-                fi
-              done
-            done
+            tar -czf "dist/zban-$target.tar.gz" -C "$staging" \
+              zban README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt
           done
-      - uses: actions/download-artifact@v8
-        with:
-          name: zban-npm-main
-          path: ${{ runner.temp }}/npm-main
-      # @mara verifies ADR-NPM-DISTRIBUTION
-      - name: Smoke-test packed npm packages locally
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          NATIVE_NPM_PKG: ${{ matrix.native_npm_pkg }}
-        run: |
-          set -euo pipefail
-          smoke="$RUNNER_TEMP/npm-smoke"
-          mkdir -p "$smoke/install" "$smoke/work"
-          platform_tgz="$GITHUB_WORKSPACE/dist/$NATIVE_NPM_PKG-$VERSION.tgz"
-          main_tgz="$RUNNER_TEMP/npm-main/convesoft-zban-$VERSION.tgz"
-          test -f "$platform_tgz"
-          test -f "$main_tgz"
-          (
-            cd "$smoke/install"
-            npm init -y > /dev/null
-            # Install platform package first, then unpack the dispatcher without
-            # consulting the registry for unpublished optionalDependencies.
-            npm install --no-audit --no-fund --ignore-scripts --omit=optional "$main_tgz"
-            npm install --no-audit --no-fund --ignore-scripts "$platform_tgz"
-          )
-          (
-            cd "$smoke/work"
-            "$smoke/install/node_modules/.bin/zban" --version | grep -Fx "zban $VERSION"
-            "$smoke/install/node_modules/.bin/zban" init
-            "$smoke/install/node_modules/.bin/zban" check
-          )
       - uses: actions/upload-artifact@v7
         with:
           name: zban-${{ matrix.os }}
-          path: |
-            dist/zban-*.tar.gz
-            dist/convesoft-zban-*.tgz
+          path: dist/zban-*.tar.gz
           if-no-files-found: error
+
+  # Packs the npm packages of dev.toml once, from the programs in the archives. The later jobs install,
+  # preview and publish these files.
+  pack:
+    name: Pack the npm packages
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      # Without the cache, because these files are published.
+      - uses: ./.github/actions/install-tools
+        with:
+          cache: "false"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: zban-*
+          path: dist
+          merge-multiple: true
+      # The notices of everything in the program: Blood's standard library and packages, Unicode's data
+      # and, on Linux, musl.
+      # @mara enforces ADR-BLOOD-BINARY
+      - name: Unpack the programs and check their notices
+        run: |
+          set -euo pipefail
+          while read -r target platform; do
+            mkdir "dist/$platform"
+            tar -xzf "dist/zban-$target.tar.gz" -C "dist/$platform" zban THIRD-PARTY-NOTICES.txt
+            sentences=("Copyright (c) 2026 Anomaly" "UNICODE LICENSE V3")
+            case $target in
+              *-linux-musl) sentences+=("musl as a whole is licensed under the following standard MIT license:") ;;
+            esac
+            for sentence in "${sentences[@]}"; do
+              if ! grep -Fq -- "$sentence" "dist/$platform/THIRD-PARTY-NOTICES.txt"; then
+                echo "::error::The notices of $target lack the line: $sentence"
+                exit 1
+              fi
+            done
+          done <<'END'
+          x86_64-unknown-linux-musl linux-x64
+          aarch64-unknown-linux-musl linux-arm64
+          aarch64-apple-darwin darwin-arm64
+          x86_64-apple-darwin darwin-x64
+          END
+      # Fails if a program is for another platform, has another version or is not executable in its
+      # package, or if a package lacks a file.
+      # @mara enforces ADR-NPM-DISTRIBUTION
+      - run: dev npm pack "$VERSION" dist/npm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zban-npm
+          path: dist/npm/*.tgz
+          if-no-files-found: error
+
+  install:
+    name: Install the npm packages (${{ matrix.platform }})
+    needs: [prepare, pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-15
+            platform: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: zban-npm
+          path: ${{ runner.temp }}/npm
+      # @mara verifies ADR-NPM-DISTRIBUTION
+      - name: Install the packed files with npm and run zban
+        shell: bash
+        run: |
+          set -euo pipefail
+          packed="$RUNNER_TEMP/npm"
+          mkdir "$RUNNER_TEMP/with-npm" "$RUNNER_TEMP/npm-project"
+          cd "$RUNNER_TEMP/with-npm"
+          npm init -y > /dev/null
+          # The platform package comes first, because the install script of the main one looks for it.
+          # Its version is not on npm yet, so the main one is installed without optional dependencies.
+          npm install --no-audit --no-fund "$packed/convesoft-zban-$PLATFORM-$VERSION.tgz"
+          npm install --no-audit --no-fund --omit=optional "$packed/convesoft-zban-$VERSION.tgz"
+          # The install script put the program itself in the place of the command.
+          cmp node_modules/@convesoft/zban/bin/zban "node_modules/@convesoft/zban-$PLATFORM/$VERSION/zban"
+          zban="$PWD/node_modules/.bin/zban"
+          cd "$RUNNER_TEMP/npm-project"
+          "$zban" --version | grep -Fx "zban $VERSION"
+          "$zban" init
+          "$zban" check
+      # @mara verifies ADR-NPM-DISTRIBUTION
+      - name: Install the packed files with pnpm and run zban
+        shell: bash
+        run: |
+          set -euo pipefail
+          packed="$RUNNER_TEMP/npm"
+          mkdir "$RUNNER_TEMP/with-pnpm" "$RUNNER_TEMP/pnpm-project"
+          cd "$RUNNER_TEMP/with-pnpm"
+          echo '{ "private": true }' > package.json
+          # pnpm chooses the platform package itself, from the packed files. It allows the script of a
+          # local file only by its path, and nothing but zban is installed here.
+          {
+            echo "dangerouslyAllowAllBuilds: true"
+            echo "overrides:"
+            for platform in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
+              echo "  '@convesoft/zban-$platform': 'file:$packed/convesoft-zban-$platform-$VERSION.tgz'"
+            done
+          } > pnpm-workspace.yaml
+          pnpm add "$packed/convesoft-zban-$VERSION.tgz"
+          tar -xzOf "$packed/convesoft-zban-$PLATFORM-$VERSION.tgz" "package/$VERSION/zban" |
+            cmp - node_modules/@convesoft/zban/bin/zban
+          zban="$PWD/node_modules/.bin/zban"
+          cd "$RUNNER_TEMP/pnpm-project"
+          "$zban" --version | grep -Fx "zban $VERSION"
+          "$zban" init
+          "$zban" check
 
   # Waits for no approval and can neither publish nor tag: no environment and a read-only token.
   dry-run:
     name: Dry run
-    needs: [prepare, build]
+    needs: [prepare, pack]
     if: github.event_name == 'workflow_dispatch' && inputs.dry_run
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -296,6 +353,14 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0 # The release notes need every commit and tag.
+
+      # Trusted Publishing needs npm 11.5.1 or later, and the runner has 10.9. Omit `registry-url`, so
+      # that no NODE_AUTH_TOKEN line in `.npmrc` gets in its way.
+      - &npm
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
 
       # Without the cache, so that nothing that another run stored reaches the job that publishes.
       - &tools
@@ -340,7 +405,7 @@ jobs:
 
   publish:
     name: Tag, publish to npm and create GitHub Release
-    needs: [prepare, build]
+    needs: [prepare, pack, install]
     if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
     # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-24.04
@@ -356,6 +421,7 @@ jobs:
     env: *release-env
     steps:
       - *checkout
+      - *npm
       - *tools
       - *download
       - *verify
@@ -369,21 +435,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: dev release publish
 
-      - name: Public npm registry smoke test
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 10); do
-            if npm view "@convesoft/zban@$VERSION" version > /dev/null 2>&1; then
-              tmp=$(mktemp -d)
-              trap 'rm -rf -- "$tmp"' EXIT
-              (
-                cd "$tmp"
-                npx --yes "@convesoft/zban@$VERSION" --version | grep -Fx "zban $VERSION"
-              )
-              exit 0
-            fi
-            echo "@convesoft/zban@$VERSION still propagating on npm (attempt $attempt/10)"
-            sleep 30
-          done
-          echo "::error::@convesoft/zban@$VERSION did not become visible on npm within 5 minutes"
-          exit 1
+  # Installs the release from npm as a user does. The tag and the GitHub Release exist by now, and stay
+  # if this fails. dev-npm has no program for macOS.
+  verify:
+    name: Verify on npm (${{ matrix.os }})
+    needs: [prepare, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45 # dev-npm waits up to 30 minutes for npm to show the version.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: ./.github/actions/install-tools
+        with:
+          cache: "false"
+      - run: dev npm verify "$VERSION"
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}

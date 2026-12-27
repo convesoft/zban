@@ -23,15 +23,22 @@ or for one project, in its `.mcp.json`:
 }
 ```
 
-Or without a global `zban` binary on `PATH`, via `npx`:
+Or without a global `zban` binary on `PATH`, via `npx`. `--allow-scripts` lets the install
+script of zban run, which puts the program in place:
 
 ```json
 {
   "mcpServers": {
-    "zban": { "command": "npx", "args": ["-y", "@convesoft/zban", "mcp"] }
+    "zban": { "command": "npx", "args": ["-y", "--allow-scripts=@convesoft/zban", "@convesoft/zban", "mcp"] }
   }
 }
 ```
+
+Without this option, npm 12 blocks the script, and the server ends at once with the status 127
+and a text on how to allow it. `npx` then keeps the blocked copy, also after you add the
+option. Delete it with `rm -rf "$(npm config get cache)/_npx"`, which only empties the cache of
+`npx`. If your npm settings have `ignore-scripts=true`, also add `"--ignore-scripts=false"`
+before `"@convesoft/zban"`.
 
 Codex, in `~/.codex/config.toml`:
 
