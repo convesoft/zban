@@ -327,7 +327,7 @@ priv const NOTE_OUTSIDE_A_PROJECT: str = "zban tracks issues as Markdown files i
 priv fn in_directory(directory: str, arguments: str) -> str {
     let rest = arguments[1..]
     let comma = if rest == "}" { "" } else { ", " }
-    "{\"directory\": \"$directory\"$comma$rest"
+    "{\"directory\": \"${suite.escaped(directory)}\"$comma$rest"
 }
 
 // @mara verifies REQ-MCP-STDIO

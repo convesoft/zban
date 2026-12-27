@@ -1,11 +1,14 @@
 /// Runs with `--json` and the documents they print.
 namespace suite
 
-/// The value at `path` in `value`: keys and positions joined by dots, such as `issues.0.id`.
+/// The value at `path` in `value`: keys and positions joined by dots, such as `issues.0.id`. A position
+/// is found only in a list, so that an object with the key `0` is no list.
 pub fn get(value: std.json.Value, path: str) -> std.json.Value needs { World } fails { Broken } {
     let found = value.clone()
     for part in path.split(".") {
-        let next = if found.is_array() { found.at_view(std.num.parse_u64(part) ?? std.u64.MAX) } else { found.get_view(part) }
+        let position: Option<u64> = try std.num.parse_u64(part)
+        if position.is_some() != found.is_array() { fail broken("no `$part` of `$path` in $value") }
+        let next = if position is .Some(at) { found.at_view(at) } else { found.get_view(part) }
         let .Some(inner) = next else { fail broken("no `$part` of `$path` in $value") }
         found = inner.to_owned()
     }
@@ -29,6 +32,12 @@ pub fn get_str(value: std.json.Value, path: str) -> str needs { World } fails { 
 /// The JSON document that `text` holds.
 pub fn parse(text: str) -> std.json.Value needs { World } fails { Broken } {
     try { std.json.Value.parse(text)? } catch { e => fail broken("not one JSON document ($e): '$text'") }
+}
+
+/// `text` as it stands between the quotes of a JSON string, for a path in an expected document.
+pub fn escaped(text: str) -> str {
+    let quoted = "${std.json.Value.Str(text.clone())}"
+    quoted[1..quoted.len() - 1].clone()
 }
 
 /// The one JSON document that a run printed.

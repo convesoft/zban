@@ -454,7 +454,7 @@ test "json_lists_each_finding_with_its_absolute_path" {
                 "message": "zb-bbbbbb stores the same `related` link to this issue; keep it on one of the two"
             }
         ]}"#
-        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", root))?)
+        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", suite.escaped(root)))?)
 
         // Paths stay absolute when zban runs elsewhere with `-C`.
         let outside = suite.temp_dir()?
@@ -491,7 +491,7 @@ test "json_lists_each_finding_with_its_absolute_path" {
             "path": "ROOT/.zban/config.toml",
             "message": "unsupported format_version 2; this zban reads format 1"
         }]}"#
-        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", broken.path()))?)
+        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", suite.escaped(broken.path())))?)
     }
 }
 

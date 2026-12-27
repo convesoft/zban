@@ -40,3 +40,13 @@ A missing or changed snapshot also fails its test.
 Checks: `dev checks` (164 tests in `src/`, 48 in Blood and 69 in Rust in `tests/`, 32 contracts). `verification-changes` and `test-changes` against `main` report no loss: 281 tests before and after, 34 of them moved. They call the two interrupted-write tests of `check_fix` unclear, because those left the inner Rust module `interrupted`. Read by hand, both keep their names, assertions and markers.
 
 Tried and ruled out: JSON texts of tool calls built with `std.json`, because raw texts with the IDs in them read more like the calls and stay as short as the Rust `json!`.
+
+Review of the first head found five gaps, all fixed. Faults 1 to 4 passed the first version of the Blood tests, or could, and fail now:
+
+1. A position in a path of `get`, such as `issues.0`, also found the key `0` of an object. It now needs a list.
+2. A zban that a signal ended after it printed a valid document could pass where a test ignores the status. `finish` now fails for it. `interrupt` waits by itself.
+3. A handoff heading without its closing parenthesis passed the comparison of both surfaces.
+4. An option or value of the guide that starts with a letter outside ASCII was not checked.
+5. A quote in the temporary directory broke the JSON texts that name it. `suite.escaped` writes a path into one.
+
+1, 2 and 3 are in the shared helpers, so they hold for the other groups too.
