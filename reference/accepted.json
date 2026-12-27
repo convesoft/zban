@@ -127,6 +127,14 @@
     "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
+  "update/directory-on-both-sides": {
+    "actual": "c5c380f6e5269083",
+    "reason": "`--directory` may be given once, so that no command runs in another project than the one named first."
+  },
+  "update/json-twice": {
+    "actual": "5c5511036ed137d2",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
   "wording/file/anchor": {
     "actual": "2004cc950887ac43",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
@@ -199,6 +207,50 @@
     "actual": "1e38af06a8bd2d2a",
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
+  "wording/help/check": {
+    "actual": "d0c4b601085232c6",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/create": {
+    "actual": "61a56ba70afbaa26",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/delete": {
+    "actual": "7826d4bc975c1b21",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/forms": {
+    "actual": "c346dc8bbfdc719e",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/init": {
+    "actual": "c41d8c1862f80c02",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/list": {
+    "actual": "01a25188e9ff27bf",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/mcp": {
+    "actual": "cf796a2e7ad6741e",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/prime": {
+    "actual": "db6fd7f8825be1a2",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/show": {
+    "actual": "1593e7176ae2bfdf",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/update": {
+    "actual": "b931feba3cca74e5",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/help/zban": {
+    "actual": "0a4b38d9be0f161f",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
   "wording/mcp/odd-client-response": {
     "actual": "d60df0d1b48ecb17",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
@@ -247,80 +299,120 @@
     "actual": "499a1c1a9ce7ffbf",
     "reason": "Other wording of a protocol or usage error."
   },
+  "wording/update/command-after-separator": {
+    "actual": "c02ab5af5441df13",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/update/json-twice": {
+    "actual": "5c5511036ed137d2",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/update/unpaired-new-outside-project": {
+    "actual": "398c46ee6ee083c8",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/update/unpaired-outside-project": {
+    "actual": "96b921e55084fbe5",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
   "wording/usage/abbreviated-option": {
-    "actual": "2865549a42d3bc19",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "d89461f23957f8ad",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/dash-title/json": {
-    "actual": "f53e518b9d79a829",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "1b1f70e587d9d223",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/dash-title/text": {
-    "actual": "6fb2a686ce66cf44",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "d53d42d8702fa1d5",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/usage/extra-argument/json": {
+    "actual": "c899eb32bacd4936",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/extra-argument/text": {
-    "actual": "95c70e035367218a",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "4c4a44284dee4c05",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/flag-value/json": {
-    "actual": "09c57a3ced5a3811",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "fb54ca76a986b687",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/flag-value/text": {
-    "actual": "231cdfdbd7b6a8b2",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "847c5f4971de4289",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/json-after-separator": {
-    "actual": "f0f6c0395334c5ce",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "e472ef226c13d694",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/usage/missing-id/json": {
+    "actual": "5be4d6eed0259fc9",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/missing-id/text": {
-    "actual": "8f86a22e59951b98",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "c28b627b254170a3",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/usage/missing-title/json": {
+    "actual": "8da8d66c03121353",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/missing-title/text": {
-    "actual": "b42a20b530a30759",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "0b6de4c0de9984e9",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/missing-value/json": {
-    "actual": "b59e3f980da7e7cd",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "d4ff5759bd165cb6",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/missing-value/text": {
-    "actual": "16ca6cd6c4efb27a",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "e348bb83685cd5bd",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/no-command/json": {
-    "actual": "5d35ae0b92e68e1c",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "41eadb8dc8e8e241",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/usage/no-command/text": {
+    "actual": "be53e35cdbfca7f9",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/parent-conflict/json": {
-    "actual": "ed2ce29c1613aa5b",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "c390f1434292042c",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/parent-conflict/text": {
-    "actual": "8049d4f264e0c806",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "d7b010e3304d9dd3",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/repeated-option/json": {
-    "actual": "4517724d678e5471",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "a00dc81acbc67d70",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/repeated-option/text": {
-    "actual": "99a673e3e57e8b77",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "52923365e43ae77b",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
+  "wording/usage/replace-old-alone/json": {
+    "actual": "807df51c340d8104",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/replace-old-alone/text": {
-    "actual": "879f39eeb29e3a7f",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "9308c3264d48c36d",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   },
   "wording/usage/unknown-command/text": {
     "actual": "6ff1456a2ad01065",
     "reason": "Other wording of a protocol or usage error."
   },
+  "wording/usage/unknown-option/json": {
+    "actual": "7f0c0738e1c540c3",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
+  },
   "wording/usage/unknown-option/text": {
-    "actual": "9799de4e3239f602",
-    "reason": "Other wording of a protocol or usage error."
+    "actual": "4145809073501cff",
+    "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."
   }
 }

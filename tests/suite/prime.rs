@@ -537,15 +537,16 @@ fn guide_lists_every_option_of_each_command() {
             "`{tool}` takes {unlisted:?}"
         );
 
-        // Positional arguments, such as `<ID>...` in `Usage: zban show [OPTIONS] <ID>...`.
+        // Positional arguments, such as `<ID>` in `Usage: zban update [OPTIONS] <ID>`. The help of
+        // `show` says `[ID]...`, although the program requires one.
         let usage = help
             .lines()
             .find(|line| line.starts_with("Usage: "))
             .unwrap();
         let arguments: Vec<String> = usage
             .split_whitespace()
-            .filter(|word| word.starts_with('<'))
-            .map(|word| word.replace(['<', '>'], ""))
+            .filter(|word| word.starts_with('<') || (command == "show" && *word == "[ID]..."))
+            .map(|word| word.replace(['<', '>', '[', ']'], ""))
             .collect();
         let mut depth = 0;
         let mut positional = Vec::new();

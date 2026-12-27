@@ -4,23 +4,32 @@ namespace zban
 /// A `list` request, with values as given. Repeated values of one filter match any of them, and
 /// every given filter must match. The JSON keys are the arguments of the MCP tool.
 // @mara implements REQ-LIST-FILTERS
-@derive(std.Json)
+@derive(cli.Command, std.Json)
 pub struct ListRequest {
     @std.Json(rename: "status")
+    @cli.Command(long: "status", short: "s", value_name: "STATUS", help: "draft, todo, in-progress, done or cancelled")
     pub statuses: Vec<str> = []
     @std.Json(rename: "type")
+    @cli.Command(long: "type", short: "t", value_name: "TYPE", help: "epic, feature, bug or task")
     pub types: Vec<str> = []
     @std.Json(rename: "priority")
+    @cli.Command(long: "priority", short: "p", value_name: "PRIORITY", help: "critical, high, normal, low or deferred")
     pub priorities: Vec<str> = []
+    @cli.Command(long: "tag", value_name: "T")
     pub tags: Vec<str> = []
     /// Excludes every issue that carries any of these tags, even one that `tags` selects.
+    @cli.Command(long: "not-tag", value_name: "T", help: "Leave out issues carrying this tag, even when they match `--tag`")
     pub not_tags: Vec<str> = []
     /// Matches direct children of this issue only.
+    @cli.Command(value_name: "ID", help: "Direct children of this issue")
     pub parent: Option<str> = .None
+    @cli.Command(help: "Issues that can be started now")
     pub ready: bool = false
     /// Found in the title or the body, ignoring case.
+    @cli.Command(value_name: "TEXT", help: "Text to find in the title or body, ignoring case")
     pub search: Option<str> = .None
     /// Includes closed issues.
+    @cli.Command(help: "Include closed issues")
     pub all: bool = false
 }
 

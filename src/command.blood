@@ -2,313 +2,96 @@
 /// output and an exit status.
 namespace zban
 
-/// What an option takes.
-@derive(Copy, Eq)
-priv enum Takes {
-    Nothing
-    /// A value that does not start with a hyphen, unless it is written `--option=value`.
-    Word
-    /// Any text.
-    Text
-}
-
-/// An option. `short` is empty without a one-letter form.
-priv struct OptionSpec {
-    name: str
-    short: str = ""
-    takes: Takes = .Word
-    repeats: bool = false
-}
-
-/// The options of a command and how many operands it takes.
-priv struct CommandSpec {
-    options: Vec<OptionSpec> = []
-    /// The operand as usage errors name it.
-    operand: str = ""
-    least: u64 = 0
-    most: u64 = 0
-}
-
-/// What `command` accepts, or nothing for an unknown command.
-priv fn command_spec(command: str) -> Option<CommandSpec> {
-    match command {
-        "init" => .Some(CommandSpec { options: [OptionSpec { name: "--prefix" }] })
-        "create" => .Some(CommandSpec { options: create_options(), operand: "<TITLE>", least: 1, most: 1 })
-        "delete" => .Some(CommandSpec { operand: "<ID>", least: 1, most: 1 })
-        "list" => .Some(CommandSpec { options: list_options() })
-        "show" => .Some(CommandSpec { operand: "<ID>...", least: 1, most: std.u64.MAX })
-        "update" => .Some(CommandSpec { options: update_options(), operand: "<ID>", least: 1, most: 1 })
-        "check" => .Some(CommandSpec { options: [OptionSpec { name: "--fix", takes: .Nothing }] })
-        "prime" | "mcp" => .Some(CommandSpec {})
-        _ => .None
-    }
-}
-
 priv const VERSION: str = "2.0.0-rc.1"
 
-/// The options accepted both before and after the command.
-priv fn global_options() -> Vec<OptionSpec> {
-    [
-        OptionSpec { name: "--json", takes: .Nothing }
-        OptionSpec { name: "--directory", short: "-C" }
-    ]
-}
-
-priv fn create_options() -> Vec<OptionSpec> {
-    [
-        OptionSpec { name: "--type", short: "-t" }
-        OptionSpec { name: "--status", short: "-s" }
-        OptionSpec { name: "--priority", short: "-p" }
-        OptionSpec { name: "--tag", repeats: true }
-        OptionSpec { name: "--parent" }
-        OptionSpec { name: "--blocked-by", repeats: true }
-        OptionSpec { name: "--related", repeats: true }
-        OptionSpec { name: "--discovered-from" }
-        OptionSpec { name: "--body", takes: .Text }
-    ]
-}
-
-priv fn list_options() -> Vec<OptionSpec> {
-    [
-        OptionSpec { name: "--status", short: "-s", repeats: true }
-        OptionSpec { name: "--type", short: "-t", repeats: true }
-        OptionSpec { name: "--priority", short: "-p", repeats: true }
-        OptionSpec { name: "--tag", repeats: true }
-        OptionSpec { name: "--not-tag", repeats: true }
-        OptionSpec { name: "--parent" }
-        OptionSpec { name: "--ready", takes: .Nothing }
-        OptionSpec { name: "--search", takes: .Text }
-        OptionSpec { name: "--all", takes: .Nothing }
-    ]
-}
-
-priv fn update_options() -> Vec<OptionSpec> {
-    [
-        OptionSpec { name: "--status", short: "-s" }
-        OptionSpec { name: "--type", short: "-t" }
-        OptionSpec { name: "--priority", short: "-p" }
-        OptionSpec { name: "--title", takes: .Text }
-        OptionSpec { name: "--add-tag", repeats: true }
-        OptionSpec { name: "--remove-tag", repeats: true }
-        OptionSpec { name: "--parent" }
-        OptionSpec { name: "--no-parent", takes: .Nothing }
-        OptionSpec { name: "--add-blocked-by", repeats: true }
-        OptionSpec { name: "--remove-blocked-by", repeats: true }
-        OptionSpec { name: "--add-related", repeats: true }
-        OptionSpec { name: "--remove-related", repeats: true }
-        OptionSpec { name: "--discovered-from" }
-        OptionSpec { name: "--no-discovered-from", takes: .Nothing }
-        OptionSpec { name: "--body", takes: .Text }
-        OptionSpec { name: "--append", takes: .Text }
-        OptionSpec { name: "--replace-old", takes: .Text, repeats: true }
-        OptionSpec { name: "--replace-new", takes: .Text, repeats: true }
-        OptionSpec { name: "--handoff", takes: .Text }
-        OptionSpec { name: "--no-handoff", takes: .Nothing }
-        OptionSpec { name: "--force", takes: .Nothing }
-    ]
-}
-
-/// One option as given. `value` is empty for an option that takes nothing.
-pub struct Given { name: str, value: str, before_command: bool }
-
-/// Parsed arguments: the options by their long names, and the command with its operands.
+/// The program's arguments. `cli` reads them, writes the help and words the usage errors.
+/// `--json` and `--directory` may also stand after the command.
 // @mara implements REQ-SURFACE-PARITY
+@derive(cli.Command)
+@cli.Command(name: "zban", about: "A file-based issue tracker for you and your coding agents")
 pub struct Arguments {
-    command: str = ""
-    given: Vec<Given> = []
-    operands: Vec<str> = []
+    @cli.Command(help: "Print one JSON document instead of text for humans")
+    pub json: bool
+    @cli.Command(short: "C", value_name: "DIR", default: ".", help: "Run as if zban was started in DIR")
+    pub directory: str
+    pub command: Command
 }
 
-pub fn Arguments.has(arguments: Arguments, name: str) -> bool {
-    arguments.given.any({ option => option.name == name })
+/// The commands. Those with a request take the options of its fields.
+@derive(cli.Command)
+pub enum Command {
+    /// Create a project: `.zban/` and its configuration in this directory
+    Init {
+        @cli.Command(value_name: "P", help: "ID prefix: 1-8 lowercase ASCII letters or digits, starting with a letter")
+        prefix: Option<str>
+    }
+    /// Create an issue
+    Create(CreateRequest)
+    /// List open issues in priority order, or the issues matching the filters
+    List(ListRequest)
+    /// Show issues in full, with their body and the issues that refer to them
+    Show {
+        /// The issues to show in this order, at least one
+        @cli.Command(positional: true, value_name: "ID")
+        ids: Vec<str>
+    }
+    /// Change an issue's fields, relations or body
+    Update(UpdateRequest)
+    /// Delete an issue that no other issue refers to
+    Delete {
+        @cli.Command(positional: true, value_name: "ID")
+        id: str
+    }
+    /// Report problems in `.zban/`; exits with status 1 when any is an error
+    Check {
+        @cli.Command(help: "Move misplaced files into the directory their status requires, and delete temporary files left by interrupted writes")
+        fix: bool
+    }
+    /// Print the workflow guide for coding agents; outside a project, print nothing
+    Prime
+    /// Serve zban to MCP clients over stdio
+    Mcp
+    /// Print this message or the help of the given command
+    Help {
+        @cli.Command(positional: true, value_name: "COMMAND")
+        command: Option<str>
+    }
 }
 
-pub fn Arguments.all(arguments: Arguments, name: str) -> Vec<str> {
-    let values: Vec<str> = []
-    for option in arguments.given {
-        if option.name == name { values.push(option.value.clone()) }
-    }
-    values
+priv fn spec() -> cli.Spec {
+    let named = cli.with_version(cli.describe<Arguments>("zban"), "zban $VERSION")
+    cli.with_error_style(move named, .Compact { prefix: "" })
 }
 
-pub fn Arguments.one(arguments: Arguments, name: str) -> Option<str> {
-    let found: Option<str> = .None
-    // A global option may stand before and after the command. The last one counts.
-    for option in arguments.given {
-        if option.name == name { found = .Some(option.value.clone()) }
+/// Reads `words`, which exclude the program's name. Fails with what `cli` prints instead: help or
+/// the version with the exit status 0, or a usage error with 2.
+pub fn Arguments.parse(words: Vec<str>) -> Arguments fails { cli.Usage } {
+    let found = cli.matches(spec(), words.clone())?
+    for hit in found.hits { check_value(found.spec.field(hit.arg), hit.text ?? "")? }
+    let arguments = cli.Command.decode<Arguments>(found, cli.ROOT_CMD)?
+    if arguments.command is .Help { command } {
+        let page: Vec<str> = if command is .Some(name) { [name.clone(), "--help"] } else { ["--help"] }
+        return Arguments.parse(page)?
     }
-    found
-}
-
-/// Reads `args`, which exclude the program's name. A request for help or for the version is the
-/// command `--help`, with the command to explain as its operand, or `--version`. Fails with
-/// `usage`.
-pub fn Arguments.parse(args: Vec<str>) -> Arguments fails { Error } {
-    let arguments = Arguments {}
-    let options = global_options()
-    let spec = CommandSpec {}
-    let only_operands = false
-    let at: u64 = 0
-    while at < args.len() {
-        let arg = args[at].clone()
-        at += 1
-        if !only_operands && arg == "--" {
-            only_operands = true
-            continue
-        }
-        if only_operands || !arg.starts_with("-") || arg == "-" {
-            if !arguments.command.is_empty() {
-                if arguments.operands.len() == spec.most { fail unexpected_argument(arg) }
-                arguments.operands.push(arg)
-                continue
-            }
-            if only_operands { fail unexpected_argument(arg) }
-            if arg == "help" { return Arguments.help(args.slice(at, args.len()))? }
-            spec = command_spec(arg) ?? fail unknown_command(arg)
-            options.append_move(std.mem.take(mut spec.options))
-            arguments.command = arg
-            continue
-        }
-        // `-h` may have more letters after it, such as `-hV`.
-        if arg == "--help" || arg.starts_with("-h") {
-            return Arguments { command: "--help", operands: [arguments.command.clone()] }
-        }
-        if arguments.command.is_empty() && (arg == "--version" || arg.starts_with("-V")) {
-            arguments.command = "--version"
-            return arguments
-        }
-        let (name, attached) = split_option(arg)
-        let .Some(found) = options.find_index({ option => option.name == name || option.short == name }) else {
-            fail unexpected_argument(arg)
-        }
-        let option: view OptionSpec = options[found]
-        let before_command = arguments.command.is_empty()
-        let is_repeated = arguments.given.any({ earlier =>
-            earlier.name == option.name && earlier.before_command == before_command
-        })
-        if !option.repeats && is_repeated {
-            fail Error.new(.Usage, "the argument '${option.name}' cannot be used multiple times")
-        }
-        let value = ""
-        if option.takes == .Nothing {
-            if attached.is_some() { fail Error.new(.Usage, "the argument '${option.name}' takes no value") }
-        } else if attached is .Some(text) {
-            value = text.clone()
-        } else {
-            let hyphenated = at < args.len() && args[at].starts_with("-") && args[at] != "-"
-            if at == args.len() || (hyphenated && option.takes == .Word) { fail missing_value(option.name) }
-            value = args[at].clone()
-            at += 1
-        }
-        if option.name == "--directory" && value.is_empty() { fail missing_value(option.name) }
-        arguments.given.push(Given { name: option.name.clone(), value, before_command })
-    }
-    if arguments.command.is_empty() {
-        fail Error.new(.Usage, "'zban' requires a subcommand but one was not provided; `zban --help` lists them")
-    }
-    if arguments.operands.len() < spec.least {
-        fail Error.new(.Usage, "the following required arguments were not provided: ${spec.operand}")
-    }
+    if arguments.command is .Show { ids } && ids.is_empty() { fail cli.refuse("missing required arguments: <ID>") }
     arguments
 }
 
-/// The arguments of `help`, which names at most one command.
-priv fn Arguments.help(names: Vec<str>) -> Arguments fails { Error } {
-    if names.len() > 1 { fail unexpected_argument(names[1]) }
-    let command = if names.is_empty() { "" } else { names[0].clone() }
-    if (command.is_empty() && !names.is_empty()) || help_of(command).is_none() { fail unknown_command(command) }
-    Arguments { command: "--help", operands: [command] }
-}
-
-priv fn unknown_command(name: str) -> Error { Error.new(.Usage, "unrecognized subcommand '$name'") }
-
-/// The name of an option and the value attached to it: `--name=value`, `-nvalue` or `-n=value`.
-priv fn split_option(arg: str) -> (str, Option<str>) {
-    if arg.starts_with("--") {
-        let end = arg.find("=") catch { NotFound { .. } => return (arg.clone(), .None) }
-        return (arg[0..end].clone(), .Some(arg[end + 1..].clone()))
-    }
-    if arg.len() == 2 || !arg.is_char_boundary(2) { return (arg.clone(), .None) }
-    let from: u64 = if arg.byte(2) == '=' { 3 } else { 2 }
-    (arg[0..2].clone(), .Some(arg[from..].clone()))
-}
-
-priv fn unexpected_argument(arg: str) -> Error { Error.new(.Usage, "unexpected argument '$arg' found") }
-
-priv fn missing_value(name: str) -> Error {
-    Error.new(.Usage, "a value is required for '$name' but none was supplied")
-}
-
-/// The request of an `update` command. Its texts are as given, so `-` still stands for standard
-/// input. Fails with `usage`.
-pub fn Arguments.request(arguments: Arguments) -> UpdateRequest fails { Error } {
-    let exclusive: [(str, str); 3] =
-        [("--parent", "--no-parent"), ("--discovered-from", "--no-discovered-from"), ("--handoff", "--no-handoff")]
-    for pair in exclusive {
-        if arguments.has(pair.0) && arguments.has(pair.1) {
-            fail Error.new(.Usage, "the argument '${pair.0}' cannot be used with '${pair.1}'")
-        }
-    }
-    for pair in [("--replace-old", "--replace-new"), ("--replace-new", "--replace-old")] {
-        if arguments.has(pair.0) && !arguments.has(pair.1) {
-            fail Error.new(.Usage, "the following required arguments were not provided: ${pair.1} <TEXT>")
-        }
-    }
-    UpdateRequest {
-        id: arguments.operands[0].clone()
-        title: arguments.one("--title")
-        status: arguments.one("--status")
-        issue_type: arguments.one("--type")
-        priority: arguments.one("--priority")
-        add_tags: arguments.all("--add-tag")
-        remove_tags: arguments.all("--remove-tag")
-        parent: arguments.one("--parent")
-        no_parent: arguments.has("--no-parent")
-        add_blocked_by: arguments.all("--add-blocked-by")
-        remove_blocked_by: arguments.all("--remove-blocked-by")
-        add_related: arguments.all("--add-related")
-        remove_related: arguments.all("--remove-related")
-        discovered_from: arguments.one("--discovered-from")
-        no_discovered_from: arguments.has("--no-discovered-from")
-        body: arguments.one("--body")
-        replace_old: arguments.all("--replace-old")
-        replace_new: arguments.all("--replace-new")
-        append: arguments.one("--append")
-        handoff: arguments.one("--handoff")
-        no_handoff: arguments.has("--no-handoff")
-        force: arguments.has("--force")
+/// Whether the option or operand `field` may start with a hyphen.
+priv fn is_free_text(field: str) -> bool {
+    match field {
+        "title" | "id" | "ids" | "command" | "body" | "append" | "replace_old" | "replace_new" | "handoff" | "search" => true
+        _ => false
     }
 }
 
-/// The request of a `create` command, with `-` for standard input as given.
-pub fn Arguments.create_request(arguments: Arguments) -> CreateRequest {
-    CreateRequest {
-        title: arguments.operands[0].clone()
-        issue_type: arguments.one("--type")
-        status: arguments.one("--status")
-        priority: arguments.one("--priority")
-        tags: arguments.all("--tag")
-        parent: arguments.one("--parent")
-        blocked_by: arguments.all("--blocked-by")
-        related: arguments.all("--related")
-        discovered_from: arguments.one("--discovered-from")
-        body: arguments.one("--body")
-    }
-}
-
-/// The request of a `list` command.
-// @mara implements REQ-LIST-FILTERS
-pub fn Arguments.list_request(arguments: Arguments) -> ListRequest {
-    ListRequest {
-        statuses: arguments.all("--status")
-        types: arguments.all("--type")
-        priorities: arguments.all("--priority")
-        tags: arguments.all("--tag")
-        not_tags: arguments.all("--not-tag")
-        parent: arguments.one("--parent")
-        ready: arguments.has("--ready")
-        search: arguments.one("--search")
-        all: arguments.has("--all")
+/// Refuses a value that is probably a mistake. `cli` lets an option take the next one as its value,
+/// so that `--status --json` would lose the `--json`, and it reads `-C=DIR` as the directory `=DIR`,
+/// which could be another project.
+priv fn check_value(field: str, value: str) fails { cli.Usage } {
+    if !is_free_text(field) && value.starts_with("-") { fail cli.refuse("option value '$value' starts with a hyphen; is a value missing before it?") }
+    if field == "directory" && (value.is_empty() || value.starts_with("=")) {
+        fail cli.refuse("'$value' is no directory; write `-C DIR` or `--directory=DIR`")
     }
 }
 
@@ -383,14 +166,19 @@ priv struct Guide { guide: Option<str> }
 pub fn run_command(words: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } {
     if words.is_empty() {
-        write_err(ZBAN_HELP)
+        write_err(cli.help(spec(), cli.ROOT_CMD, .Long))
         return 2
     }
-    let json = json_requested(words)
+    let arguments = Arguments.parse(words) catch {
+        stop => {
+            if stop.code != 0 { return report_error(json_requested(words), Error.new(.Usage, cli.show(stop).trim_end())) }
+            write_out(cli.show(stop))
+            return 0
+        }
+    }
     try {
-        let arguments = Arguments.parse(words)?
-        let reply = execute(arguments, mut json)?
-        if !json {
+        let reply = execute(arguments)?
+        if !arguments.json {
             for warning in reply.warnings {
                 write_err("warning: skipped ${warning.path}: ${warning.message} [${warning.code}]\n")
             }
@@ -398,67 +186,64 @@ pub fn run_command(words: Vec<str>) -> u8
         write_out(reply.text)
         if !reply.text.is_empty() && !reply.text.ends_with("\n") { write_out("\n") }
         if reply.failed { 1 } else { 0 }
-    } catch { e => report_error(json, e) }
+    } catch { e => report_error(arguments.json, e) }
 }
 
-/// Runs one command. Sets `json` once the arguments are valid, because from then on `--json`
-/// counts only as an option, not as another option's value.
+/// Runs one command.
 // @mara implements ADR-PURE-CORE
-priv fn execute(arguments: Arguments, mut json: bool) -> Reply
+priv fn execute(arguments: Arguments) -> Reply
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } fails { Error } {
-    if arguments.command == "--version" { return Reply { text: "zban $VERSION" } }
-    if arguments.command == "--help" { return Reply { text: help_of(arguments.operands[0]) ?? "" } }
-    let start = arguments.one("--directory") ?? "."
-    if arguments.command == "update" {
-        let request = arguments.request()?
-        json = arguments.has("--json")
-        read_input(mut request)?
-        let issue = update(Project.discover(start)?, request, .Cli)?
-        return Reply { text: if json { std.json.encode(issue) } else { changed_line("Updated", issue) } }
-    }
-    json = arguments.has("--json")
+    let json = arguments.json
+    let start = arguments.directory.clone()
     match arguments.command {
-        "init" => {
-            let created = init(start, arguments.one("--prefix"))?
+        .Init { prefix } => {
+            let created = init(start, prefix.clone())?
             Reply { text: if json { std.json.encode(created) } else { initialized_text(created) } }
         }
-        "create" => {
-            let request = arguments.create_request()
+        .Create(given) => {
+            let request = given.clone()
             if request.body == .Some("-") { request.body = .Some(read_text()?) }
             let issue = create(Project.discover(start)?, request)?
             Reply { text: if json { std.json.encode(issue) } else { changed_line("Created", issue) } }
         }
-        "delete" => {
-            let issue = delete(Project.discover(start)?, arguments.operands[0])?
+        .Update(given) => {
+            let request = given.clone()
+            read_input(mut request)?
+            let issue = update(Project.discover(start)?, request, .Cli)?
+            Reply { text: if json { std.json.encode(issue) } else { changed_line("Updated", issue) } }
+        }
+        .Delete { id } => {
+            let issue = delete(Project.discover(start)?, id)?
             Reply { text: if json { std.json.encode(issue) } else { changed_line("Deleted", issue) } }
         }
-        "list" => {
-            let Listing { issues, warnings } = list(Project.discover(start)?, arguments.list_request())?
+        .List(request) => {
+            let Listing { issues, warnings } = list(Project.discover(start)?, request)?
             if json { return Reply { text: std.json.encode(Listing { issues, warnings }) } }
             Reply { text: list_text(issues, now()), warnings }
         }
-        "show" => {
-            let Shown { issues, warnings } = show(Project.discover(start)?, arguments.operands)?
+        .Show { ids } => {
+            let Shown { issues, warnings } = show(Project.discover(start)?, ids)?
             if json { return Reply { text: std.json.encode(Shown { issues, warnings }) } }
             Reply { text: show_text(issues, now()), warnings }
         }
-        "check" => {
-            let checked = check(start, arguments.has("--fix"))?
+        .Check { fix } => {
+            let checked = check(start, fix)?
             let failed = checked.has_errors()
             if json { return Reply { text: std.json.encode(checked), failed } }
             let cwd = std.path.resolve(".") catch { std.sys.IoError { .. } => "" }
             Reply { text: findings_text(checked.findings, cwd), failed }
         }
-        "prime" => {
+        .Prime => {
             let guide: Option<str> = if has_project(start)? { .Some(CLI_GUIDE) } else { .None }
             Reply { text: if json { std.json.encode(Guide { guide }) } else { guide ?? "" } }
         }
-        "mcp" => {
+        .Mcp => {
             if json { fail Error.new(.Usage, "`mcp` takes no --json") }
             serve_mcp(start)?
             Reply { text: "" }
         }
-        _ => fail unknown_command(arguments.command)
+        // `Arguments.parse` answers it.
+        .Help { .. } => Reply { text: "" }
     }
 }
 
@@ -478,11 +263,18 @@ pub fn has_project(start: str) -> bool needs { std.sys.Fs } fails { Error } {
     true
 }
 
-/// Whether `--json` appears among the options of arguments that may fail to parse.
+/// Whether `--json` is an option of `words`, which failed to parse. Only the option of a free
+/// text takes the next word whatever it is, as in `--search --json`. The value of another option never starts with a hyphen.
 priv fn json_requested(words: Vec<str>) -> bool {
+    let is_value = false
     for word in words {
+        if is_value { is_value = false; continue }
         if word == "--" { return false }
         if word == "--json" { return true }
+        is_value = match word {
+            "--title" | "--body" | "--append" | "--handoff" | "--search" | "--replace-old" | "--replace-new" => true
+            _ => false
+        }
     }
     false
 }
