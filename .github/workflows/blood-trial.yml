@@ -1,4 +1,4 @@
-# Builds the port in port/ for the four release targets, tests it and compares it with the pinned
+# Builds the port in port/ for the two Linux release targets, tests it and compares it with the pinned
 # Rust version. It runs for pull requests that change one of them and publishes nothing. Delete it
 # with the trial.
 name: Blood trial
@@ -33,10 +33,7 @@ jobs:
             targets: [aarch64-unknown-linux-musl]
             blood: linux-arm64
             sha256: 668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9
-          - os: macos-15
-            targets: [aarch64-apple-darwin, x86_64-apple-darwin]
-            blood: macos-arm64
-            sha256: 092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
+          # The two macOS targets are off while no macOS runner is available.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
