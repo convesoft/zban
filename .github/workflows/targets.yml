@@ -1,10 +1,12 @@
 # Builds the release program for the Linux targets of ADR-BLOOD-BINARY, tests it and compares it
 # with the last Rust version (ADR-REFERENCE-CHECK). It publishes nothing. Drop the comparison
-# together with reference/.
+# together with reference/. It runs after a merge, so no pull request waits for it.
 name: Release targets
 
 on:
-  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
     paths:
       - src/**
       - scripts/**
@@ -19,9 +21,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No `concurrency`: a shared group would cancel a waiting run even without `cancel-in-progress`, and
+# each merge needs its own result.
 
 jobs:
   build:
