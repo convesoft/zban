@@ -2,6 +2,8 @@
 # only Rust code here and live in tests/.
 [workspace]
 members = ["tests"]
+# reference/cli.mjs builds the last Rust version in there, which is a package of its own.
+exclude = ["target"]
 resolver = "3"
 
 [profile.dev]
