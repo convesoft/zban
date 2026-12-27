@@ -58,7 +58,7 @@ if [ -n "$name" ] && [ "$blood" = 0 ] && grep -q '^refused .*: no matching tests
 elif [ "$(cat "$log/blood.status")" != 0 ] || [ "${blood:-0}" = 0 ]; then
   failed="$failed blood-suite"
 fi
-if [ "$(cat "$log/cargo.status")" != 0 ] || { [ -z "$name" ] && [ "${cargo:-0}" = 0 ]; }; then
+if [ "$(cat "$log/cargo.status")" != 0 ] || [ -z "$cargo" ] || { [ -z "$name" ] && [ "$cargo" = 0 ]; }; then
   failed="$failed cargo-test"
 fi
 
