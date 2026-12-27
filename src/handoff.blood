@@ -1,6 +1,6 @@
 /// The handoff note in an issue body (`REQ-HANDOFF`): the section whose heading line is
 /// `## Handoff` or `## Handoff (<timestamp>)`, running to the next level 1 or 2 heading or to the
-/// end of the body. Headings inside fenced code blocks do not count.
+/// end of the body. Headings in code blocks, comments, lists and quotes do not count.
 namespace zban
 
 @derive(Eq, std.Json)
@@ -37,8 +37,8 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
             fail invalid_handoff("the handoff text contains the heading $line, which would end the note early; use headings of level 3 or lower")
         }
     }
-    if ends_in_fence(kept) {
-        fail invalid_handoff("the handoff text opens a fenced code block that it does not close, which would carry the note past the next heading")
+    if leaves_block_open(kept) {
+        fail invalid_handoff("the handoff text opens a fenced code block or a comment that it does not close, which would carry the note past the next heading")
     }
     let note = "## Handoff ($now)\n\n$kept"
     let sections = handoff_sections(body)

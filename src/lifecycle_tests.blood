@@ -46,10 +46,10 @@ test "done needs every task item checked unless it is forced" {
 
 // @mara verifies REQ-CLOSE-CHECKLIST
 test "every form of an unchecked task item blocks done" {
-    for item in ["- [ ] dash", "* [ ] star", "+ [ ] plus", "    - [ ] indented", "\t- [ ] tab"] {
+    for item in ["- [ ] dash", "* [ ] star", "+ [ ] plus", "  - [ ] nested", "\t- [ ] tab", "1. [ ] numbered", "> - [ ] quoted"] {
         assert change_texts([raw_issue("zb-aaaaaa", "todo", "", "- [x] Checked\n$item\n")], to_status("zb-aaaaaa", "done")).starts_with("unchecked_items: ")
     }
-    let checked = "- [x] lower\n* [X] upper\n1. [ ] ordered lists are not task items\n"
+    let checked = "- [x] lower\n* [X] upper\n1. [x] numbered\n\ntext\n\n    - [ ] code\n"
     assert change_texts([raw_issue("zb-aaaaaa", "todo", "", checked)], to_status("zb-aaaaaa", "done")).contains(" -> archive\n")
 }
 

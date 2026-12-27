@@ -8,6 +8,9 @@
 // and hand edits to both. After every operation it compares exit status, output, error code,
 // and all files with their permissions.
 //
+// Bodies hold only tasks that both versions count. zban also counts others, such as numbered ones
+// (REQ-CLOSE-CHECKLIST), which `src/markdown_tests.blood` and accepted.json pin.
+//
 // Defaults: SEED=1, COUNT=100 when omitted; if SEED is given without COUNT, COUNT=1.
 // Exits 0 if every session matches, 1 if any difference is found, and 2 on broken setup.
 
@@ -71,13 +74,13 @@ const TRICKY_TITLES = [
 const BODY_SNIPPETS = [
   '',
   'Simple body with a Needle in it.\n',
-  '## Tasks\n\n- [ ] First step\n- [x] Done step\n* [X] Star done\n+ [ ] Plus open\n1. [ ] Numbered open\n',
+  '## Tasks\n\n- [ ] First step\n- [x] Done step\n* [X] Star done\n+ [ ] Plus open\n1. Numbered item\n',
   'Intro line.\n\n```sh\n- [ ] In backtick fence\n## Handoff\n```\n\n- [ ] Real task\n',
   'Intro.\n\n~~~\n- [ ] In tilde fence\n~~~\n\nBody end.\n',
   '- item\n  - nested\n\n    ```\n    - [ ] In indented fence\n    ```\n\n- [ ] Outside fence\n',
   '---\ntitle: not a header\n---\n\nStill body.\n',
   'Line one.\r\nLine two with Ünïcode 日本 and 🩸.\r\n\r\n- [x] Checked\r\n',
-  'Bare CR line\r- [ ] After bare CR\r\nDone.\n',
+  'Bare CR line\rAfter bare CR\r\nDone.\n',
   `${'Ünïcödé 日本 🩸 '.repeat(14)}MARKER_CENTER${' 日本 🩸 tail'.repeat(14)}\n`,
   `MARKER_START ${'a-very-long-word-'.repeat(12)}end\n`,
   `${'prefix-word-'.repeat(14)}MARKER_END\n`,
@@ -86,7 +89,7 @@ const BODY_SNIPPETS = [
   '## Handoff (not-a-timestamp)\n\n- Weird heading.\n',
   'one\n\ntwo\n',
   '````\n- [ ] Unclosed fence\n```\n- [ ] Still inside\n',
-  '    - [ ] Four-space indented code line\n- [x] Real done\n',
+  '    Four-space indented code line\n- [x] Real done\n',
   'Special chars: $1 $& [a-z] (foo).*+?^$\\bar\n',
 ];
 
@@ -475,7 +478,9 @@ async function executeSide(side, op, started) {
   const cloned = structuredClone(step);
   loosen(cloned);
 
-  const normalize = makeSessionNormalizer(root, generated, started);
+  const base = makeSessionNormalizer(root, generated, started);
+  // zban also names comments when it refuses a handoff text that leaves a block open.
+  const normalize = (text) => base(text).replace('fenced code block or a comment that', 'fenced code block that');
   const files = snapshot(root, normalize);
   const normalized = normalizeTree({ step: cloned, errorCode, files }, normalize);
   const text = JSON.stringify(normalized, null, 1);

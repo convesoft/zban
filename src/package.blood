@@ -7,6 +7,7 @@ Package {
     deps: [
         Dep { name: "mcp", source: .Blood, caps: [] }
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+        Dep { name: "md", source: .Blood, caps: [] }
         Dep { name: "yaml", source: .Blood, caps: [] }
     ]
     caps: [.Fs, .Clock, .Random, .Env, .Stdio]

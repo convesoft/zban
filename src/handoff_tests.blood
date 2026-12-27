@@ -6,18 +6,20 @@ priv fn handoff_code(move result: Result<str, Error>) -> str {
     if result is .Err(error) { error.code.as_str() } else { "ok" }
 }
 
-test "atx headings" {
-    let rows: [(str, u64, str); 7] = [
-        ("# Title", 1, "Title"), ("## Handoff (x)  ", 2, "Handoff (x)"), ("   ##\tTabbed", 2, "Tabbed"),
-        ("##", 2, ""), ("###### Six", 6, "Six"), ("## C#", 2, "C#"), ("#\u{a0} a\u{a0}", 0, ""),
+test "headings outside lists, quotes and code count" {
+    let rows: [(str, u64, str); 8] = [
+        ("# Title", 1, "Title"), ("## Handoff (x)  ", 2, "Handoff (x)"), ("   ##\tTabbed", 2, "Tabbed"), ("##", 2, ""),
+        ("###### Six", 6, "Six"), ("## C#", 2, "C#"), ("## Closed ##", 2, "Closed"), ("Under\n---", 2, "Under"),
     ]
     for row in rows {
-        let found = headings(row.0)
-        assert if row.1 == 0 { found.is_empty() } else { found.len() == 1 && found[0].level == row.1 && found[0].text == row.2 }
+        let found = headings("a\n\n${row.0}\nb\n")
+        assert found.len() == 1 && found[0].level == row.1 && found[0].text == row.2
+        assert found[0].start == 3 && found[0].end == 3 + row.0.len()
     }
-    let others: [str; 6] = ["####### Seven", "##Handoff", "    ## Indented code", "\t## Tab", "- ## In a list", ""]
-    for line in others { assert headings(line).is_empty() }
-    assert headings("# \u{a0}a\u{a0}")[0].text == "a"
+    for text in ["####### Seven", "##Handoff", "    ## Indented code", "\t## Tab", "- ## In a list", "> ## Quoted", "- a\n\n  > ## Both", "<!--\n## Comment\n-->", ""] {
+        assert headings(text).is_empty()
+    }
+    assert headings("- a\n  - b\n    1. > c\n\n## After")[0].start == 22
 }
 
 test "headings outside fences carry their offsets" {
@@ -28,11 +30,9 @@ test "headings outside fences carry their offsets" {
     assert found[2].start == 23 && found[2].end == 26
 }
 
-test "unclosed fences are detected" {
-    assert !ends_in_fence("a\n```\nb\n```\n")
-    assert ends_in_fence("a\n```\nb\n")
-    assert ends_in_fence("~~~~\n~~~\n")
-    assert !ends_in_fence("")
+test "blocks that would swallow a heading are detected" {
+    for text in ["a\n```\nb\n", "~~~~\n~~~\n", "<!-- a\n\nb\n"] { assert leaves_block_open(text) }
+    for text in ["a\n```\nb\n```\n", "- a\n  ```\n  b\n", "<!-- a -->\n", "- a\n  - b\n", ""] { assert !leaves_block_open(text) }
 }
 
 test "a handoff is the first section up to the next heading" {
@@ -75,7 +75,7 @@ test "removing a handoff drops the section" {
 }
 
 test "handoff text that would move the section end is rejected" {
-    let texts: [str; 4] = ["a\n## Next\n", "# Title\n", "a\n  ##\n", "```\n## Fenced\n"]
+    let texts: [str; 6] = ["Next\n---\n", "<!--\n", "a\n## Next\n", "# Title\n", "a\n  ##\n", "```\n## Fenced\n"]
     for text in texts { assert handoff_code(try write_handoff("", text, NOTED)) == "invalid_handoff" }
     assert handoff_code(try write_handoff("", "```\n## Fenced\n```\n### Detail\n", NOTED)) == "ok"
     assert handoff_code(try write_handoff("", "\n\n", NOTED)) == "usage"
