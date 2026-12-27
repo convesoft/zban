@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -82,18 +82,34 @@ pub fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The executable under test: the one that `ZBAN_BIN` names by absolute path,
+/// such as a port to another language, or else the binary of this build. Every
+/// test that starts zban gets it here. A `ZBAN_BIN` that names no file fails
+/// the test, so that no run tests the wrong executable unnoticed.
+pub fn zban_bin() -> PathBuf {
+    let Some(named) = std::env::var_os("ZBAN_BIN") else {
+        return PathBuf::from(env!("CARGO_BIN_EXE_zban"));
+    };
+    let path = PathBuf::from(named);
+    assert!(
+        path.is_absolute() && path.is_file(),
+        "ZBAN_BIN must be the absolute path of an existing executable, not {path:?}"
+    );
+    path
+}
+
 fn zban_command(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_zban"));
+    let mut command = Command::new(zban_bin());
     command.current_dir(dir).args(args).stdin(Stdio::null());
     command
 }
 
-/// Runs the real `zban` binary in `dir`, with standard input closed.
+/// Runs the executable under test in `dir`, with standard input closed.
 pub fn zban(dir: &Path, args: &[&str]) -> Output {
     Running::start(dir, None, args).finish()
 }
 
-/// Runs the real `zban` binary in `dir` with `input` on standard input.
+/// Runs the executable under test in `dir` with `input` on standard input.
 pub fn zban_with_input(dir: &Path, args: &[&str], input: &str) -> Output {
     let mut running = Running::spawn(zban_command(dir, args).stdin(Stdio::piped()), None);
     // Written from another thread, so that a `zban` that hangs without
@@ -412,6 +428,56 @@ pub fn read(root: &Path, path: &str) -> String {
 /// Every file and directory under `root` with its bytes, by relative path.
 pub fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     snapshot(root, &[]).into_iter().collect()
+}
+
+/// The current time in whole seconds since the Unix epoch.
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// Checks that `time` is a time from `start` to now, written the way issue
+/// files hold it. Independent of the library, so that it can judge any
+/// executable.
+pub fn assert_time_since(time: &str, start: u64) {
+    let now = unix_now();
+    assert!(
+        (start..=now).any(|second| utc(second) == time),
+        "{time:?} is not between {} and {}",
+        utc(start),
+        utc(now)
+    );
+}
+
+/// `seconds` after the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
+fn utc(seconds: u64) -> String {
+    let is_leap = |year: u64| {
+        year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+    };
+    let (mut day, second) = (seconds / 86_400, seconds % 86_400);
+    let mut year = 1970;
+    while day >= 365 + u64::from(is_leap(year)) {
+        day -= 365 + u64::from(is_leap(year));
+        year += 1;
+    }
+    let february = 28 + u64::from(is_leap(year));
+    let mut month = 1;
+    for days in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30] {
+        if day < days {
+            break;
+        }
+        day -= days;
+        month += 1;
+    }
+    format!(
+        "{year:04}-{month:02}-{:02}T{:02}:{:02}:{:02}Z",
+        day + 1,
+        second / 3600,
+        second / 60 % 60,
+        second % 60
+    )
 }
 
 /// `value` parsed as an ID with the default prefix.

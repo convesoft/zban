@@ -1,0 +1,136 @@
+/// Which directory is the project, which files are issues, and what `check` finds, on a file system
+/// in memory, from `tests/suite/project_layout.rs`, `check.rs`, `lifecycle.rs` and `src/store.rs`.
+namespace zban
+
+/// `Pause.Meddle` of `files_tests.blood` for this file: a dotted name is private to its own file.
+priv layer Pause.Interfere(move meddling: Meddling): Pause needs { std.sys.Fs } {
+    fn at(path: str) fails { Error } { meddle(meddling, path)? }
+}
+
+test "discovery walks up to the nearest configuration" {
+    provide { std.sys.MemFs } {
+        for dir in ["/w/.zban", "/w/a/.zban", "/w/a/b/c"] { std.sys.Fs.make_dir_all(dir)? }
+        put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+        assert Project.discover("/w/a/b/c")? == Project { root: "/w", prefix: "zb" }
+        put("/w/a/.zban/config.toml", "format_version = 1\nprefix = \"inner\"\n")?
+        // A `.zban/` without a configuration is no project.
+        std.sys.Fs.make_dir_all("/w/a/b/.zban")?
+        assert Project.discover("/w/a/b/c")? == Project { root: "/w/a", prefix: "inner" }
+        assert Project.discover("/w/a/b/c/../../..")? == Project { root: "/w", prefix: "zb" }
+    }
+}
+
+test "only Markdown files in the two directories are issues" {
+    provide { std.sys.MemFs } {
+        let project = Project { root: "/w", prefix: "zb" }
+        for dir in ["archive/old", "drafts", "zb-hhhhhh.md"] { std.sys.Fs.make_dir_all("/w/.zban/$dir")? }
+        let names = [
+            ".zban/zb-aaaaaa.md", ".zban/archive/zb-bbbbbb.md", ".zban/README.md", ".zban/notes.txt", ".zban/zb-cccccc.md.orig"
+            ".zban/.zb-dddddd.md", ".zban/drafts/zb-eeeeee.md", ".zban/archive/old/zb-ffffff.md", "zb-gggggg.md"
+        ]
+        for name in names { std.sys.Fs.write("/w/$name", raw_issue("x", "todo", "", "").bytes)? }
+        let found = ""
+        let loaded = project.load()?
+        for file in read_files("zb", loaded.issues.clone()) {
+            let codes = std.text.join([problem.code.as_str() for problem in file.problems], " ")
+            found.push("${file.raw.path} ${file.raw.archived} $codes\n")
+        }
+        std.test.assert_eq("files", found, "/w/.zban/.zb-dddddd.md false invalid_filename\n/w/.zban/README.md false invalid_filename\n/w/.zban/archive/zb-bbbbbb.md true \n/w/.zban/zb-aaaaaa.md false \n")
+    }
+}
+
+test "findings carry severity, code, absolute path and message in order" {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+        std.sys.Fs.make_dir_all("/w/.zban")?
+        put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+        put("/w/.zban/.zban-0123456789abcdef.tmp", "")?
+        let files = [
+            raw_issue("zb-aaaaaa", "done", "assignee: alice\nblocked_by:\n  - zb-000000\n", ""), raw_issue("zb-bbbbbb", "todo", "parent: zb-cccccc\n", "")
+            raw_issue("zb-cccccc", "todo", "blocked_by:\n  - zb-bbbbbb\n", "")
+        ]
+        for file in files { std.sys.Fs.write(file.path.replace("/p/", "/w/"), file.bytes)? }
+        let found = ""
+        for finding in check("/w", false)?.findings { found.push("${finding.severity} ${finding.code} ${finding.path} ${finding.message}\n") }
+        let on_cycle = "on a cycle through `parent` and `blocked_by`:"
+        let expected = "warning temporary_file /w/.zban/.zban-0123456789abcdef.tmp a temporary file that an interrupted write left behind; `zban check --fix` deletes it\nerror invalid_reference /w/.zban/zb-aaaaaa.md `blocked_by` names zb-000000, which does not exist\nerror misplaced /w/.zban/zb-aaaaaa.md the status done belongs in .zban/archive/; `zban check --fix` moves the file\nwarning unknown_key /w/.zban/zb-aaaaaa.md unknown key `assignee`\nerror cycle /w/.zban/zb-bbbbbb.md $on_cycle zb-bbbbbb -> zb-cccccc -> zb-bbbbbb\nerror cycle /w/.zban/zb-cccccc.md $on_cycle zb-cccccc -> zb-bbbbbb -> zb-cccccc\n"
+        std.test.assert_eq("findings", found, expected)
+    }
+}
+
+test "fix moves an open issue out of the archive" {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+        std.sys.Fs.make_dir_all("/w/.zban/archive")?
+        put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+        let open = raw_issue("zb-bbbbbb", "todo", "", "")
+        std.sys.Fs.write("/w/.zban/archive/zb-bbbbbb.md", open.bytes)?
+        assert check("/w", true)?.findings.is_empty()
+        assert std.sys.Fs.read("/w/.zban/zb-bbbbbb.md")? == open.bytes && !std.sys.Fs.exists("/w/.zban/archive/zb-bbbbbb.md")?
+    }
+}
+
+test "only errors for a missing feature allow a write without a lock or a hard link" {
+    let on_linux = std.os.target() is .Linux
+    let missing: Vec<i32> = if on_linux { [38, 95] } else { [78, 45, 102] }
+    for code in missing {
+        let kind = std.sys.io_of(code, "").kind
+        assert is_unsupported(kind) && is_link_unsupported(kind)
+        let text = std.text.ascii_lower_str(os_error(kind))
+        std.test.assert_eq("$code", text.contains("not supported") || text.contains("not implemented"), true)
+    }
+    // EIO, EACCES, EINTR, EEXIST, EXDEV and EMLINK have these numbers on Linux and macOS.
+    for code in [5i32, 13, 4, 17, 18, 31] {
+        let kind = std.sys.io_of(code, "").kind
+        assert !is_unsupported(kind) && !is_link_unsupported(kind)
+    }
+    // Linux gives EPERM for a hard link on a file system without them. It never excuses a lock.
+    let refused = std.sys.io_of(1, "").kind
+    assert !is_unsupported(refused) && is_link_unsupported(refused) == on_linux
+}
+
+test "a failed sync after the last move suggests no repair" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .SyncDir, path: "archive", kind: .Denied }) } {
+            assert update_result(project, [change_of("a", false, true), change_of("b", false, false)])
+                == "io: wrote $HOME/a.md, $HOME/b.md and moved $HOME/a.md to $HOME/archive/a.md, but cannot sync $HOME/archive: Permission denied (os error 13). A power loss may undo the change. $ADVICE"
+        }
+    }
+}
+
+test "a move blocked by a file named archive reports the saved contents" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live } {
+        let temp = std.r#test.TempDir.with_prefix("zban")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = temp.join(".zban")?
+        std.sys.Fs.make_dir_all(dir)?
+        put("$dir/a.md", "old a")?
+        let project = Project { root: std.path.parent(dir)?, prefix: "zb" }
+        let file = RawFile { path: "$dir/a.md", archived: false, bytes: std.bytes.of_str("old a"), unreadable: .None }
+        provide { Pause.Interfere(Meddling { at: "a.md", path: "$dir/archive", text: .Some("theirs") }) } {
+            assert update_result(project, [Change { file, bytes: std.bytes.of_str("new a"), archive: true }])
+                == "io: wrote $dir/a.md, but then the move failed: $dir/archive: File exists (os error 17). $REPAIR. $ADVICE"
+        }
+        assert text_at("$dir/a.md") == "new a" && text_at("$dir/archive") == "theirs"
+    }
+}
+
+/// `REQ-NO-GIT`. The package does not declare `.Process`, so the compiler refuses `std.sys.Process`
+/// and everything that needs it. It accepts `std.sys.ProcSys`, which starts programs directly, and
+/// declared C symbols, so the sources must hold neither.
+test "no source of the port can start a program" {
+    provide { std.sys.SystemFs } {
+        // `port/blood` runs the tests in `port/`.
+        let read: u64 = 0
+        for entry in std.sys.Fs.list(".")? {
+            if !entry.name.ends_with(".blood") || entry.name.ends_with("_tests.blood") { continue }
+            let source = std.bytes.to_str(std.sys.Fs.read(entry.name)?)?
+            for way in ["ProcSys", "sys.Process", ".Process", "sys.Host", "sys.run", "sys.spawn", "execve", "fork(", "extern ", "dlsym"] {
+                std.test.assert_eq("${entry.name} names $way", source.contains(way), false)
+            }
+            read += 1
+        }
+        assert read > 15
+        let package = std.bytes.to_str(std.sys.Fs.read("package.blood")?)?
+        assert package.contains("\n    caps: [.Fs, .Clock, .Random, .Env, .Stdio]\n") && package.contains("Ffi { symbols: [] }")
+    }
+}

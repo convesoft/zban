@@ -1,0 +1,90 @@
+/// RFC 3339 timestamps in UTC, to whole seconds, such as `2026-11-11T20:00:00Z`. The text of two
+/// timestamps sorts chronologically.
+namespace zban
+
+/// Parses `YYYY-MM-DDTHH:MM:SSZ`, rejecting every other form.
+pub fn parse_timestamp(value: str) -> Option<str> {
+    let form = "0000-00-00T00:00:00Z"
+    if value.len() != form.len() { return .None }
+    for i in 0..form.len() {
+        let matches = if form.byte(i) == '0' {
+            is_ascii_digit(value.byte(i))
+        } else {
+            value.byte(i) == form.byte(i)
+        }
+        if !matches { return .None }
+    }
+    let month = number_at(value, 5, 2)
+    let day = number_at(value, 8, 2)
+    // RFC 3339 allows a leap second.
+    let valid = month >= 1 && month <= 12 && day >= 1
+        && day <= days_in_month(number_at(value, 0, 4), month) && number_at(value, 11, 2) <= 23
+        && number_at(value, 14, 2) <= 59 && number_at(value, 17, 2) <= 60
+    if valid { .Some(value.clone()) } else { .None }
+}
+
+/// The time `seconds` after the Unix epoch.
+pub fn timestamp_from_unix(seconds: u64) -> str {
+    // Howard Hinnant's `civil_from_days`, with years that start in March.
+    let days = seconds / 86_400 + 719_468
+    let era = days / 146_097
+    let day_of_era = days % 146_097
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let march_month = (5 * day_of_year + 2) / 153
+    let day = day_of_year - (153 * march_month + 2) / 5 + 1
+    let month = if march_month < 10 { march_month + 3 } else { march_month - 9 }
+    let year = year_of_era + era * 400 + (if month <= 2 { 1 } else { 0 })
+    let text = ""
+    push_padded(mut text, year, 4)
+    text.push("-")
+    push_padded(mut text, month, 2)
+    text.push("-")
+    push_padded(mut text, day, 2)
+    text.push("T")
+    push_padded(mut text, seconds % 86_400 / 3600, 2)
+    text.push(":")
+    push_padded(mut text, seconds / 60 % 60, 2)
+    text.push(":")
+    push_padded(mut text, seconds % 60, 2)
+    text.push("Z")
+    text
+}
+
+/// The seconds from the Unix epoch to `timestamp`, which `parse_timestamp` accepted. Zero for
+/// earlier times.
+pub fn timestamp_to_unix(timestamp: str) -> u64 {
+    let year = number_at(timestamp, 0, 4)
+    let month = number_at(timestamp, 5, 2)
+    if year < 1970 { return 0 }
+    // Howard Hinnant's `days_from_civil`, with years that start in March.
+    let march_year = if month <= 2 { year - 1 } else { year }
+    let march_month = if month > 2 { month - 3 } else { month + 9 }
+    let day_of_year = (153 * march_month + 2) / 5 + number_at(timestamp, 8, 2) - 1
+    let days = march_year * 365 + march_year / 4 - march_year / 100 + march_year / 400 + day_of_year
+        - 719_468
+    days * 86_400 + number_at(timestamp, 11, 2) * 3600 + number_at(timestamp, 14, 2) * 60
+        + number_at(timestamp, 17, 2)
+}
+
+/// The number that `len` ASCII digits at byte `start` write.
+priv fn number_at(text: str, start: u64, len: u64) -> u64 {
+    let number: u64 = 0
+    for i in start..start + len { number = number * 10 + (text.byte(i) - '0').to_u64() }
+    number
+}
+
+priv fn days_in_month(year: u64, month: u64) -> u64 {
+    if month == 2 {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        return if leap { 29 } else { 28 }
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+/// Appends `number` with zeros in front up to `width` digits.
+priv fn push_padded(mut text: str, number: u64, width: u64) {
+    let digits = "$number"
+    for _ in digits.len()..width { text.push("0") }
+    text.push(digits)
+}

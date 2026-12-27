@@ -33,10 +33,33 @@ letters or digits. The six random characters after the hyphen use
 
 ## Editing the header
 
-Use plain YAML between `---` lines. Omit anchors, aliases, YAML tags, merge keys,
-and duplicate keys. zban drops YAML comments on rewrite. Leave one blank
-line before the Markdown body. Use LF line endings and UTC timestamps with
-whole seconds as in the example.
+The header is a small part of YAML between `---` lines. zban writes only these
+forms. The Blood version refuses any other form for the keys that zban knows and
+names the line in `zban check`. The Rust version also reads more of YAML.
+
+```yaml
+title: Plain text
+tags: [cli, docs]
+```
+
+```yaml
+title: "Quoted: with a colon, or [ at the start"
+tags:
+  - cli
+  - "docs"
+```
+
+Write each key on one line, starting in the first column. A list in brackets holds
+plain words only and no comment follows it. Indent the items of the other form alike.
+
+Quote a value that contains `: ` or ` #`, or starts with a character that has a
+meaning in YAML, such as `[`, `&`, `@` or a quote. Use each key once. Do not
+quote keys, indent the whole header, or spread a value over several lines
+(`|` and `>`). Text below a key that zban does not know may have any indented form.
+zban keeps it as it is and warns about the key.
+
+zban drops comments on rewrite. Leave one blank line before the Markdown body. Use
+LF line endings and UTC timestamps with whole seconds as in the example.
 
 Supply `title`, `status`, `type`, and `created_at`. Use a nonempty single-line
 title. Include `closed_at` only on closed issues. The CLI defaults to `todo`,

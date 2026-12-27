@@ -7,7 +7,7 @@ use std::process::Command;
 use crate::common::cli::{A, B, C, D, E, fixture};
 use crate::common::{
     archived, document, error_code, ids, issue, keys, ok, open, project, read, run_json_with,
-    stderr, stdout, temp_dir, write_files, zban,
+    stderr, stdout, temp_dir, write_files, zban, zban_bin,
 };
 use serde_json::Value;
 
@@ -63,10 +63,7 @@ fn body(root: &Path, path: &str) -> String {
 
 #[test]
 fn version_prints_the_package_version() {
-    let output = Command::new(env!("CARGO_BIN_EXE_zban"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let output = Command::new(zban_bin()).arg("--version").output().unwrap();
     assert!(output.status.success());
     assert_eq!(
         stdout(&output),

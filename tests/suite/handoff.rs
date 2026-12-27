@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use crate::common::mcp::Client;
 use crate::common::{
-    ok, run_json_with, shown, snapshot, stderr, stdout, write_files, zban, zban_with_input,
+    assert_time_since, ok, run_json_with, shown, snapshot, stderr, stdout, unix_now, write_files,
+    zban, zban_with_input,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use zban::Timestamp;
 
 const A: &str = "zb-aaaaaa";
 const B: &str = "zb-bbbbbb";
@@ -63,13 +63,12 @@ fn handoff_times(root: &Path) -> Vec<(String, Value)> {
 
 /// The time in the last `## Handoff (<time>)` heading of `text`, checked to
 /// lie between `before` and now. The callers compare the whole text.
-fn written_at(text: &str, before: &Timestamp) -> String {
+fn written_at(text: &str, before: u64) -> String {
     let (_, rest) = text
         .rsplit_once("\n## Handoff (")
         .expect("a timestamped heading");
     let time = &rest[..rest.find(")\n").unwrap()];
-    let parsed = Timestamp::parse(time).expect("an RFC 3339 time");
-    assert!(before <= &parsed && parsed <= Timestamp::now(), "{time}");
+    assert_time_since(time, before);
     time.to_owned()
 }
 
@@ -77,7 +76,7 @@ fn written_at(text: &str, before: &Timestamp) -> String {
 #[test]
 fn writes_replaces_and_removes_the_note() {
     let (_dir, root) = project("Intro.\n\n- [x] Step\n");
-    let before = Timestamp::now();
+    let before = unix_now();
 
     // Added to a body without one, after a blank line.
     let updated = ok(
@@ -91,7 +90,7 @@ fn writes_replaces_and_removes_the_note() {
     );
     assert_eq!(updated["id"], A);
     let text = read(&root);
-    let first = written_at(&text, &before);
+    let first = written_at(&text, before);
     assert_eq!(
         text,
         format!(
@@ -108,7 +107,7 @@ fn writes_replaces_and_removes_the_note() {
     let (status, value) = run_json_with(&root, &["update", A, "--handoff", "-"], Some(note));
     assert_eq!(status, 0, "{value}");
     let new = read(&root);
-    let second = written_at(&new, &before);
+    let second = written_at(&new, before);
     assert!(new.starts_with(&old[..start]), "{new}");
     assert!(new.ends_with(&old[end..]), "{new}");
     assert_eq!(
@@ -178,10 +177,10 @@ fn a_top_level_handoff_heading_does_not_start_a_note() {
     let (_dir, root) = project(body);
     assert_eq!(shown(&root, A)["handoff"], Value::Null);
 
-    let before = Timestamp::now();
+    let before = unix_now();
     ok(&root, &["update", A, "--handoff", "New"]);
     let text = read(&root);
-    let time = written_at(&text, &before);
+    let time = written_at(&text, before);
     assert_eq!(
         text,
         format!("{HEADER}\n{body}\n## Handoff ({time})\n\nNew\n")
@@ -199,10 +198,10 @@ fn a_top_level_handoff_heading_ends_the_previous_note() {
     let (_dir, root) = project(&format!("## Handoff\n\nOld\n\n{tail}"));
     assert_eq!(shown(&root, A)["handoff"]["text"], "Old\n");
 
-    let before = Timestamp::now();
+    let before = unix_now();
     ok(&root, &["update", A, "--handoff", "New"]);
     let text = read(&root);
-    let time = written_at(&text, &before);
+    let time = written_at(&text, before);
     assert_eq!(
         text,
         format!("{HEADER}\n## Handoff ({time})\n\nNew\n\n{tail}")
@@ -221,10 +220,10 @@ fn a_handoff_heading_in_a_fenced_code_block_is_ignored() {
     assert_eq!(shown(&root, A)["handoff"], Value::Null);
     assert_eq!(handoff_times(&root), [(A.to_owned(), Value::Null)]);
 
-    let before = Timestamp::now();
+    let before = unix_now();
     ok(&root, &["update", A, "--handoff", "New"]);
     let text = read(&root);
-    let time = written_at(&text, &before);
+    let time = written_at(&text, before);
     assert_eq!(
         text,
         format!("{HEADER}\n{example}\n## Handoff ({time})\n\nNew\n")
@@ -250,10 +249,10 @@ fn a_body_with_an_unclosed_fence_refuses_the_note() {
 
     // Once the body closes its fence, the note is written and read back.
     ok(&root, &["update", A, "--append", "```"]);
-    let before = Timestamp::now();
+    let before = unix_now();
     ok(&root, &["update", A, "--handoff", "New"]);
     let text = read(&root);
-    let time = written_at(&text, &before);
+    let time = written_at(&text, before);
     assert_eq!(
         text,
         format!("{HEADER}\n{body}\n```\n\n## Handoff ({time})\n\nNew\n")
@@ -290,10 +289,10 @@ Indented four columns outside a list item, a fence line opens no block:
     );
 
     // The note is replaced in place rather than appended a second time.
-    let before = Timestamp::now();
+    let before = unix_now();
     ok(&root, &["update", A, "--handoff", "New"]);
     let text = read(&root);
-    let time = written_at(&text, &before);
+    let time = written_at(&text, before);
     assert_eq!(
         text,
         format!("{HEADER}\n{before_note}## Handoff ({time})\n\nNew\n")

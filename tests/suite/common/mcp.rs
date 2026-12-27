@@ -1,7 +1,7 @@
-//! A minimal MCP client for the integration tests. It starts the real
-//! `zban mcp` and speaks the MCP stdio transport to it: JSON-RPC messages,
-//! one per line, after the `initialize` handshake. It also holds the fixture
-//! of the parity tests in `tests/suite/mcp.rs`, which compare both surfaces.
+//! A minimal MCP client for the integration tests. It starts `zban mcp` from
+//! the executable under test and speaks the MCP stdio transport to it:
+//! JSON-RPC messages, one per line, after the `initialize` handshake. It also
+//! holds the fixture of the parity tests in `tests/suite/mcp.rs`, which compare both surfaces.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,9 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{CONFIG, DEADLINE, exit_status_by, kill, stderr, temp_dir, write_files, zban};
+use super::{
+    CONFIG, DEADLINE, exit_status_by, kill, stderr, temp_dir, write_files, zban, zban_bin,
+};
 
 pub struct Client {
     child: Child,
@@ -43,7 +45,7 @@ pub struct Called {
 impl Client {
     /// Starts `zban [args] mcp` in `dir` and initializes the session.
     pub fn start(dir: &Path, args: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_zban"))
+        let mut child = Command::new(zban_bin())
             .current_dir(dir)
             .args(args)
             .arg("mcp")

@@ -1,0 +1,310 @@
+{
+  "file/anchor": {
+    "actual": "2004cc950887ac43",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/bad-escape": {
+    "actual": "c9b72c2af29ef9a4",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/bad-indent": {
+    "actual": "26fcc09de99d05b7",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/bad-mapping": {
+    "actual": "696a00375cffa47e",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/conflict-markers": {
+    "actual": "628640ae208d54d4",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/duplicate-key": {
+    "actual": "a28b07358de9e927",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/flow-tags": {
+    "actual": "b434511a947f3a87",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/folded": {
+    "actual": "c9f6b6a037503d2a",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/literal": {
+    "actual": "97410d163b0fae58",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/multiline-plain": {
+    "actual": "2d53dbf96c9a4745",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/scalar-header": {
+    "actual": "1fb6fdce080c9534",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/sequence-header": {
+    "actual": "1f23b52d14535c53",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/tab-indent": {
+    "actual": "e9ac9b3397fb41c7",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/tagged": {
+    "actual": "201265950694fe04",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/two-documents": {
+    "actual": "7339a045442e423b",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/unclosed-flow": {
+    "actual": "93a1e074972d066b",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/unclosed-quote": {
+    "actual": "bacdb38266b433ac",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "file/undefined-alias": {
+    "actual": "1e38af06a8bd2d2a",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "mcp/end-of-input": {
+    "actual": "80c71472fda43a5e",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-client-response": {
+    "actual": "9add73d870fb3ed4",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-duplicate-key": {
+    "actual": "b0c4290cd809a452",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-empty-lists": {
+    "actual": "b15b9e157e1d9905",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-malformed-line": {
+    "actual": "899c870195f5309b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-meta-null": {
+    "actual": "ee56162efc49d48c",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-null-arguments": {
+    "actual": "ee56162efc49d48c",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/odd-too-long-message": {
+    "actual": "e60a01fde3287e81",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/protocol-2024-11-05": {
+    "actual": "766f1ee0e407c51b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "mcp/protocol-2025-03-26": {
+    "actual": "766f1ee0e407c51b",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/file/anchor": {
+    "actual": "2004cc950887ac43",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/bad-escape": {
+    "actual": "c9b72c2af29ef9a4",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/bad-indent": {
+    "actual": "26fcc09de99d05b7",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/bad-mapping": {
+    "actual": "696a00375cffa47e",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/conflict-markers": {
+    "actual": "628640ae208d54d4",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/duplicate-key": {
+    "actual": "a28b07358de9e927",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/flow-tags": {
+    "actual": "b434511a947f3a87",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/folded": {
+    "actual": "c9f6b6a037503d2a",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/literal": {
+    "actual": "97410d163b0fae58",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/multiline-plain": {
+    "actual": "2d53dbf96c9a4745",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/scalar-header": {
+    "actual": "1fb6fdce080c9534",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/sequence-header": {
+    "actual": "1f23b52d14535c53",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/tab-indent": {
+    "actual": "e9ac9b3397fb41c7",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/tagged": {
+    "actual": "201265950694fe04",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/two-documents": {
+    "actual": "7339a045442e423b",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/unclosed-flow": {
+    "actual": "93a1e074972d066b",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/unclosed-quote": {
+    "actual": "bacdb38266b433ac",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/file/undefined-alias": {
+    "actual": "1e38af06a8bd2d2a",
+    "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
+  },
+  "wording/mcp/odd-client-response": {
+    "actual": "1b7d0681d2d5ed3d",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-duplicate-key": {
+    "actual": "176f55f526ca9142",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-empty-lists": {
+    "actual": "6ce357611859f610",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-malformed-line": {
+    "actual": "16465eb05055c6b0",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-meta-null": {
+    "actual": "1e937fee8c7ef6d7",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-null-arguments": {
+    "actual": "7a740b2cbf81228e",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/odd-too-long-message": {
+    "actual": "37193c21af385288",
+    "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
+  },
+  "wording/mcp/update-string-for-list": {
+    "actual": "a7c1085896e77b89",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/mcp/update-unknown-argument": {
+    "actual": "c0143d3e988706ab",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/mcp/update-unknown-method": {
+    "actual": "3fe11f941d220b3e",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/mcp/update-unknown-tool": {
+    "actual": "ccd66befb8423293",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/mcp/update-wrong-type": {
+    "actual": "5c80a50bfc479743",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/abbreviated-option": {
+    "actual": "2865549a42d3bc19",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/dash-title/json": {
+    "actual": "f53e518b9d79a829",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/dash-title/text": {
+    "actual": "6fb2a686ce66cf44",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/extra-argument/text": {
+    "actual": "95c70e035367218a",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/flag-value/json": {
+    "actual": "09c57a3ced5a3811",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/flag-value/text": {
+    "actual": "231cdfdbd7b6a8b2",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/json-after-separator": {
+    "actual": "f0f6c0395334c5ce",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/missing-id/text": {
+    "actual": "8f86a22e59951b98",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/missing-title/text": {
+    "actual": "b42a20b530a30759",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/missing-value/json": {
+    "actual": "b59e3f980da7e7cd",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/missing-value/text": {
+    "actual": "16ca6cd6c4efb27a",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/no-command/json": {
+    "actual": "5d35ae0b92e68e1c",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/parent-conflict/json": {
+    "actual": "ed2ce29c1613aa5b",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/parent-conflict/text": {
+    "actual": "8049d4f264e0c806",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/repeated-option/json": {
+    "actual": "4517724d678e5471",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/repeated-option/text": {
+    "actual": "99a673e3e57e8b77",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/replace-old-alone/text": {
+    "actual": "879f39eeb29e3a7f",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/unknown-command/text": {
+    "actual": "6ff1456a2ad01065",
+    "reason": "Other wording of a protocol or usage error."
+  },
+  "wording/usage/unknown-option/text": {
+    "actual": "9799de4e3239f602",
+    "reason": "Other wording of a protocol or usage error."
+  }
+}

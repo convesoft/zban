@@ -9,6 +9,7 @@ Start with [what zban is](product.mara.md) for the goals and limits of the tool.
 | [MCP server](mcp.mara.md) | Configure a client and select a project for each tool call |
 | [Using zban with agents](agents.mara.md) | Load the workflow guide and hand off work |
 | [Decisions and risks](decisions.mara.md) | Understand the tradeoffs and known limits |
+| [Port to Blood](blood-port.mara.md) | Judge the draft decisions of the trial port |
 
 Topic pages put user guidance first. The tables identify goals (`GOAL`),
 requirements (`REQ`), decisions (`ADR`), and risks (`RISK`). `Accepted` means

@@ -334,6 +334,7 @@ fn vocabulary_equals_the_code(guide: &str) {
 // @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_names_only_commands_and_options_that_exist() {
+    let (_dir, root) = empty_project();
     let commands = commands();
     let (mut invocations, mut options_checked) = (0, 0);
     for invocation in code_spans(&guide()) {
@@ -354,10 +355,11 @@ fn guide_names_only_commands_and_options_that_exist() {
             // Example values must be valid words; placeholders are uppercase.
             let value = value.filter(|value| value.starts_with(char::is_lowercase));
             if let Some(value) = value {
+                // `list` takes the same words and refuses any other.
                 let valid = match option.as_str() {
-                    "--status" => value.parse::<Status>().is_ok(),
-                    "--type" => value.parse::<IssueType>().is_ok(),
-                    "--priority" => value.parse::<Priority>().is_ok(),
+                    "--status" | "--type" | "--priority" => {
+                        zban(&root, &["list", &option, &value]).status.success()
+                    }
                     _ => true,
                 };
                 assert!(valid, "`{invocation}` gives {option} the invalid {value:?}");

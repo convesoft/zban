@@ -1,0 +1,269 @@
+/// The pure steps of `update`, without a file system, so that their results are cached. The
+/// messages and the order of faults are those of the Rust version.
+namespace zban
+
+priv const AT: str = "2026-11-12T18:40:00Z"
+
+/// An issue file. `name` starts with `archive/` for an archived one, and `fields` holds header
+/// lines after `status`.
+priv fn raw_issue(name: str, status: str, fields: str, body: str) -> RawFile {
+    let gap = if body.is_empty() { "" } else { "\n" }
+    let kind = if fields.contains("type: ") { "" } else { "type: task\n" }
+    let text = "---\ntitle: T\nstatus: $status\n$kind${fields}created_at: 2026-01-01T00:00:00Z\n---\n$gap$body"
+    if status == "done" || status == "cancelled" {
+        text = text.replace("00Z\n---", "00Z\nclosed_at: 2026-02-01T00:00:00Z\n---")
+    }
+    raw_text(name, text)
+}
+
+priv fn raw_text(name: str, text: str) -> RawFile {
+    RawFile {
+        path: "/p/.zban/$name.md"
+        archived: name.starts_with("archive/")
+        bytes: std.bytes.of_str(text)
+        unreadable: .None
+    }
+}
+
+/// An epic with an open child, a blocked task, a closed issue and a damaged file.
+priv fn small_project() -> Graph {
+    read_graph("zb", [
+        raw_issue("zb-aaaaaa", "todo", "tags: [cli]\n", "- [x] One\n- [ ] Two\n"),
+        raw_issue("zb-bbbbbb", "todo", "parent: zb-eeeeee\nblocked_by: [zb-aaaaaa]\n", ""),
+        raw_issue("zb-cccccc", "in-progress", "related: [zb-aaaaaa]\n", ""),
+        raw_text("zb-dddddd", "damaged"),
+        raw_issue("zb-eeeeee", "todo", "type: epic\n", ""),
+        raw_issue("archive/zb-ffffff", "done", "", ""),
+        raw_issue("zb-gggggg", "todo", "", ""),
+        raw_issue("archive/zb-gggggg", "done", "", ""),
+    ])
+}
+
+/// What an update writes: a line for each file with its place and text, or the error.
+priv fn planned(graph: Graph, request: UpdateRequest) -> str {
+    let changes = try {
+        plan_update("zb", graph, request.check("zb", .Cli)?, AT)?
+    } catch { e => return "${e.code.as_str()}: ${e.message}" }
+    let lines = ""
+    for change in changes {
+        let place = if change.archive { "archive" } else { "open" }
+        lines.push("${change.file.path} -> $place\n${std.bytes.to_str(change.bytes) ?? "?"}")
+    }
+    lines
+}
+
+/// The reasons why issue `id` is not ready, or the error, once `request` is written.
+priv fn reasons_after(files: Vec<RawFile>, request: UpdateRequest, id: str) -> str {
+    let graph = read_graph("zb", files.clone())
+    try {
+        let changes = plan_update("zb", graph, request.check("zb", .Cli)?, AT)?
+        let paths = [change.file.path.clone() for change in changes]
+        let written: Vec<RawFile> = []
+        for change in changes {
+            written.push(RawFile { path: change.file.path.clone(), archived: change.archive, bytes: change.bytes.clone(), unreadable: .None })
+        }
+        let view = IssueView.of(with_written("zb", graph, paths, written), id)?
+        assert view.ready == view.not_ready.is_empty()
+        std.text.join(view.not_ready, " ")
+    } catch { e => "${e.code.as_str()}: ${e.message}" }
+}
+
+test "faults are reported in the order of the Rust version" {
+    // Each request keeps the faults of the ones after it.
+    let request = UpdateRequest {
+        id: "nonsense", title: .Some(""), status: .Some("nope"), issue_type: .Some("nope"), priority: .Some("nope")
+        add_tags: ["Bad", "x"], remove_tags: ["Worse", "x"], parent: .Some("p"), no_parent: true
+        add_blocked_by: ["b1", "zb-aaaaaa"], remove_blocked_by: ["b2", "ZB-AAAAAA"], add_related: ["r1"]
+        remove_related: ["r2"], discovered_from: .Some("d"), no_discovered_from: true, handoff: .Some(""), no_handoff: true
+        replace_old: ["a"]
+    }
+    let want: [str; 21] = [
+        "usage: give each --replace-old exactly one --replace-new, in the same order",
+        "usage: `parent` and `no_parent` exclude each other",
+        "usage: `discovered_from` and `no_discovered_from` exclude each other",
+        "usage: `handoff` and `no_handoff` exclude each other",
+        "invalid_value: `title` must be a non-empty single line",
+        "invalid_value: invalid status \"nope\": use one of draft, todo, in-progress, done, cancelled",
+        "invalid_value: invalid type \"nope\": use one of epic, feature, bug, task",
+        "invalid_value: invalid priority \"nope\": use one of critical, high, normal, low, deferred",
+        "invalid_value: invalid tag \"Bad\": use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter",
+        "invalid_value: invalid tag \"Worse\": use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter",
+        "invalid_reference: `parent` names \"p\", which is not an issue ID with prefix `zb`",
+        "invalid_reference: `blocked_by` names \"b1\", which is not an issue ID with prefix `zb`",
+        "invalid_reference: `blocked_by` names \"b2\", which is not an issue ID with prefix `zb`",
+        "invalid_reference: `related` names \"r1\", which is not an issue ID with prefix `zb`",
+        "invalid_reference: `related` names \"r2\", which is not an issue ID with prefix `zb`",
+        "invalid_reference: `discovered_from` names \"d\", which is not an issue ID with prefix `zb`",
+        "not_found: issue \"nonsense\" does not exist: IDs look like zb-a1b2c3",
+        "usage: the tag x is both added and removed",
+        "usage: the blocker zb-aaaaaa is both added and removed",
+        "not_found: issue zb-zzzzzz does not exist in this project; it may exist on another branch or worktree",
+        "usage: the handoff text must not be empty; remove the note instead",
+    ]
+    for i in 0..want.len() {
+        assert planned(small_project(), request) == want[i]
+        // Repairs the fault just reported.
+        match i {
+            0 => request.replace_old = []
+            1 => request.no_parent = false
+            2 => request.no_discovered_from = false
+            3 => request.no_handoff = false
+            4 => request.title = .None
+            5 => request.status = .None
+            6 => request.issue_type = .None
+            7 => request.priority = .None
+            8 => request.add_tags = ["x"]
+            9 => request.remove_tags = ["x"]
+            10 => request.parent = .None
+            11 => request.add_blocked_by = ["zb-aaaaaa"]
+            12 => request.remove_blocked_by = ["ZB-AAAAAA"]
+            13 => request.add_related = []
+            14 => request.remove_related = []
+            15 => request.discovered_from = .None
+            16 => request.id = "zb-zzzzzz"
+            17 => request.remove_tags = []
+            18 => request.remove_blocked_by = []
+            19 => request.id = "ZB-AAAAAA"
+            _ => {}
+        }
+    }
+}
+
+test "after loading, the body comes first, then the relations and the closing rules" {
+    let request = UpdateRequest {
+        id: "zb-aaaaaa", status: .Some("done"), parent: .Some("zb-zzzzzz"), remove_related: ["zb-dddddd"]
+        replace_old: ["None"], replace_new: ["x"]
+    }
+    assert planned(small_project(), request) == "text_not_found: the body does not contain \"None\""
+    request.replace_old = ["One"]
+    assert planned(small_project(), request) == "invalid_reference: `parent` names zb-zzzzzz, which does not exist"
+    request.parent = .None
+    assert planned(small_project(), request).starts_with("unreadable: /p/.zban/zb-dddddd.md cannot be read: no frontmatter")
+    request.remove_related = []
+    assert planned(small_project(), request)
+        == "unchecked_items: zb-aaaaaa has 1 unchecked task item; check them first, or force setting done"
+}
+
+test "a named issue must be readable and unique" {
+    assert planned(small_project(), UpdateRequest { id: "zb-gggggg" })
+        == "ambiguous_id: zb-gggggg names a file in both .zban/ and .zban/archive/; remove one and run `zban check`"
+    assert planned(small_project(), UpdateRequest { id: "zb-dddddd" }).ends_with("; fix it by hand first")
+}
+
+test "an update without effect writes nothing" {
+    assert planned(small_project(), UpdateRequest { id: "zb-aaaaaa", status: .Some("todo"), add_tags: ["cli"], add_related: ["zb-cccccc"] }) == ""
+}
+
+test "closing archives the file and reopening brings it back" {
+    let closed = planned(small_project(), UpdateRequest { id: "zb-aaaaaa", status: .Some("cancelled") })
+    assert closed.starts_with("/p/.zban/zb-aaaaaa.md -> archive\n") && closed.contains("closed_at: $AT\n")
+    let reopened = planned(small_project(), UpdateRequest { id: "zb-ffffff", status: .Some("todo") })
+    assert reopened.starts_with("/p/.zban/archive/zb-ffffff.md -> open\n") && !reopened.contains("closed_at")
+    let still_closed = planned(small_project(), UpdateRequest { id: "zb-ffffff", status: .Some("cancelled") })
+    assert still_closed.contains(" -> archive\n") && still_closed.contains("closed_at: 2026-02-01T00:00:00Z\n")
+}
+
+test "a misplaced file moves only when it opens or closes" {
+    let misplaced = read_graph("zb", [raw_issue("archive/zb-aaaaaa", "todo", "", "")])
+    assert planned(misplaced, UpdateRequest { id: "zb-aaaaaa", add_tags: ["x"] }).contains(" -> archive\n")
+    assert planned(misplaced, UpdateRequest { id: "zb-aaaaaa", status: .Some("done") }).contains(" -> archive\n")
+}
+
+test "open children block closing unless it is forced" {
+    let request = UpdateRequest { id: "zb-eeeeee", status: .Some("cancelled") }
+    assert planned(small_project(), request)
+        == "open_children: zb-eeeeee has open children: zb-bbbbbb; close or cancel each child first, or force setting cancelled"
+    request.force = true
+    assert planned(small_project(), request).contains(" -> archive\n")
+}
+
+test "body edits apply in a fixed order" {
+    let request = UpdateRequest {
+        id: "zb-aaaaaa", body: .Some("New body"), replace_old: ["New", "Newer"], replace_new: ["Newer", "Newest"]
+        append: .Some("Tail"), handoff: .Some("- Note")
+    }
+    assert planned(small_project(), request).ends_with("---\n\nNewest body\n\nTail\n\n## Handoff ($AT)\n\n- Note\n")
+}
+
+test "a text to replace must occur exactly once" {
+    assert replace_once("a b c", "b", "x")? == "a x c"
+    assert replace_once("é", "é", "")? == ""
+    assert (try replace_once("a", "", "x")) is .Err(e) && e.code == .Usage
+    assert (try replace_once("a", "b", "x")) is .Err(e) && e.code == .TextNotFound
+    let twice: [(str, str); 3] = [("aaa", "aa"), ("ééé", "éé"), ("a b a", "a")]
+    for row in twice { assert (try replace_once(row.0, row.1, "x")) is .Err(e) && e.code == .TextAmbiguous }
+}
+
+test "removing a related link writes the issue that stores it" {
+    let written = planned(small_project(), UpdateRequest { id: "zb-aaaaaa", remove_related: ["zb-cccccc"] })
+    assert written.starts_with("/p/.zban/zb-cccccc.md -> open\n") && !written.contains("related")
+    assert planned(small_project(), UpdateRequest { id: "zb-aaaaaa", remove_related: ["zb-zzzzzz"] }) == ""
+    // A link to a damaged issue goes when this issue stores it.
+    let linked = read_graph("zb", [raw_issue("zb-aaaaaa", "todo", "related: [zb-dddddd]\n", ""), raw_text("zb-dddddd", "")])
+    assert !planned(linked, UpdateRequest { id: "zb-aaaaaa", remove_related: ["zb-dddddd"] }).contains("related")
+}
+
+priv fn blocked_by_result(target: str) -> str {
+    planned(small_project(), UpdateRequest { id: "zb-aaaaaa", add_blocked_by: [target.clone()] })
+}
+
+test "added references must name another readable issue" {
+    assert blocked_by_result("zb-aaaaaa") == "invalid_reference: `blocked_by` names zb-aaaaaa, the issue itself"
+    assert blocked_by_result("zb-zzzzzz") == "invalid_reference: `blocked_by` names zb-zzzzzz, which does not exist"
+    assert blocked_by_result("zb-dddddd").starts_with("unreadable: ")
+    assert blocked_by_result("zb-gggggg").starts_with("ambiguous_id: ")
+    assert blocked_by_result("zb-bbbbbb")
+        == "cycle: `blocked_by` zb-bbbbbb would form a cycle through `parent` and `blocked_by`: zb-aaaaaa -> zb-bbbbbb -> zb-aaaaaa"
+}
+
+test "references already stored do not block other changes" {
+    let graph = read_graph("zb", [raw_issue("zb-aaaaaa", "todo", "parent: zb-aaaaaa\nblocked_by: [zb-zzzzzz]\n", "")])
+    assert planned(graph, UpdateRequest { id: "zb-aaaaaa", priority: .Some("low") }).contains("priority: low\n")
+}
+
+test "a cycle is reported along a shortest path" {
+    let graph = read_graph("zb", [
+        raw_issue("zb-aaaaaa", "todo", "", ""),
+        raw_issue("zb-bbbbbb", "todo", "blocked_by: [zb-cccccc, zb-dddddd]\n", ""),
+        raw_issue("zb-cccccc", "todo", "blocked_by: [zb-eeeeee]\n", ""),
+        raw_issue("zb-dddddd", "todo", "parent: zb-aaaaaa\n", ""),
+        raw_issue("zb-eeeeee", "todo", "blocked_by: [zb-aaaaaa]\n", ""),
+    ])
+    assert planned(graph, UpdateRequest { id: "zb-aaaaaa", parent: .Some("zb-bbbbbb") })
+        == "cycle: `parent` zb-bbbbbb would form a cycle through `parent` and `blocked_by`: zb-aaaaaa -> zb-bbbbbb -> zb-dddddd -> zb-aaaaaa"
+}
+
+test "no issue may become blocked by its own ancestor" {
+    let graph = read_graph("zb", [
+        raw_issue("zb-aaaaaa", "todo", "type: epic\n", ""),
+        raw_issue("zb-bbbbbb", "todo", "type: epic\n", ""),
+        raw_issue("zb-cccccc", "todo", "parent: zb-bbbbbb\nblocked_by: [zb-aaaaaa]\n", ""),
+        raw_issue("zb-dddddd", "todo", "parent: zb-aaaaaa\n", ""),
+    ])
+    assert planned(graph, UpdateRequest { id: "zb-bbbbbb", parent: .Some("zb-aaaaaa") })
+        == "cycle: zb-cccccc would be blocked by zb-aaaaaa, one of its own ancestors, which cannot close before it"
+    assert planned(graph, UpdateRequest { id: "zb-dddddd", add_blocked_by: ["zb-aaaaaa"] })
+        == "cycle: zb-dddddd would be blocked by zb-aaaaaa, one of its own ancestors, which cannot close before it"
+}
+
+test "readiness lists every reason in a fixed order" {
+    let files: Vec<RawFile> = [
+        raw_issue("zb-aaaaaa", "draft", "type: epic\nblocked_by: [zb-zzzzzz]\n", ""),
+        raw_issue("zb-bbbbbb", "done", "type: epic\nparent: zb-aaaaaa\n", ""),
+        raw_issue("zb-cccccc", "in-progress", "type: epic\nparent: zb-bbbbbb\nblocked_by: [zb-bbbbbb, zb-dddddd]\n", ""),
+        raw_issue("zb-dddddd", "todo", "", ""),
+    ]
+    let nothing = UpdateRequest { id: "zb-dddddd" }
+    assert reasons_after(files, nothing, "zb-cccccc")
+        == "status epic blocked_by:zb-dddddd ancestor_closed:zb-bbbbbb ancestor_blocked:zb-aaaaaa ancestor_draft:zb-aaaaaa"
+    assert reasons_after(files, nothing, "zb-dddddd") == ""
+    // The result shows the state after the write.
+    let close = UpdateRequest { id: "zb-dddddd", status: .Some("done") }
+    assert reasons_after(files, close, "zb-dddddd") == "status"
+    assert !reasons_after(files, close, "zb-cccccc").contains("blocked_by")
+}
+
+test "the document has the keys and the order of the Rust version" {
+    let view = IssueView.of(small_project(), "zb-eeeeee")?
+    assert std.json.encode(view) == r#"{"id":"zb-eeeeee","title":"T","status":"todo","type":"epic","priority":"normal","tags":[],"parent":null,"blocked_by":[],"related":[],"discovered_from":null,"created_at":"2026-01-01T00:00:00Z","closed_at":null,"path":"/p/.zban/zb-eeeeee.md","checklist":{"checked":0,"total":0},"child_counts":{"closed":0,"total":1},"ready":false,"not_ready":["epic"]}"#
+}

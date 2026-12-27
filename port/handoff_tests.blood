@@ -1,0 +1,98 @@
+namespace zban
+
+priv const NOTED: str = "2026-11-12T18:40:00Z"
+
+priv fn handoff_code(move result: Result<str, Error>) -> str {
+    if result is .Err(error) { error.code.as_str() } else { "ok" }
+}
+
+test "atx headings" {
+    let rows: [(str, u64, str); 7] = [
+        ("# Title", 1, "Title"), ("## Handoff (x)  ", 2, "Handoff (x)"), ("   ##\tTabbed", 2, "Tabbed"),
+        ("##", 2, ""), ("###### Six", 6, "Six"), ("## C#", 2, "C#"), ("#\u{a0} a\u{a0}", 0, ""),
+    ]
+    for row in rows {
+        let found = headings(row.0)
+        assert if row.1 == 0 { found.is_empty() } else { found.len() == 1 && found[0].level == row.1 && found[0].text == row.2 }
+    }
+    let others: [str; 6] = ["####### Seven", "##Handoff", "    ## Indented code", "\t## Tab", "- ## In a list", ""]
+    for line in others { assert headings(line).is_empty() }
+    assert headings("# \u{a0}a\u{a0}")[0].text == "a"
+}
+
+test "headings outside fences carry their offsets" {
+    let found = headings("# a\r\n```\n# in\n```\n# bc\n# d\r")
+    assert found.len() == 3
+    assert found[0].start == 0 && found[0].end == 3
+    assert found[1].start == 18 && found[1].end == 22
+    assert found[2].start == 23 && found[2].end == 26
+}
+
+test "unclosed fences are detected" {
+    assert !ends_in_fence("a\n```\nb\n```\n")
+    assert ends_in_fence("a\n```\nb\n")
+    assert ends_in_fence("~~~~\n~~~\n")
+    assert !ends_in_fence("")
+}
+
+test "a handoff is the first section up to the next heading" {
+    let body = "Intro\n\n## Handoff (2026-11-12T18:00:00Z)\n\n- Next: parse\n\n### Detail\n\n```\n## Not a heading\n```\n\n## Notes\n\nKept.\n"
+    assert Handoff.of(body) == .Some(Handoff {
+        written_at: .Some("2026-11-12T18:00:00Z")
+        text: "- Next: parse\n\n### Detail\n\n```\n## Not a heading\n```\n"
+    })
+    assert Handoff.of("## Handoff\nNow.") == .Some(Handoff { written_at: .None, text: "Now.\n" })
+    assert Handoff.of("## Handoff\n") == .Some(Handoff { written_at: .None, text: "" })
+}
+
+test "only handoff headings outside fences count" {
+    let bodies: [str; 7] = [
+        "```\n## Handoff\n```\n", "### Handoff\n", "## Handoff notes\n", "## Handoff (yesterday)\n",
+        "## Handoff (2026-11-12)\n", "##Handoff\n", "    ## Handoff\n",
+    ]
+    for body in bodies { assert Handoff.of(body).is_none() }
+    assert Handoff.of("  ## Handoff  \n").is_some()
+    assert Handoff.of("# Title\n## Handoff\r\nx\r\n").is_some()
+}
+
+test "writing a handoff appends or replaces in place" {
+    let note = "## Handoff ($NOTED)\n\n"
+    assert write_handoff("Intro\n\n\n", "Next.\n\n", NOTED)? == "Intro\n\n${note}Next.\n"
+    assert write_handoff("", "Next.", NOTED)? == "${note}Next.\n"
+    assert write_handoff("Intro\n\n## Handoff\nOld\n\n\n## Notes\n\nKept.\n", "New", NOTED)?
+        == "Intro\n\n${note}New\n\n## Notes\n\nKept.\n"
+    assert write_handoff("Intro\n\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n", "New", NOTED)?
+        == "Intro\n\n${note}New\n"
+    // Blank lines before the text are kept and do not count as read.
+    assert write_handoff("", "\n\nNew\r\n", NOTED)? == "$note\n\nNew\n"
+}
+
+test "removing a handoff drops the section" {
+    assert remove_handoff("Intro\n\n## Handoff\nOld\n\n## Notes\n\nKept.\n")? == "Intro\n\n## Notes\n\nKept.\n"
+    assert remove_handoff("Intro\n\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n")? == "Intro\n"
+    assert remove_handoff("## Handoff\n\nOld\n")? == ""
+    assert remove_handoff("Intro\n")? == "Intro\n"
+}
+
+test "handoff text that would move the section end is rejected" {
+    let texts: [str; 4] = ["a\n## Next\n", "# Title\n", "a\n  ##\n", "```\n## Fenced\n"]
+    for text in texts { assert handoff_code(try write_handoff("", text, NOTED)) == "invalid_handoff" }
+    assert handoff_code(try write_handoff("", "```\n## Fenced\n```\n### Detail\n", NOTED)) == "ok"
+    assert handoff_code(try write_handoff("", "\n\n", NOTED)) == "usage"
+}
+
+test "a handoff that would not read back is rejected" {
+    let bodies: [str; 3] = ["Intro\n\n```sh\necho\n", "```\n## Handoff\n", "~~~\n"]
+    for body in bodies { assert handoff_code(try write_handoff(body, "New", NOTED)) == "invalid_handoff" }
+    // Balanced on its own, but it closes the body's fence and then shows another handoff heading.
+    let text = "```\n## Handoff\n```\n"
+    assert handoff_code(try write_handoff("", text, NOTED)) == "ok"
+    assert handoff_code(try write_handoff("```\n", text, NOTED)) == "invalid_handoff"
+}
+
+test "several handoff sections make both edits fail" {
+    let body = "## Handoff\n\nOne\n\n## Handoff (2026-01-01T00:00:00Z)\n\nTwo\n"
+    assert handoff_code(try write_handoff(body, "Three", NOTED)) == "invalid_handoff"
+    assert handoff_code(try remove_handoff(body)) == "invalid_handoff"
+    assert Handoff.of(body) is .Some(note) && note.text == "One\n"
+}

@@ -1,0 +1,41 @@
+namespace zban
+
+/// Removes the marker on each sleep if it names a path under `below`, as a test script does.
+priv layer ResumingClock(move marker: str, move below: str): std.sys.Clock needs { std.sys.Fs, std.sys.Clock } {
+    fn sleep(_d: std.time.Duration) {
+        if text_at(marker).starts_with(below) { let _ = try std.sys.Fs.remove(marker) }
+    }
+    ..
+}
+
+test "Pause.Dir publishes the path and waits until the marker is removed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("/pause")?
+        provide { ResumingClock("/pause/paused", "/p/.zban/a.md"), Pause.Dir("/pause") } {
+            Pause.at("/p/.zban/a.md")?
+        }
+        assert std.sys.Fs.list("/pause")?.is_empty()
+    }
+}
+
+test "Pause.Dir reports a marker it cannot publish" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        provide { Pause.Dir("/none") } {
+            let paused = try Pause.at("/p/.zban/a.md")
+            assert paused is .Err(e) && e.code == .Io
+                && e.message == "/none/paused: No such file or directory (os error 2)"
+        }
+    }
+}
+
+test "an update continues after each pause" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom } {
+        let project = sample()?
+        std.sys.Fs.make_dir_all("/pause")?
+        provide { ResumingClock("/pause/paused", "$HOME/"), Pause.Dir("/pause") } {
+            assert update_result(project, batch()).ends_with("$HOME/c.md new c")
+        }
+        assert state()? == NEW
+        assert std.sys.Fs.list("/pause")?.is_empty()
+    }
+}
