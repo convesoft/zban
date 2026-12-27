@@ -27,6 +27,7 @@ const unlocked = (text) => text.replace(/^.*let lock = .*\n.*\n/, '');
 
 /** The guard, the text in port/files.blood that is it, and what replaces that text. */
 const GUARDS = [
+  ['load: a linked archive is refused', '        refuse_linked_archive(project)?\n', ''],
   ['stage: the content is synced before it gets its name', 'std.sys.Fs.sync(fd, .Stable)?', ''],
   ['stage: a new file never opens an existing one', '.CreateNew, NEW_FILE_MODE', '.Truncate, NEW_FILE_MODE'],
   ['stage: a failed write leaves no temporary file', 'errdefer { let _ = try std.sys.Fs.remove(path) }', ''],
