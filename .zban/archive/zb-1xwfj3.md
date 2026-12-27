@@ -27,3 +27,5 @@ The user chose to refuse a linked archive on 2026-12-27. The port checks it befo
 Checks: `port/blood test`, `reference/guards.mjs` for the new guard, `verify:cli` with four new cases, the Rust suite on the port, `test`, `check` and `check:assumptions`. CI on the pull request covers ARM and macOS.
 
 Ruled out: refusing only writes, because `list` would show the issues of another project as this one's.
+
+Ruled out as well: finding the link with `read_link`. Blood reports an error for a target that is not UTF-8, and Linux still follows such a link. The port asks for the kind of the entry instead and refuses an archive that it cannot examine.

@@ -5,7 +5,14 @@ name: Blood trial
 
 on:
   pull_request:
-    paths: [port/**, reference/**, tests/**, .github/workflows/blood-trial.yml]
+    paths:
+      - port/**
+      - reference/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/blood-trial.yml
 
 permissions:
   contents: read

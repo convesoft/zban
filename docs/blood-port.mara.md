@@ -107,7 +107,7 @@ Rejected: recorded snapshots, which could be refreshed from the port. Rejected: 
 | Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
 | Justifies | [REQ-ONE-FILE](issues.mara.md#01M764FJ3ZF9DQZ05TX19YZKPY) |
 
-When `.zban/archive` is a symbolic link, every operation that reads issues fails with `io` and changes nothing. The link could lead to the archive of another project, for example in a repository that someone cloned, and `delete` and `check --fix` would then delete the files of that project. The Rust version follows the link.
+When `.zban/archive` is a symbolic link, every operation that reads issues fails with `io` and changes nothing. The same goes for an archive whose kind cannot be read. The link could lead to the archive of another project, for example in a repository that someone cloned, and `delete` and `check --fix` would then delete the files of that project. The Rust version follows the link.
 
 A linked `.zban/` stays allowed, because it leads to one complete project, such as a backlog that several checkouts share.
 

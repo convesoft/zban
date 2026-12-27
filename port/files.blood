@@ -748,11 +748,15 @@ priv fn is_temporary_file(entry: Listed) -> bool {
 }
 
 /// Fails if the archive is a symbolic link, because its files could belong to another project.
-/// Reading the link also finds one whose name differs only in case where the file system ignores that.
+/// Asking for the path also finds a link whose name differs only in case where the file system
+/// ignores that. An archive that cannot be examined is refused as well.
 priv fn refuse_linked_archive(project: Project) needs { std.sys.Fs } fails { Error } {
     let archive = project.archive_dir()
-    if (try std.sys.Fs.read_link(archive)) is .Ok(_) {
-        fail Error.new(.Io, "$archive is a symbolic link, which could lead to the files of another project; replace it with a directory")
+    match try std.sys.Fs.lstat(archive) {
+        .Ok(stat) => if stat.kind is .Symlink {
+            fail Error.new(.Io, "$archive is a symbolic link, which could lead to the files of another project; replace it with a directory")
+        }
+        .Err(e) => if !(e.kind is .NotFound) { fail Error.io(archive, e.kind) }
     }
 }
 
