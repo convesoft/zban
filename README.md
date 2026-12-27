@@ -69,9 +69,9 @@ From version 2.0.0, a small install script puts the native program for your plat
 place of the command, so zban starts without Node. The options above allow this script. If
 your package manager blocks it, `zban` only prints how to allow it and exits with 127.
 
-- **Update from an earlier version:** run the command for a new installation again. If mise
-  already installed 2.0.0 or later without the option, then also run
-  `mise install -f npm:@convesoft/zban`.
+- **Update from an earlier version:** run the command for a new installation again. With mise,
+  then also run `mise upgrade npm:@convesoft/zban`. If mise already installed 2.0.0 or later
+  without the option, run `mise install -f npm:@convesoft/zban` instead.
 - **npm 12:** each update with npm needs `--allow-scripts` again. If `npx` ran once without
   the option, it keeps the blocked copy. Delete it with
   `rm -rf "$(npm config get cache)/_npx"`, which only empties the cache of `npx`.
