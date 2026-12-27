@@ -1,0 +1,13 @@
+/// What the tests of writes, relations and files share.
+namespace suite.writes
+
+/// The text of the file at the absolute `path`, such as one that zban reports.
+pub fn read_path(path: str) -> str needs { suite.World } fails { suite.Broken } {
+    let dir = std.path.parent(path) ?? "/"
+    suite.read(dir, path.replace("$dir/", ""))?
+}
+
+/// Checks that no temporary file of a write is left in `dir`.
+pub fn assert_no_temporary_files(dir: str) needs { suite.World } fails { suite.Broken } {
+    for name in suite.names(dir)? { std.test.assert_msg(!name.ends_with(".tmp"), "$dir/$name is left") }
+}

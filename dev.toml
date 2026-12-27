@@ -8,7 +8,7 @@ run = [
 ]
 
 [doctor]
-programs = ["blood", "cargo", "cargo-nextest", "clang", "hyperfine", "ld.lld", "node", "pnpm", "rustup", "tar", "zban"]
+programs = ["blood", "cargo", "clang", "hyperfine", "ld.lld", "node", "pnpm", "rustup", "tar", "zban"]
 
 # Debug builds, tests and checks take seconds, so they do not wait in the queue. .berth.toml
 # exempts the same commands when they are called directly.

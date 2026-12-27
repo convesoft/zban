@@ -71,4 +71,4 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           scripts/blood build --target "$TARGET" zban.debug.main -o "out/zban-debug-$TARGET"
-          ZBAN_BIN="$PWD/src/out/zban-debug-$TARGET" scripts/test.sh --no-fail-fast
+          ZBAN_BIN="$PWD/src/out/zban-debug-$TARGET" scripts/test.sh

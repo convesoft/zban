@@ -1,0 +1,161 @@
+/// What `zban init` and `zban update` leave in the files of a project, through the real binary.
+namespace suite.issue_files
+
+/// Each line of `text` that is not empty, indented by two spaces.
+priv fn indented(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        if !line.is_empty() { out.push("  $line") }
+        out.push("\n")
+    }
+    out
+}
+
+/// Unknown entries holding block scalars. `zban check` accepts each file with a flush header, and a
+/// status update writes every unknown entry back as it was read, with a comment below it. The same
+/// header indented is refused as `unreadable` and its file keeps its bytes (`ADR-BLOOD-DEPENDENCIES`).
+// @mara verifies REQ-PRESERVE-CONTENT
+test "unknown_block_scalars_survive_an_update_and_indented_headers_are_refused" {
+    provide { std.sys.Host } {
+        // Unknown entries written before `status:` and after `created_at:`, and how the update writes
+        // them back.
+        let cases: Vec<(str, str, str)> = [
+            ("notes: |\n  line one\n  line two\n", "", "notes: |\n  line one\n  line two\n"),
+            ("summary: >\n  folded\n  text\n# about the status\n", "", "summary: >\n  folded\n  text\n# about the status\n"),
+            ("notes: |-\n  stripped\n\n", "", "notes: |-\n  stripped\n\n"),
+            ("notes: |+\n  kept\n\n", "", "notes: |+\n  kept\n\n"),
+            ("empty: |\n", "", "empty: |\n"),
+            ("extra:\n  nested: |\n    text\n", "", "extra:\n  nested: |\n    text\n"),
+            ("", "notes: |\n  last\n", "notes: |\n  last\n"),
+            ("", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n"),
+        ]
+        let id = "zb-aaaaaa"
+        let update = ["update", id.clone(), "--status", "in-progress"]
+        for (before, after, unknown) in cases {
+            let header = "title: Block scalars\n${before}status: todo\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n$after"
+
+            let flush = "---\n$header---\n\nBody\n"
+            let dir = suite.project([(suite.open(id), flush.clone())])?
+            defer dir.close_quiet()
+            let root = dir.path()
+            std.test.assert_msg(suite.check_json(root, [])?.0 == 0, flush)
+            let _ = suite.ok(root, update)?
+            std.test.assert_eq_str(
+                flush, suite.read(root, suite.open(id))?,
+                "---\ntitle: Block scalars\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n$unknown---\n\nBody\n",
+            )
+            std.test.assert_msg(suite.check_json(root, [])?.0 == 0, flush)
+
+            let refused = "---\n${indented(header)}---\n\nBody\n"
+            let dir = suite.project([(suite.open(id), refused.clone())])?
+            defer dir.close_quiet()
+            let root = dir.path()
+            let unchanged = suite.snapshot(root, [])?
+            std.test.assert_eq_str(refused, suite.error_code(root, update)?, "unreadable")
+            std.test.assert_eq(refused, suite.snapshot(root, [])?, unchanged)
+        }
+    }
+}
+
+/// Runs of `zban update` racing on one issue: a run whose file another run replaced after its read
+/// fails with `conflict` and writes nothing, so the other change survives.
+// @mara verifies REQ-NO-LOST-UPDATES
+test "update_fails_with_conflict_when_another_run_replaced_the_file" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let id = suite.get_str(suite.ok(root, ["create", "Raced"])?, "id")?
+
+        let runs = suite.racing_updates(root, id)?
+        let body = suite.get_str(suite.shown(root, id)?, "body")?
+        let failed: u64 = 0
+        let is_last_kept = false
+        for (line, output) in runs {
+            if suite.json_error_code(output) == "conflict" {
+                failed += 1
+                std.test.assert_msg(output.code == 1, "$line $output")
+                std.test.assert_msg(!body.contains(line), "$line in $body")
+            }
+            is_last_kept = is_last_kept || (output.code == 0 && body.contains(line))
+        }
+        assert failed > 0
+        // The file holds what the last successful run wrote.
+        std.test.assert_msg(is_last_kept, body)
+        suite.writes.assert_no_temporary_files("$root/.zban")?
+    }
+}
+
+/// The path of the file of issue `id`. Not the one that zban reports, which would hide a file in the
+/// wrong place.
+priv fn path_of(root: str, id: str) -> str needs { suite.World } fails { suite.Broken } {
+    for path in ["$root/${suite.open(id)}", "$root/${suite.archived(id)}"] {
+        if suite.entries.is_file(path) { return path.clone() }
+    }
+    fail suite.broken("$id has no file in .zban/ or its archive")
+}
+
+/// An update writes a new file and renames it over the issue, so the issue's path names another inode
+/// afterwards and the original file is never written in place: a second name for it keeps the old
+/// bytes. That is what keeps an interrupted update from leaving a partial issue.
+// @mara verifies REQ-PRESERVE-CONTENT
+test "update_renames_a_new_file_over_the_issue" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let id = suite.get_str(suite.ok(root, ["create", "Original"])?, "id")?
+        let original = "$root/original.md"
+        let updates: Vec<Vec<str>> = [
+            ["update", id.clone(), "--title", "Renamed"],
+            ["update", id.clone(), "--append", "More text."],
+            ["update", id.clone(), "--status", "done"],
+        ]
+        for args in updates {
+            let before = path_of(root, id)?
+            let bytes = std.sys.Fs.read(before)?
+            if std.sys.Fs.exists(original)? { std.sys.Fs.remove(original)? }
+            std.sys.Fs.link_os(std.path.OsPath.from_str(before), std.path.OsPath.from_str(original))?
+
+            let output = suite.zban(root, args)?
+            std.test.assert_msg(output.code == 0, "$args: ${output.stderr}")
+
+            std.test.assert_msg(std.sys.Fs.read(path_of(root, id)?)? != bytes, "$args changed nothing")
+            std.test.assert_msg(std.sys.Fs.read(original)? == bytes, "$args wrote the original file in place")
+        }
+        assert suite.get_str(suite.shown(root, id)?, "status")? == "done"
+        assert suite.entries.is_file("$root/${suite.archived(id)}")
+        suite.writes.assert_no_temporary_files("$root/.zban")?
+        suite.writes.assert_no_temporary_files("$root/.zban/archive")?
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+test "init_that_cannot_write_its_configuration_leaves_no_zban" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        // A file size limit of zero makes writing the configuration fail with `EFBIG` on any file
+        // system and for any user, hard links or not. The shell ignores the signal that such a write
+        // raises, and zban inherits that.
+        let command = std.sys.command("sh")
+        command.args = ["-c", r#"unset ZBAN_TEST_PAUSE; trap '' XFSZ; ulimit -f 0; exec "$0" --json init"#, suite.zban_bin()?]
+        command.cwd = root.clone()
+        command.timeout_ns = suite.DEADLINE.ns.to_u64()
+        let ended = std.sys.run_bytes(command, 1_000_000)?
+        let output = suite.Output {
+            code: if ended.status is .Code(status) { status.to_i64() } else { -1 },
+            stdout: std.bytes.to_str(ended.stdout)?,
+            stderr: std.bytes.to_str(ended.stderr)?,
+        }
+        std.test.assert_msg(!ended.timed_out && !ended.truncated && ended.spawn.is_none(), "$output")
+        std.test.assert_msg(output.code == 1, "$output")
+        assert suite.json_error_code(output) == "io"
+        assert suite.names(root)?.is_empty()
+
+        let output = suite.zban(root, ["init"])?
+        std.test.assert_msg(output.code == 0, output.stderr)
+        assert suite.read(root, ".zban/config.toml")? == suite.CONFIG
+    }
+}

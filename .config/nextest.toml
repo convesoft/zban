@@ -1,3 +1,0 @@
-# The report that scripts/verify-contracts.mjs gives to Mara.
-[profile.default.junit]
-path = "junit.xml"

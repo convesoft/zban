@@ -38,13 +38,16 @@ pub fn read(root: str, path: str) -> str needs { World } fails { Broken } {
     }
 }
 
-/// The sorted names in `dir`.
+/// The sorted names in `dir`. Fails for a name that is not UTF-8, and so does `snapshot`, because a test
+/// of what zban writes must not overlook a file.
 pub fn names(dir: str) -> Vec<str> needs { World } fails { Broken } {
     [entry.name.clone() for entry in list(dir)?]
 }
 
 priv fn list(dir: str) -> Vec<std.sys.DirEntry> needs { World } fails { Broken } {
-    try { std.sys.Fs.list(dir)? } catch { e => fail broken("cannot list $dir: $e") }
+    let listing = try { std.sys.Fs.list_lossless(dir)? } catch { e => fail broken("cannot list $dir: $e") }
+    if !listing.invalid.is_empty() { fail broken("$dir holds a name that is not UTF-8") }
+    listing.entries.clone()
 }
 
 /// A file with its bytes, or a directory without any.

@@ -22,7 +22,8 @@ test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
         defer pauses.close_quiet()
         let child = suite.start(root, .Some(pauses.path()), ["check", "--fix", "--json"])?
         defer child.end()
-        assert child.paused()? == "$root/.zban/zb-aaaaaa.md"
+        let source = child.paused()?
+        suite.require(source == "$root/.zban/zb-aaaaaa.md", source)?
         let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--status", "todo", "--json"])?)?
         let reopened = suite.read(root, ".zban/zb-aaaaaa.md")?
         child.resume()?
@@ -51,10 +52,11 @@ test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" 
         defer child.end()
         let _ = child.paused()?
         child.resume()?
-        assert child.paused()? == path
+        let source = child.paused()?
+        suite.require(source == path, source)?
         let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--append", "Second", "--json"])?)?
         let edited = suite.read(root, ".zban/zb-aaaaaa.md")?
-        std.test.assert_msg(edited.ends_with("First\n\nSecond\n"), edited)
+        suite.require(edited.ends_with("First\n\nSecond\n"), edited)?
         child.resume()?
         let output = child.finish()?
         std.test.assert_msg(output.code != 0, "$output")
@@ -86,11 +88,12 @@ test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
         let creating = suite.start(root, .Some(pauses.path()), ["create", "Paused", "--json"])?
         defer creating.end()
         let temporary = creating.paused()?
-        assert std.path.parent(temporary)? == "$root/.zban"
+        suite.require(std.path.parent(temporary)? == "$root/.zban", temporary)?
         let staged = std.sys.Fs.read_text(temporary)?
-        std.test.assert_msg(staged.contains("title: Paused\n"), staged)
-        assert suite.names("$root/.zban")? == [temporary.replace("$root/.zban/", ""), "config.toml"]
-        std.test.assert_msg(creating.is_running()?, "zban went on")
+        suite.require(staged.contains("title: Paused\n"), staged)?
+        let names = suite.names("$root/.zban")?
+        suite.require(names == [temporary.replace("$root/.zban/", ""), "config.toml"], "$names")?
+        suite.require(creating.is_running()?, "zban went on")?
         creating.resume()?
         let created = success(creating.finish()?)?
         let path = suite.get_str(created, "path")?
@@ -103,11 +106,11 @@ test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
         let updating = suite.start(root, .Some(pauses.path()), ["update", suite.get_str(created, "id")?, "--append", "Resumed.", "--json"])?
         defer updating.end()
         let temporary = updating.paused()?
-        assert std.path.parent(temporary)? == "$root/.zban"
+        suite.require(std.path.parent(temporary)? == "$root/.zban", temporary)?
         let staged = std.sys.Fs.read_text(temporary)?
-        std.test.assert_msg(staged.ends_with("Resumed.\n"), staged)
-        assert std.sys.Fs.read_text(path)? == before
-        std.test.assert_msg(updating.is_running()?, "zban went on")
+        suite.require(staged.ends_with("Resumed.\n"), staged)?
+        suite.require(std.sys.Fs.read_text(path)? == before, "$path changed before the write went on")?
+        suite.require(updating.is_running()?, "zban went on")?
         updating.resume()?
         let _ = success(updating.finish()?)?
         assert std.sys.Fs.read_text(path)? == staged

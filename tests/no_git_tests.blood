@@ -1,0 +1,49 @@
+/// zban works without Git and confines writes to `.zban/`.
+namespace suite.no_git
+
+// @mara verifies REQ-NO-GIT
+test "every_command_works_outside_git_and_writes_only_inside_zban" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let above = root.clone()
+        loop {
+            std.test.assert_msg(!std.sys.Fs.exists("$above/.git")?, "$root is in Git")
+            if above == "/" { break }
+            above = std.path.parent(above) ?? "/"
+        }
+        suite.write_files(root, [("README.md", "# Project\n"), ("src/lib.rs", "// code\n"), (".gitignore", "target/\n")])?
+        let before = suite.snapshot(root, [".zban"])?
+
+        let _ = suite.ok(root, ["init", "--prefix", "np"])?
+        let first = suite.get_str(suite.ok(root, ["create", "First", "--body", "- [ ] step"])?, "id")?
+        let second = suite.get_str(suite.ok(root, ["create", "Second", "-t", "bug", "--blocked-by", first.clone()])?, "id")?
+        let _ = suite.ok(root, ["list"])?
+        let _ = suite.ok(root, ["list", "--ready", "--all", "--search", "first"])?
+        let _ = suite.ok(root, ["show", first.clone(), second.clone()])?
+        let _ = suite.ok(root, ["update", first.clone(), "-s", "in-progress", "--add-related", second.clone()])?
+        // Close, which archives, then reopen and close again.
+        let _ = suite.ok(root, [
+            "update", first.clone(), "--replace-old", "- [ ] step", "--replace-new", "- [x] step",
+            "--append", "## Summary of Changes", "-s", "done",
+        ])?
+        let _ = suite.ok(root, ["update", first.clone(), "-s", "todo"])?
+        let _ = suite.ok(root, ["update", first.clone(), "-s", "cancelled"])?
+        let _ = suite.ok(root, ["update", second.clone(), "--remove-blocked-by", first.clone(), "--remove-related", first.clone()])?
+        let _ = suite.ok(root, ["delete", second.clone()])?
+        // Check, then repair a closed issue moved back out of the archive by hand.
+        let clean = suite.parse(r#"{"findings": []}"#)?
+        assert suite.ok(root, ["check"])? == clean
+        let archived = "$root/${suite.archived(first)}"
+        std.sys.Fs.rename(archived, "$root/${suite.open(first)}")?
+        assert suite.ok(root, ["check", "--fix"])? == clean
+        let output = suite.zban(root, ["list", "--all"])?
+        std.test.assert_msg(output.code == 0, "$output")
+        std.test.assert_msg(output.stdout.contains("First"), output.stdout)
+
+        std.test.assert_eq("the files outside .zban", suite.snapshot(root, [".zban"])?, before)
+        assert !std.sys.Fs.exists("$root/.git")?
+        assert suite.entries.is_file(archived)
+    }
+}
