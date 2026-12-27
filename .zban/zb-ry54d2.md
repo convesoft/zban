@@ -1,6 +1,6 @@
 ---
 title: Delete the comparison with the Rust version and the Rust toolchain
-status: todo
+status: in-progress
 type: task
 parent: zb-exzx6g
 blocked_by:
