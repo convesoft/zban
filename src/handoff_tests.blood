@@ -31,8 +31,16 @@ test "headings outside fences carry their offsets" {
 }
 
 test "blocks that would swallow a heading are detected" {
-    for text in ["a\n```\nb\n", "~~~~\n~~~\n", "<!-- a\n\nb\n"] { assert leaves_block_open(text) }
-    for text in ["a\n```\nb\n```\n", "- a\n  ```\n  b\n", "<!-- a -->\n", "- a\n  - b\n", ""] { assert !leaves_block_open(text) }
+    let open: [str; 15] = [
+        "- a\r  ```\r  b\r", "- a\r\n  ```\r\n  b\r\n", "a\n```\nb\n", "~~~~\n~~~\n", "<!-- a\n\nb\n", "- a\n  ```\n  b\n", "- a\n  - b\n    ~~~\n    c\n\n", "- ```\n", "10. a\n\n    <!-- b\n",
+        "- a\n    -\n\t<pre>\n", "-\ta\n\t```\n\tb\n", "- a\n     ```\n  b\n", "- <pre>\n", "- a\n  ```\n  b\n      ```\n", "- ```\n  a\n  ```\n- ```\n",
+    ]
+    for text in open { std.test.assert_eq(debug_text(text), leaves_block_open(text), true) }
+    let closed: [str; 16] = [
+        "\tcode\n", "a\n\n\t```\n", "- a\n\n\t  code\n\t  more\n", "a\n```\nb\n```\n", "- a\n  ```\n  b\n  ```\n", "<!-- a -->\n", "- a\n  - b\n", "", "- a\n  ```\n  b\nc\n", "- ```\n- b\n",
+        "> ```\n", "- > - ```\n", "- <div>\n", "    code\n", "- a\n\n      code\n", "- a\n  - ```\n    b\n    ```\n",
+    ]
+    for text in closed { std.test.assert_eq(debug_text(text), leaves_block_open(text), false) }
 }
 
 test "a handoff is the first section up to the next heading" {

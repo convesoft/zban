@@ -366,7 +366,7 @@ Read the values of issue headers with `yaml`. zban itself only splits the header
 
 Read the tasks (REQ-CLOSE-CHECKLIST) and headings (REQ-HANDOFF) of a body with `md`, so that zban counts what GitHub shows. The body itself stays opaque text: `md` only gives positions, and zban never writes Markdown from its result. `md` 0.0.24 misses a task nested in a list item that holds nothing but a link definition (`- [a]: b`). Accepted, because no issue has one.
 
-Rejected: a scanner of our own for fences and list items, which 2.0.0-rc.1 had. It read lines instead of Markdown, so it had to count tasks in doubt, and it was about 150 lines longer.
+Rejected: a scanner of our own for fences and list items, which 2.0.0-rc.1 had. It read lines instead of Markdown, so it had to count tasks in doubt, and it was about 110 lines longer.
 
 Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
 

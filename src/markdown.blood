@@ -106,9 +106,51 @@ pub fn headings(body: str) -> Vec<Heading> {
 
 priv fn ends_line(b: u8) -> bool { b == '\n' || b == '\r' }
 
-/// Whether `text` leaves a block open that would swallow a heading after it, such as a fenced code
-/// block or a comment.
+/// Whether `text` leaves a block open that would swallow what follows a blank line, such as a fenced
+/// code block or a comment. Such a block in a list item swallows only what is indented like it, so
+/// a heading is tried in the column of the last block.
 pub fn leaves_block_open(text: str) -> bool {
-    let probed = "$text\n\n# End\n"
-    !headings(probed).any({ heading => heading.start == text.len() + 2 })
+    let column: u64 = 0
+    // How many quotes are open. A blank line ends them all.
+    let quotes: u64 = 0
+    md.parse_events(text, .Gfm) { batch, _ =>
+        for i in 0..batch.events.len {
+            match batch.events[i] {
+                .Quote { count } => quotes += count
+                .EndQuote { count } => quotes -= count
+                .Code { text: code, .. } => {
+                    // Indented code starts with its first line and never stays open. A fence comes before the code.
+                    let start = batch.sources[i].start
+                    let is_fenced = code.start == code.end
+                    for at in start..batch.source_span(code).start { is_fenced = is_fenced || ends_line(text.byte(at)) }
+                    column = if is_fenced && quotes == 0 { column_at(text, start) } else { 0 }
+                }
+                .Raw { .. } => column = if quotes == 0 { column_at(text, batch.sources[i].start) } else { 0 }
+                .EndList { .. } | .EndItem => ()
+                _ => column = 0
+            }
+        }
+    }
+    let probed = "$text\n\n"
+    for _ in 0..column { probed.push(" ") }
+    probed.push("# End\n")
+    let is_found = false
+    md.parse_events(probed, .Gfm) { batch, _ =>
+        for i in 0..batch.events.len {
+            if batch.events[i] is .Heading { .. } && batch.sources[i].end > text.len() + 2 { is_found = true }
+        }
+    }
+    !is_found
+}
+
+/// The column of the first text from `at` in its line, with tab stops every four columns. `md` lets a
+/// block start at the tab before it.
+priv fn column_at(text: str, at: u64) -> u64 {
+    let start = at
+    while start > 0 && !ends_line(text.byte(start - 1)) { start -= 1 }
+    let end = at
+    while end < text.len() && (text.byte(end) == ' ' || text.byte(end) == '\t') { end += 1 }
+    let column: u64 = 0
+    for i in start..end { column += if text.byte(i) == '\t' { 4 - column % 4 } else { 1 } }
+    column
 }
