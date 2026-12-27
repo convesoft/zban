@@ -67,7 +67,9 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   them. So check with `suite.require` while a zban runs.
 - To run these tests against another executable, set `ZBAN_BIN` to its absolute path:
   `ZBAN_BIN=/path/to/zban scripts/test.sh`. It must be a debug build, because the tests of
-  interrupted writes need the pause.
+  interrupted writes need the pause. Give a new one of those `@tag("pause")`. For a release build, run
+  `ZBAN_BIN=/path/to/zban scripts/blood --tests test --skip-tag pause`, as `targets.yml` and
+  `release.yml` do.
 - After a change to `src/files.blood`, run `dev verify guards`.
 - Never put `berth` before `dev`, which queues `verify guards` and `benchmark cli` itself. The
   other commands take seconds and the queue can take minutes, so they do not wait. `.berth.toml`

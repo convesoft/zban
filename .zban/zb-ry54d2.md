@@ -87,3 +87,10 @@ Rust is still named where it is history: the README on versions up to v1.0.0, re
 - `scripts/lint-workflows.sh` passes.
 - `verification-changes` and `test-changes` against b8ab1ad: complete, no loss. The `review` rows are the three decisions edited here.
 - Not run: `release.yml` and `targets.yml`, and macOS. The dry run of `release.yml` follows the merge, so its box is open.
+
+## Review of the first head
+
+Two gaps, both fixed:
+
+1. A search in titles that ignores the case of letters outside ASCII had no test. `list_prints_a_row_for_each_issue` searches for `üNÏCODE` now, and fails for a build that folds only ASCII in titles.
+2. Nothing tested a failing command on the optimized program any more, because the comparison did that. `targets.yml` and `release.yml` now run the outside tests against the release program too, 118 of 127. The other 9 need the pause of a debug build and have the tag `pause`. A release build that always exits with 0 fails 52 of them.

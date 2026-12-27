@@ -96,6 +96,7 @@ priv fn finish(mut update: suite.Running) -> suite.Output needs { suite.World } 
 }
 
 // @mara verifies REQ-NO-LOST-UPDATES
+@tag("pause")
 test "an_update_replaces_both_files_only_after_staging_both" {
     provide { std.sys.Host } {
         let pair = linked_pair(false)?
@@ -117,6 +118,7 @@ test "an_update_replaces_both_files_only_after_staging_both" {
 }
 
 // @mara verifies REQ-NO-LOST-UPDATES
+@tag("pause")
 test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
     provide { std.sys.Host } {
         let edited = "---\ntitle: B edited meanwhile\nstatus: todo\ntype: task\ncreated_at: 2026-11-30T00:00:00Z\n---\n"
@@ -232,6 +234,7 @@ priv fn ReadOnly.end(r: ReadOnly) needs { suite.World } {
 /// written.
 // @mara verifies ADR-WRITE-LOCK
 @target(os: "linux", os: "macos")
+@tag("pause")
 test "a_rename_that_fails_after_the_first_names_what_was_replaced" {
     provide { std.sys.Host } {
         let pair = linked_pair(true)?

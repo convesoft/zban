@@ -1,5 +1,5 @@
-# Builds the release program for the Linux targets of ADR-BLOOD-BINARY and tests a debug build for
-# them. It publishes nothing. It runs after a merge, so no pull request waits for it.
+# Builds the release program for the Linux targets of ADR-BLOOD-BINARY and tests it, then a debug build
+# for them. It publishes nothing. It runs after a merge, so no pull request waits for it.
 name: Release targets
 
 on:
@@ -48,6 +48,10 @@ jobs:
           file "dist/$TARGET/zban"
           ls -l "dist/$TARGET"
           "dist/$TARGET/zban" --version | grep -Fx "zban $(node scripts/version.mjs)"
+      # All outside tests but those that need the pause of a debug build.
+      - name: Test the release program
+        if: ${{ !cancelled() }}
+        run: ZBAN_BIN="$PWD/dist/$TARGET/zban" scripts/blood --tests test --skip-tag pause
       - name: Test a debug build for the target
         if: ${{ !cancelled() }}
         run: |

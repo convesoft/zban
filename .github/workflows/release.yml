@@ -105,6 +105,12 @@ jobs:
       # the runner's own target.
       - name: Test
         run: scripts/test.sh
+      # The same outside tests against the program that is released, but those that need the pause of a
+      # debug build.
+      - name: Test the release program
+        env:
+          NATIVE_TARGET: ${{ matrix.targets[0] }}
+        run: ZBAN_BIN="$RUNNER_TEMP/zban-$NATIVE_TARGET/zban" scripts/blood --tests test --skip-tag pause
       # Runs the main commands in a scratch project outside the checkout, so
       # that zban cannot find this repository's own `.zban/`. The Apple silicon
       # runner runs the x86_64 binary under Rosetta 2, which the image has. If

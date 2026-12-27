@@ -48,6 +48,11 @@ test "list_prints_a_row_for_each_issue" {
               A Needle in it.
 
             """)?
+        // Letters outside ASCII match in either case too.
+        assert_prints(dir.path(), ["list", "--search", "üNÏCODE"], """
+            zb-cccccc  todo         high      bug      Ünïcode 日本 bug
+
+            """)?
     }
 }
 
