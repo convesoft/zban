@@ -6,7 +6,8 @@
 #
 # NAME selects the tests in tests/ whose name contains it, such as `ids::`. Set ZBAN_BIN to the
 # absolute path of another debug zban to run them against that one. Every part runs even if an
-# earlier one failed, and the script then fails at the end.
+# earlier one failed, and the script then fails at the end. An option that runs no test, such as
+# `--no-run` or `-- --list`, fails too, so that no run without tests looks like a pass.
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
