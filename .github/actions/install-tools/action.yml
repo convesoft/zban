@@ -1,0 +1,24 @@
+# Installs the programs that pnpm-lock.yaml pins, such as dev and Mara, and puts them on PATH.
+# dev runs only on Linux.
+name: Install the npm programs
+description: Installs Node, pnpm and the programs of pnpm-lock.yaml, and puts them on PATH
+inputs:
+  cache:
+    description: Keep the packages between runs. A job of a release must not use what another run stored.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    # Omit `registry-url` so setup-node does not write a NODE_AUTH_TOKEN line into `.npmrc`, which
+    # would interfere with npm OIDC Trusted Publishing.
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 26
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
+        package-manager-cache: false
+    - shell: bash
+      run: |
+        pnpm install --frozen-lockfile
+        echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+        node_modules/.bin/dev --version

@@ -17,11 +17,10 @@
     "verify:guards": "node scripts/verify-guards.mjs"
   },
   "devDependencies": {
+    "@convesoft/dev": "0.4.0",
+    "@convesoft/dev-npm": "0.4.0",
     "@convesoft/mara": "0.4.1-rc.4",
-    "nx": "24.0.6"
+    "@convesoft/zban": "2.0.0-rc.3"
   },
-  "packageManager": "pnpm@12.21.0",
-  "nx": {
-    "includedScripts": []
-  }
+  "packageManager": "pnpm@12.21.0"
 }

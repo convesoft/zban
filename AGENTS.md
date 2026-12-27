@@ -33,14 +33,14 @@ Change the schema and rules in `.mara/` only when the task calls for it.
 ## Commands
 
 [dev.toml](dev.toml) declares these commands, and [`dev`](https://github.com/convesoft/dev)
-0.2.1 or later runs them. Add or change one with `/set-up-project-commands`. Durations are
+0.4.0 or later runs them. CI uses the `dev` that `package.json` pins. Add or change one with `/set-up-project-commands`. Durations are
 from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
 | `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Needs Blood. | 28 s, then 29 s | 165 and 127 | None. Results go to the terminal. |
 | `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 3 s, then 1 s | None | None |
-| `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
+| `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs pnpm and a host that Mara supports (see below). It uses the zban that `package.json` pins, so raise that pin when the issue format changes. | 2 s | None | None |
 | `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above. | 36 s, then 30 s | 165 and 127 | The rows of each Mara query as JSON in `target/contracts/`. |
 | `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
@@ -71,9 +71,8 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `ZBAN_BIN=/path/to/zban scripts/blood --tests test --skip-tag pause`, as `targets.yml` and
   `release.yml` do.
 - After a change to `src/files.blood`, run `dev verify guards`.
-- Never put `berth` before `dev`, which queues `verify guards` and `benchmark cli` itself. The
-  other commands take seconds and the queue can take minutes, so they do not wait. `.berth.toml`
-  has the same rules for direct commands.
+- `dev` queues `verify guards` and `benchmark cli` itself. The other commands take seconds and the
+  queue can take minutes, so they do not wait.
 - `dev` runs each command from the repository root, wherever you call it. Give paths from there or
   absolute ones, such as the `PATH` of `benchmark cli`.
 - To compare other executables with this checkout, name each one:
@@ -113,12 +112,13 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   downloads pinned actionlint and shellcheck. It does not show that a workflow works.
 - CI on a pull request checks the contents of the main npm package. The checks in
   `release.yml` run only there: a dry run on `main` or `release/*`, a real release only on
-  `main`, both for a version without a tag or npm release. For a change to that workflow,
-  `scripts/prepare-release.sh`, `scripts/build-release.sh`,
-  `scripts/package-npm.mjs`, `scripts/version.mjs`, `scripts/nx-version-actions.mjs` or
-  `npm/`, report that they have not run. They run in the dry
-  run before the next release, which needs no approval and skips publishing and the smoke
-  test of the public registry.
+  `main`. For a change to that workflow, `[release]` in `dev.toml`,
+  `.github/actions/install-tools`, `scripts/prepare-release.sh`, `scripts/build-release.sh`,
+  `scripts/package-npm.mjs`, `scripts/version.mjs` or `npm/`, report that they have not run.
+  They run in the dry run before the next release, which needs no approval and skips
+  publishing and the smoke test of the public registry. The dry run needs a version that npm
+  does not have, because `dev-npm` refuses other content for one that it has. Only on `main`
+  does it also check the release with `dev release publish --dry-run`.
 - `targets.yml` builds and tests the static Linux programs after a merge to `main`, not on a
   pull request. Before the merge of another Blood release or of a change to
   `scripts/build-release.sh`, run it by hand on the branch and wait for it to pass, because
