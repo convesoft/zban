@@ -35,16 +35,18 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
     if kept.is_empty() {
         fail Error.new(.Usage, "the handoff text must not be empty; remove the note instead")
     }
-    for heading in headings(kept) {
-        if heading.level <= 2 {
-            let line = debug_text(kept[heading.start..heading.end].clone())
+    // The text is read below its heading, as in the body. On its own it can mean something else,
+    // because `md` skips a byte order mark at the start.
+    let note = "## Handoff ($now)\n\n$kept"
+    for heading in headings(note) {
+        if heading.level <= 2 && heading.start > 0 {
+            let line = debug_text(note[heading.start..heading.end].clone())
             fail invalid_handoff("the handoff text contains the heading $line, which would end the note early; use headings of level 3 or lower")
         }
     }
-    if leaves_block_open(kept) {
+    if leaves_block_open(note) {
         fail invalid_handoff("the handoff text opens a block that it does not close, such as a fenced code block or a comment, which would carry the note past the next heading")
     }
-    let note = "## Handoff ($now)\n\n$kept"
     let sections = handoff_sections(body)
     refuse_several(sections)?
     let written = if sections.is_empty() {
@@ -57,7 +59,6 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
     // Whatever the Markdown around the note does, for example a fenced code block that the body
     // leaves open before it, the new body must give back exactly this note and no other. Otherwise
     // the note is lost, a later write adds another, or a block of the note hides the tasks after it.
-    // The text can also mean something else on its own: `md` skips a byte order mark at the start.
     let expected = Handoff { written_at: .Some(now.clone()), text: without_leading_breaks(kept) }
     if handoff_sections(written).len() != 1 || Handoff.of(written) != .Some(expected) {
         fail invalid_handoff("the note would not read back as the issue's handoff, for example because the body leaves a fenced code block open before it; fix the body first")
