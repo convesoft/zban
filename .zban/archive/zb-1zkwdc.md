@@ -31,7 +31,7 @@ A trial with `update` and `show` on Blood 0.0.24 took the same options: `--json`
 
 ## Summary of Changes
 
-`cli` reads the arguments, writes the help and words the usage errors. The options are declared on `CreateRequest`, `ListRequest` and `UpdateRequest`, which the MCP tools also read. `src/help.blood` is gone and `src/command.blood` has 307 lines instead of 515.
+`cli` reads the arguments, writes the help and words the usage errors. The options are declared on `CreateRequest`, `ListRequest` and `UpdateRequest`, which the MCP tools also read. `src/help.blood` is gone and `src/command.blood` has 304 lines instead of 515.
 
 - `--help-all` and `--completions SHELL` come with `cli`. ADR-BLOOD-DEPENDENCIES records that zban does not promise them.
 - `cli` lets an option take the next one as its value. zban refuses that, except for free text, because `--status --json` would lose the `--json`. The review found this.
