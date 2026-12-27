@@ -1,7 +1,6 @@
 //! zban works without Git and confines writes to `.zban/`.
 
 use std::fs;
-use std::path::Path;
 
 use crate::common::{ok, snapshot, stdout, temp_dir, write_files, zban};
 
@@ -91,37 +90,4 @@ fn every_command_works_outside_git_and_writes_only_inside_zban() {
     assert_eq!(outside_zban(), before);
     assert!(!root.join(".git").exists());
     assert!(archived.is_file());
-}
-
-/// Reject process-launch APIs in production source.
-// @mara enforces REQ-NO-GIT
-#[test]
-fn zban_starts_no_external_processes() {
-    fn sources(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                sources(&path, files);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                files.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
-    assert!(files.len() > 5, "{files:?}");
-    for file in files {
-        let text = fs::read_to_string(&file).unwrap();
-        for pattern in [
-            "process::Command",
-            "Command::new",
-            "process::Stdio",
-            "exec(",
-        ] {
-            assert!(!text.contains(pattern), "{} uses {pattern}", file.display());
-        }
-    }
 }

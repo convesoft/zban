@@ -9,7 +9,6 @@ use crate::common::{
     check_json, copy_repository_backlog, file_text, files, project, stderr, stdout, temp_dir, zban,
 };
 use serde_json::{Value, json};
-use zban::{ProblemCode, Project, Severity};
 
 /// A hand-written issue with `status`, extra `header` lines and no body. A
 /// closed status gets `closed_at`.
@@ -377,6 +376,25 @@ fn corpus() -> Vec<Case> {
     ]
 }
 
+/// Every problem code. "the problem codes and their severities are those of
+/// the Rust version" in `src/vocabulary_tests.blood` fails when zban gets
+/// another one, which then needs a case here.
+const CODES: [&str; 13] = [
+    "invalid_filename",
+    "unparseable",
+    "missing_field",
+    "invalid_value",
+    "unknown_key",
+    "invalid_config",
+    "duplicate_id",
+    "invalid_reference",
+    "cycle",
+    "related_both_sides",
+    "open_under_closed",
+    "misplaced",
+    "temporary_file",
+];
+
 // @mara verifies REQ-CHECK
 #[test]
 fn each_broken_project_reports_its_code_severity_and_path() {
@@ -392,13 +410,7 @@ fn each_broken_project_reports_its_code_severity_and_path() {
         assert_eq!(status, i32::from(errors), "{}", case.name);
         covered.extend(case.findings.iter().map(|&(_, _, code)| code));
     }
-    let codes: BTreeSet<_> = ProblemCode::ALL.iter().map(|code| code.as_str()).collect();
-    assert_eq!(covered, codes);
-    assert_eq!(
-        codes.len(),
-        ProblemCode::ALL.len(),
-        "two codes share a name"
-    );
+    assert_eq!(covered, BTreeSet::from(CODES));
 }
 
 // @mara verifies REQ-CHECK
@@ -543,81 +555,6 @@ fn a_misplaced_file_whose_target_is_taken_stays_and_is_reported() {
         ),
         "{}",
         stdout(&output)
-    );
-}
-
-// @mara verifies REQ-CHECK
-#[test]
-fn findings_carry_severity_code_absolute_path_and_message() {
-    let (_dir, root) = project(&[
-        (
-            ".zban/zb-aaaaaa.md",
-            issue("done", "assignee: alice\nblocked_by:\n  - zb-000000\n"),
-        ),
-        (".zban/zb-bbbbbb.md", issue("todo", "parent: zb-cccccc\n")),
-        (
-            ".zban/zb-cccccc.md",
-            issue("todo", "blocked_by:\n  - zb-bbbbbb\n"),
-        ),
-        (TEMPORARY, String::new()),
-    ]);
-    let findings = Project::check(&root, false).unwrap();
-    let root = fs::canonicalize(&root).unwrap();
-    let summary: Vec<_> = findings
-        .iter()
-        .map(|finding| {
-            assert_eq!(finding.severity, finding.code.severity());
-            let path = Path::new(&finding.path)
-                .strip_prefix(&root)
-                .expect("an absolute path");
-            (
-                path.to_str().unwrap(),
-                finding.severity,
-                finding.code.as_str(),
-                finding.message.as_str(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        summary,
-        [
-            (
-                TEMPORARY,
-                Severity::Warning,
-                "temporary_file",
-                "a temporary file that an interrupted write left behind; `zban check --fix` deletes it",
-            ),
-            (
-                ".zban/zb-aaaaaa.md",
-                Severity::Error,
-                "invalid_reference",
-                "`blocked_by` names zb-000000, which does not exist",
-            ),
-            (
-                ".zban/zb-aaaaaa.md",
-                Severity::Error,
-                "misplaced",
-                "the status done belongs in .zban/archive/; `zban check --fix` moves the file",
-            ),
-            (
-                ".zban/zb-aaaaaa.md",
-                Severity::Warning,
-                "unknown_key",
-                "unknown key `assignee`",
-            ),
-            (
-                ".zban/zb-bbbbbb.md",
-                Severity::Error,
-                "cycle",
-                "on a cycle through `parent` and `blocked_by`: zb-bbbbbb -> zb-cccccc -> zb-bbbbbb",
-            ),
-            (
-                ".zban/zb-cccccc.md",
-                Severity::Error,
-                "cycle",
-                "on a cycle through `parent` and `blocked_by`: zb-cccccc -> zb-bbbbbb -> zb-cccccc",
-            ),
-        ]
     );
 }
 

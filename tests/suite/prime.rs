@@ -7,9 +7,8 @@ use std::path::Path;
 use std::process::Output;
 
 use crate::common::mcp::Client;
-use crate::common::{empty_project, stderr, stdout, temp_dir, write_files, zban};
+use crate::common::{empty_project, repository_root, stderr, stdout, temp_dir, write_files, zban};
 use serde_json::{Value, json};
-use zban::{IssueType, NotReady, Priority, Status};
 
 /// The expected output of `zban prime`. Run the tests with
 /// `ZBAN_UPDATE_SNAPSHOTS=1` to rewrite it after an intended change.
@@ -90,7 +89,7 @@ fn tool_schemas() -> BTreeMap<String, Value> {
 /// Checks `text` against the snapshot at `path`, after rewriting it when
 /// `ZBAN_UPDATE_SNAPSHOTS` is set.
 fn assert_snapshot(path: &str, text: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let path = repository_root().join(path);
     if std::env::var_os("ZBAN_UPDATE_SNAPSHOTS").is_some() {
         fs::write(&path, text).unwrap();
     }
@@ -290,45 +289,21 @@ fn prime_fails_for_a_missing_directory() {
     assert_eq!(json["error"]["code"], "io");
 }
 
+/// The words written out here. "the guides name exactly the words of the code"
+/// in `src/vocabulary_tests.blood` compares the guides with zban's own lists.
 // @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn guide_vocabulary_equals_the_code() {
     for guide in guides() {
-        vocabulary_equals_the_code(&guide);
+        for line in [
+            "Types: `epic`, `feature`, `bug`, `task`.",
+            "Statuses: `draft`, `todo`, `in-progress`, `done`, `cancelled`.",
+            "Priorities, highest first: `critical`, `high`, `normal`, `low`, `deferred`.",
+            "The reasons in `not_ready` are `status`, `epic`, `blocked_by:<id>`, `ancestor_closed:<id>`, `ancestor_blocked:<id>`, `ancestor_draft:<id>`.",
+        ] {
+            assert!(guide.contains(line), "no {line:?} in {guide}");
+        }
     }
-}
-
-fn vocabulary_equals_the_code(guide: &str) {
-    let words = |words: Vec<String>| {
-        words
-            .iter()
-            .map(|word| format!("`{word}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let types = words(IssueType::ALL.iter().map(|t| t.to_string()).collect());
-    let statuses = words(Status::ALL.iter().map(|s| s.to_string()).collect());
-    let priorities = words(Priority::ALL.iter().map(|p| p.to_string()).collect());
-    let reasons = words(
-        NotReady::FORMS
-            .iter()
-            .map(|form| form.to_string())
-            .collect(),
-    );
-    assert_eq!(
-        NotReady::FORMS.iter().collect::<BTreeSet<_>>().len(),
-        NotReady::FORMS.len()
-    );
-    assert!(guide.contains(&format!("Types: {types}.")), "{guide}");
-    assert!(guide.contains(&format!("Statuses: {statuses}.")), "{guide}");
-    assert!(
-        guide.contains(&format!("Priorities, highest first: {priorities}.")),
-        "{guide}"
-    );
-    assert!(
-        guide.contains(&format!("The reasons in `not_ready` are {reasons}.")),
-        "{guide}"
-    );
 }
 
 // @mara verifies REQ-AGENT-GUIDE
@@ -589,7 +564,7 @@ fn guide_lists_every_option_of_each_command() {
 /// instructions: the Markdown block that starts with `**IMPORTANT**`, with its
 /// final line break.
 fn recommended_line() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/agents.mara.md");
+    let path = repository_root().join("docs/agents.mara.md");
     let documented = fs::read_to_string(path).unwrap();
     let fence = "```markdown\n";
     let start = documented
@@ -620,7 +595,7 @@ fn setup_line_names_the_heading_the_guide_starts_with() {
 // @mara verifies REQ-AGENT-GUIDE
 #[test]
 fn this_repository_loads_the_guide() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = repository_root();
     let line = recommended_line();
     let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
     assert!(

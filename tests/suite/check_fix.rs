@@ -114,7 +114,6 @@ fn a_finding_on_a_file_that_fix_moves_is_reported_at_its_new_path() {
 
 /// Interrupted writes, stopped at the pause point of a debug build
 /// (`ADR-DEBUG-PAUSE-POINT`) and killed there, which a release build cannot do.
-#[cfg(debug_assertions)]
 mod interrupted {
     use std::collections::BTreeMap;
     use std::fs;
