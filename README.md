@@ -172,30 +172,40 @@ pnpm mara --no-daemon schema validate && pnpm mara --no-daemon project validate
 
 To cut a release:
 
-1. Set the version in a release pull request. Nx derives it from the commits.
-   To choose it yourself, add it to the command, such as `1.2.0`:
+1. Look at the next version, its notes and every command of the release.
+   [`dev`](https://github.com/convesoft/dev) derives the version from the commits. Add
+   `--pre rc` for a release candidate, or `--version 3.0.0` to choose the version yourself:
 
    ```sh
-   pnpm install
-   pnpm nx release version
+   dev release plan
+   ```
+
+2. Set the version, with the same option, and open a release pull request:
+
+   ```sh
+   dev release apply
    ```
 
    This writes the version to `src/package.blood` and `src/command.blood`. The two
    must be equal. `node scripts/version.mjs` checks that and prints the version.
-2. Merge the pull request to `main`.
-3. Start [`release.yml`](.github/workflows/release.yml) by hand. By default it is a
+3. Merge the pull request to `main`.
+4. Start [`release.yml`](.github/workflows/release.yml) by hand. By default it is a
    dry run, which publishes nothing and needs no approval. It runs from `main` or a
    `release/*` branch.
-4. Start it again from `main` with `dry_run` off. `dist_tag` is `next` by default. Set
-   it to `latest` for a stable version. The workflow refuses a prerelease under `latest`
-   and a real release from another branch. The job that publishes uses the environment
-   `npm`.
+5. Start it again from `main` with `dry_run` off, and approve the job that publishes. It
+   uses the environment `npm`.
 
 The workflow builds the four targets, runs the tests, and packs and tries the
-archives and npm packages. A real release then publishes the four platform packages and
-`@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it creates the
-`vX.Y.Z` tag and the GitHub Release, with notes from the Conventional Commits, and
-attaches the archives and `SHA256SUMS`.
+archives and npm packages. A real release then runs `dev release publish`, which reads
+`[release]` in [`dev.toml`](dev.toml). It pushes the `vX.Y.Z` tag and publishes the four
+platform packages and then `@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it
+creates the GitHub Release with its notes, the archives and `SHA256SUMS`. A prerelease gets
+the npm dist-tag `next`, and a stable version gets `latest`. If that tag is already on a
+higher version, the new one gets `old`.
+
+If the job that publishes stops, choose **Re-run failed jobs** in the same run. It continues
+with the same files. Do not start a new run for that version, because its files can differ
+and npm refuses other content for a version that it has.
 
 ## License
 

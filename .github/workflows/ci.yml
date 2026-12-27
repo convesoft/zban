@@ -21,16 +21,17 @@ jobs:
       - uses: actions/checkout@v7
       - run: scripts/lint-workflows.sh
       - uses: ./.github/actions/install-blood
-      - run: scripts/blood check
-      - run: scripts/blood --tests check
+      - uses: ./.github/actions/install-tools
+      - run: dev check
 
   test:
     name: Test (ubuntu-latest)
     runs-on: ubuntu-latest
-    steps: &test
+    steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/install-blood
-      - run: scripts/test.sh
+      - uses: ./.github/actions/install-tools
+      - run: dev test
 
   test-macos:
     # Off while no macOS runner is available, so nothing tests macOS. main requires this check, and
@@ -39,19 +40,18 @@ jobs:
     name: Test (macos-15)
     if: false && 'no macOS runner'
     runs-on: macos-15
-    steps: *test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/install-blood
+      # The command of `dev test`, because dev runs only on Linux.
+      - run: scripts/test.sh
 
   docs:
     name: Docs validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/install-tools
       # Spares required checks from download outages. `code add` fetches what is
       # missing and replaces files that do not match .mara/config.toml.
       - uses: actions/cache@v6
@@ -61,8 +61,7 @@ jobs:
           restore-keys: mara-grammars-${{ runner.os }}-
       - run: pnpm mara --no-daemon code add blood
       - run: pnpm mara --no-daemon code add yaml
-      - run: pnpm mara --no-daemon schema validate
-      - run: pnpm mara --no-daemon project validate
+      - run: dev check --variant assumptions
       # @mara enforces ADR-NPM-DISTRIBUTION
       - name: Check the contents of @convesoft/zban
         run: bash scripts/pack-npm-main.sh

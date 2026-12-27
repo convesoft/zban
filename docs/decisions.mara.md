@@ -162,9 +162,18 @@ notes would expose unrelated work.
 
 Ship a dispatcher with versioned docs and exact optional dependencies on four
 platform packages. A download hook would fail with install scripts disabled. Keep
-`src/package.blood` authoritative for Nx releases, and fail a release when
-`src/command.blood` names another version, so a tagged checkout reports its own. Publish platform packages first with trusted publishing. Do not store a
-registry token.
+`src/package.blood` authoritative for the version, and fail a release when
+`src/command.blood` names another version, so a tagged checkout reports its own. Publish
+platform packages first with trusted publishing. Do not store a registry token.
+
+`dev` computes the version and the notes from the commits and releases as `[release]` in
+`dev.toml` declares. It pushes the tag first, then publishes to npm through
+`@convesoft/dev-npm`, and creates the GitHub release last. So a commit that comes later
+cannot continue a stopped release, and a GitHub release means that everything is
+published. A stopped release continues with the files that it built, because npm refuses
+other content for the same version. The job that publishes installs the pinned `dev`
+without a cache, so that nothing that another run stored reaches it. Nx is rejected. It
+needed a version plugin of our own, and the npm part was a script in the workflow.
 
 On pull requests and pushes to `main`, pack the dispatcher and check that it
 includes the CLI launcher, licenses, README and every file in `docs/`. Reserve
@@ -173,9 +182,10 @@ release workflow. A dry run checks the release commit before publication. It is 
 of its own with a read-only token and no approval, because it publishes nothing.
 
 Publish only from `main`, through the environment `npm`, which trusted publishing
-names. A dry run may also run from `release/*`. The dist-tag is `next` unless the
-dispatch names another, and a prerelease under `latest` is refused before the builds,
-so one forgotten input cannot give a release candidate to every user.
+names. A dry run may also run from `release/*`, where it leaves out the check of `dev`,
+which refuses commits that are not on `main`. The version decides the dist-tag: `next` for
+a prerelease and `latest` for a stable version, or `old` if that tag is on a higher
+version. So no input can give a release candidate to every user.
 
 ---
 

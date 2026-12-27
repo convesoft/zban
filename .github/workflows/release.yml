@@ -6,11 +6,6 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      dist_tag:
-        description: npm dist-tag (next for release candidates, latest for stable versions only)
-        required: true
-        default: next
-        type: string
       dry_run:
         description: Validate, build, pack, smoke-test and preview release without publishing or tagging
         required: false
@@ -32,23 +27,17 @@ jobs:
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
       version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
-      dist_tag: ${{ steps.meta.outputs.dist_tag }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
 
       # @mara enforces ADR-NPM-DISTRIBUTION
-      - name: Check the branch, the inputs and the version
+      - name: Check the branch and the version
         id: meta
         env:
-          DIST_TAG: ${{ inputs.dist_tag }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: scripts/prepare-release.sh
 
@@ -301,33 +290,18 @@ jobs:
       contents: read
     env: &release-env
       VERSION: ${{ needs.prepare.outputs.version }}
-      TAG: ${{ needs.prepare.outputs.tag }}
-      DIST_TAG: ${{ needs.prepare.outputs.dist_tag }}
-      PLATFORM_PACKAGES: >-
-        zban-linux-x64
-        zban-linux-arm64
-        zban-darwin-arm64
-        zban-darwin-x64
     steps:
       - &checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-          fetch-depth: 0
-          fetch-tags: true
+          fetch-depth: 0 # The release notes need every commit and tag.
 
-      - &pnpm
-        uses: pnpm/action-setup@v6
-      # Omit `registry-url` so setup-node does not write a NODE_AUTH_TOKEN line
-      # into `.npmrc`, which would interfere with npm OIDC Trusted Publishing.
-      - &node
-        uses: actions/setup-node@v7
+      # Without the cache, so that nothing that another run stored reaches the job that publishes.
+      - &tools
+        uses: ./.github/actions/install-tools
         with:
-          node-version: 26
-          cache: pnpm
-
-      - &install
-        run: pnpm install --frozen-lockfile
+          cache: "false"
 
       - &download
         uses: actions/download-artifact@v8
@@ -348,31 +322,30 @@ jobs:
           do
             test -f "dist/zban-$target.tar.gz"
           done
-          for pkg in zban $PLATFORM_PACKAGES; do
+          # dev-npm publishes the packages that it finds, and does not know that one is missing.
+          for pkg in zban zban-linux-x64 zban-linux-arm64 zban-darwin-arm64 zban-darwin-x64; do
             test -f "dist/convesoft-$pkg-$VERSION.tgz"
           done
           (cd dist && sha256sum zban-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
 
-      - name: Preview the npm packages with npm publish --dry-run
-        run: |
-          set -euo pipefail
-          npm --version
-          for pkg in $PLATFORM_PACKAGES zban; do
-            npm publish "./dist/convesoft-$pkg-$VERSION.tgz" --dry-run --access public --tag "$DIST_TAG"
-          done
+      - name: Preview the npm packages
+        run: dev npm publish "$VERSION" dist --dry-run
 
-      - name: Preview GitHub Release notes
+      # dev releases only commits that are on main.
+      - name: Check the release and print its steps
+        if: github.ref == 'refs/heads/main'
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: pnpm nx release changelog "$VERSION" --dry-run
+          GH_TOKEN: ${{ github.token }}
+        run: dev release publish --dry-run
 
   publish:
-    name: Publish to npm and create GitHub Release
+    name: Tag, publish to npm and create GitHub Release
     needs: [prepare, build]
     if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
     # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # dev-npm waits up to 30 minutes for the platform packages, and then for the main one.
+    timeout-minutes: 75
     # npm's trusted publishing names this file and this environment.
     environment:
       name: npm
@@ -383,62 +356,23 @@ jobs:
     env: *release-env
     steps:
       - *checkout
-      - *pnpm
-      - *node
-      - *install
+      - *tools
       - *download
       - *verify
 
+      # Pushes the tag, publishes the npm packages and creates the GitHub Release (dev.toml). If it
+      # stops, "Re-run failed jobs" continues with the same files. A new run would build other ones,
+      # and npm refuses other content for a version that it has.
       # @mara enforces ADR-NPM-DISTRIBUTION
-      - name: Publish platform packages then @convesoft/zban via OIDC Trusted Publishing
-        run: |
-          set -euo pipefail
-          npm --version
-
-          publish_or_verify() {
-            local package_name="@convesoft/$1"
-            local tarball="./dist/convesoft-$1-$VERSION.tgz"
-            local expected actual
-            expected=$(sha1sum "$tarball" | cut -d ' ' -f 1)
-            if actual=$(npm view "$package_name@$VERSION" dist.shasum --json 2>/dev/null \
-              | tr -d '"[:space:]'); then
-              if [ "$actual" != "$expected" ]; then
-                echo "::error::$package_name@$VERSION already exists on npm with a different shasum ($actual != $expected)"
-                exit 1
-              fi
-              echo "$package_name@$VERSION already matches $expected"
-            else
-              npm publish "$tarball" --access public --provenance --tag "$DIST_TAG"
-            fi
-          }
-
-          wait_for_platforms() {
-            local attempt missing pkg
-            for attempt in $(seq 1 60); do
-              missing=0
-              for pkg in $PLATFORM_PACKAGES; do
-                npm view "@convesoft/$pkg@$VERSION" version > /dev/null 2>&1 || missing=1
-              done
-              if [ "$missing" -eq 0 ]; then
-                return 0
-              fi
-              echo "Platform packages still propagating on npm (attempt $attempt/60)"
-              sleep 30
-            done
-            echo "::error::Platform packages did not become visible on npm within 30 minutes"
-            return 1
-          }
-
-          for pkg in $PLATFORM_PACKAGES; do
-            publish_or_verify "$pkg"
-          done
-          wait_for_platforms
-          publish_or_verify zban
+      - name: Release with dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dev release publish
 
       - name: Public npm registry smoke test
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 10); do
             if npm view "@convesoft/zban@$VERSION" version > /dev/null 2>&1; then
               tmp=$(mktemp -d)
               trap 'rm -rf -- "$tmp"' EXIT
@@ -448,24 +382,8 @@ jobs:
               )
               exit 0
             fi
-            echo "@convesoft/zban@$VERSION still propagating on npm (attempt $attempt/60)"
+            echo "@convesoft/zban@$VERSION still propagating on npm (attempt $attempt/10)"
             sleep 30
           done
-          echo "::error::@convesoft/zban@$VERSION did not become visible on npm within 30 minutes"
+          echo "::error::@convesoft/zban@$VERSION did not become visible on npm within 5 minutes"
           exit 1
-
-      - name: Create git tag and GitHub Release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          pnpm nx release changelog "$VERSION" --git-push-args="refs/tags/$TAG"
-
-      - name: Upload release archives and checksums to GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release upload "$TAG" dist/zban-*.tar.gz dist/SHA256SUMS --clobber

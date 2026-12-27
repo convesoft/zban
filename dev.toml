@@ -9,8 +9,7 @@ run = [
 [doctor]
 programs = ["blood", "clang", "hyperfine", "ld.lld", "node", "pnpm", "zban"]
 
-# Debug builds, tests and checks take seconds, so they do not wait in the queue. .berth.toml
-# exempts the same commands when they are called directly.
+# Debug builds, tests and checks take seconds, so they do not wait in the queue.
 [task.build]
 run = "scripts/blood build"
 weight = "light"
@@ -44,4 +43,19 @@ needs = [
   { task = "check", variant = "assumptions" },
   "test",
   { task = "verify", variant = "contracts" },
+]
+
+# Only release.yml runs `dev release publish`, because it builds the archives and npm packages in
+# dist/ on each platform.
+[release]
+tag = "v{version}"
+read_version = "node scripts/version.mjs"
+set_version = "node scripts/version.mjs {version}"
+publish = "dev npm publish {version} dist"
+assets = [
+  "dist/zban-x86_64-unknown-linux-musl.tar.gz",
+  "dist/zban-aarch64-unknown-linux-musl.tar.gz",
+  "dist/zban-aarch64-apple-darwin.tar.gz",
+  "dist/zban-x86_64-apple-darwin.tar.gz",
+  "dist/SHA256SUMS",
 ]
