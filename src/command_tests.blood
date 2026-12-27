@@ -66,6 +66,17 @@ test "only one directory counts, and never a mistyped one" {
     assert Arguments.parse(["list", "--directory=a"])?.directory == "a"
 }
 
+// @mara verifies REQ-JSON-OUTPUT
+test "a usage error is JSON whenever `--json` is an option" {
+    for line in ["list --search -- --json --status=-x", "--json nope", "list --json --status --force"] {
+        provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
+            assert run_command(line.split(" ")) == 2
+            assert std.sys.Stdio.Capture.stdout_text()?.starts_with(r#"{"error":{"code":"usage""#)
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+        }
+    }
+}
+
 test "help and the version are printed instead of a command" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         assert run_command(["help", "delete"]) == 0 && run_command(["--version"]) == 0

@@ -260,11 +260,14 @@ pub fn has_project(start: str) -> bool needs { std.sys.Fs } fails { Error } {
     true
 }
 
-/// Whether `--json` appears among the options of arguments that may fail to parse.
+/// Whether `--json` appears among the options of arguments that may fail to parse. A `--` after an
+/// option can be its value, as in `--search --`, and then does not end the options.
 priv fn json_requested(words: Vec<str>) -> bool {
+    let after_option = false
     for word in words {
-        if word == "--" { return false }
+        if word == "--" && !after_option { return false }
         if word == "--json" { return true }
+        after_option = word.starts_with("-") && !after_option
     }
     false
 }
