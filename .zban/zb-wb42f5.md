@@ -10,9 +10,9 @@ Blood 0.0.25 is a patch release cut from 0.0.24. It fixes a false `view_escapes`
 
 ## Done when
 
-- [ ] `package.blood`, the lock file, the checksums in `.github/actions/install-blood` and the README name 0.0.25.
+- [x] `package.blood`, the lock file, the checksums in `.github/actions/install-blood` and the README name 0.0.25.
 - [ ] `dev checks`, `dev verify cli` and `dev verify guards` pass.
-- [ ] Workarounds that 0.0.24 needed and 0.0.25 does not are gone, or none exist.
+- [x] Workarounds that 0.0.24 needed and 0.0.25 does not are gone, or none exist.
 
 ## Notes
 
