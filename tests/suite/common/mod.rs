@@ -1,8 +1,5 @@
 //! Helpers shared by the integration tests.
 
-// The tests that pause a write exist only in debug builds.
-#![cfg_attr(not(debug_assertions), allow(dead_code))]
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Read, Write as _};
@@ -14,7 +11,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tempfile::TempDir;
-use zban::{Id, IssueFile, Project};
 
 pub mod cli;
 pub mod mcp;
@@ -42,12 +38,15 @@ pub fn temp_dir() -> TempDir {
         .unwrap()
 }
 
+/// The root of this repository, which holds the package of these tests in
+/// `tests/`.
+pub fn repository_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
+}
+
 /// Copies this repository's `.zban/` into `root`.
 pub fn copy_repository_backlog(root: &Path) {
-    copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join(".zban"),
-        &root.join(".zban"),
-    );
+    copy_dir(&repository_root().join(".zban"), &root.join(".zban"));
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -82,14 +81,15 @@ pub fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The executable under test: the one that `ZBAN_BIN` names by absolute path,
-/// such as a port to another language, or else the binary of this build. Every
-/// test that starts zban gets it here. A `ZBAN_BIN` that names no file fails
-/// the test, so that no run tests the wrong executable unnoticed.
+/// The executable under test, which `ZBAN_BIN` names by absolute path. It must
+/// be a debug build, because some tests need the pause point
+/// (`ADR-DEBUG-PAUSE-POINT`). Every test that starts zban gets it here. Without
+/// a `ZBAN_BIN` that names a file the test fails, so that no run tests the
+/// wrong executable unnoticed.
 pub fn zban_bin() -> PathBuf {
-    let Some(named) = std::env::var_os("ZBAN_BIN") else {
-        return PathBuf::from(env!("CARGO_BIN_EXE_zban"));
-    };
+    let named = std::env::var_os("ZBAN_BIN").expect(
+        "ZBAN_BIN names no zban to test: run scripts/test.sh, which builds one and sets it",
+    );
     let path = PathBuf::from(named);
     assert!(
         path.is_absolute() && path.is_file(),
@@ -360,13 +360,6 @@ pub fn empty_project() -> (TempDir, PathBuf) {
     project::<&str, &str>(&[])
 }
 
-/// [`project`] opened through the core library.
-pub fn library_project(files: &[(&str, &str)]) -> (TempDir, Project) {
-    let (dir, root) = project(files);
-    let project = Project::open(&root).unwrap();
-    (dir, project)
-}
-
 /// A hand-written issue file created `second` seconds into 2026, with extra
 /// `header` lines and `body`. A closed status gets `closed_at`.
 pub fn issue(
@@ -439,8 +432,7 @@ pub fn unix_now() -> u64 {
 }
 
 /// Checks that `time` is a time from `start` to now, written the way issue
-/// files hold it. Independent of the library, so that it can judge any
-/// executable.
+/// files hold it.
 pub fn assert_time_since(time: &str, start: u64) {
     let now = unix_now();
     assert!(
@@ -478,21 +470,6 @@ fn utc(seconds: u64) -> String {
         second / 60 % 60,
         second % 60
     )
-}
-
-/// `value` parsed as an ID with the default prefix.
-pub fn id(value: &str) -> Id {
-    Id::parse(&Default::default(), value).unwrap()
-}
-
-/// The file of issue `id`, loaded through the core library.
-pub fn load_one(project: &Project, id: &str) -> IssueFile {
-    project
-        .load()
-        .unwrap()
-        .into_iter()
-        .find(|file| file.id.as_ref().map(Id::as_str) == Some(id))
-        .unwrap_or_else(|| panic!("{id} is loaded"))
 }
 
 /// Runs zban with `--json` and returns the exit status and the one JSON

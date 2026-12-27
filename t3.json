@@ -1,9 +1,11 @@
 {
   "scripts": [
-    { "name": "test", "command": "cargo test --locked" },
+    { "name": "test", "command": "scripts/test.sh" },
     { "name": "check", "command": "pnpm run check" },
     { "name": "check:assumptions", "command": "pnpm run check:assumptions" },
     { "name": "benchmark:cli", "command": "pnpm run benchmark:cli" },
-    { "name": "verify:cli", "command": "pnpm run verify:cli" }
+    { "name": "verify:cli", "command": "pnpm run verify:cli" },
+    { "name": "verify:contracts", "command": "pnpm run verify:contracts" },
+    { "name": "verify:guards", "command": "pnpm run verify:guards" }
   ]
 }

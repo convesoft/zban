@@ -1,0 +1,300 @@
+/// `list` and `show` (`REQ-LIST-FILTERS`, `REQ-JSON-OUTPUT`): requests in, documents out.
+namespace zban
+
+/// A `list` request, with values as given. Repeated values of one filter match any of them, and
+/// every given filter must match. The JSON keys are the arguments of the MCP tool.
+// @mara implements REQ-LIST-FILTERS
+@derive(std.Json)
+pub struct ListRequest {
+    @std.Json(rename: "status")
+    pub statuses: Vec<str> = []
+    @std.Json(rename: "type")
+    pub types: Vec<str> = []
+    @std.Json(rename: "priority")
+    pub priorities: Vec<str> = []
+    pub tags: Vec<str> = []
+    /// Excludes every issue that carries any of these tags, even one that `tags` selects.
+    pub not_tags: Vec<str> = []
+    /// Matches direct children of this issue only.
+    pub parent: Option<str> = .None
+    pub ready: bool = false
+    /// Found in the title or the body, ignoring case.
+    pub search: Option<str> = .None
+    /// Includes closed issues.
+    pub all: bool = false
+}
+
+/// A file that `list` or `show` skipped, with a code from `REQ-CHECK`.
+// @mara implements REQ-DAMAGED-DATA
+@derive(Eq, std.Json)
+pub struct Warning {
+    pub code: str
+    pub path: str
+    pub message: str
+}
+
+/// Where a search text occurs in a body.
+@derive(Eq, std.Json)
+pub struct MatchExcerpt {
+    pub field: str
+    /// Counts the lines of the body from one.
+    pub line: u64
+    pub text: str
+}
+
+/// An issue with the time of its handoff note (`REQ-HANDOFF`) and any match in its body.
+// @mara implements REQ-JSON-OUTPUT
+@derive(Eq, std.Json)
+pub struct ListedIssue {
+    @std.Json(flatten: true)
+    pub issue: IssueView
+    pub handoff_at: Option<str>
+    @std.Json(omit_empty: true)
+    pub excerpt: Option<MatchExcerpt>
+}
+
+/// The result of `list`.
+@derive(std.Json)
+pub struct Listing {
+    pub issues: Vec<ListedIssue>
+    pub warnings: Vec<Warning>
+}
+
+/// An issue with its body, its handoff note and the issues that refer to it.
+@derive(Eq, std.Json)
+pub struct IssueDetail {
+    @std.Json(flatten: true)
+    pub issue: IssueView
+    pub body: str
+    pub handoff: Option<Handoff>
+    pub children: Vec<str>
+    pub blocks: Vec<str>
+    pub related_from: Vec<str>
+    pub discovered: Vec<str>
+}
+
+/// The result of `show`.
+@derive(std.Json)
+pub struct Shown {
+    pub issues: Vec<IssueDetail>
+    pub warnings: Vec<Warning>
+}
+
+/// Lists issues in the order of `REQ-READY`, with a warning for each skipped file.
+// @mara implements REQ-LIST-FILTERS
+pub fn list(project: Project, request: ListRequest) -> Listing needs { std.sys.Fs } fails { Error } {
+    let wanted = request.check(project.prefix)?
+    let Loaded { issues, .. } = project.load()?
+    list_issues(read_graph(project.prefix, issues), wanted)?
+}
+
+/// A `list` request whose values are valid. `search` is in lower case.
+pub struct ValidList {
+    statuses: Vec<Status>
+    types: Vec<IssueType>
+    priorities: Vec<Priority>
+    tags: Vec<str>
+    not_tags: Vec<str>
+    parent: Option<str>
+    ready: bool
+    search: str
+    all: bool
+}
+
+/// Checks every value of the request. Reports the first fault in a fixed order.
+pub fn ListRequest.check(request: ListRequest, prefix: str) -> ValidList fails { Error } {
+    let statuses: Vec<Status> = []
+    for word in request.statuses { statuses.push(Status.parse(word)?) }
+    let types: Vec<IssueType> = []
+    for word in request.types { types.push(IssueType.parse(word)?) }
+    let priorities: Vec<Priority> = []
+    for word in request.priorities { priorities.push(Priority.parse(word)?) }
+    for tag in request.tags { check_tag(tag)? }
+    for tag in request.not_tags { check_tag(tag)? }
+    let parent: Option<str> = if request.parent is .Some(id) { .Some(wanted_issue(prefix, id)?) } else { .None }
+    ValidList {
+        statuses
+        types
+        priorities
+        tags: request.tags.clone()
+        not_tags: request.not_tags.clone()
+        parent
+        ready: request.ready
+        search: lower_case(request.search ?? "")
+        all: request.all
+    }
+}
+
+/// Lists the issues of `graph` that match.
+// @mara implements REQ-LIST-FILTERS
+// @mara implements ADR-PURE-CORE
+pub fn list_issues(graph: Graph, wanted: ValidList) -> Listing fails { Error } {
+    // Fails for an unknown or unreadable parent, as `show` does.
+    if wanted.parent is .Some(parent) { let _ = graph.resolve(parent)? }
+    let issues: Vec<ListedIssue> = []
+    for id in graph.listing() {
+        let .Some(issue) = graph.issue(id) else { continue }
+        if !wanted.matches(issue) { continue }
+        let excerpt: Option<MatchExcerpt> = if wanted.search.is_empty() { .None } else { body_excerpt(issue.body, wanted.search) }
+        if !wanted.search.is_empty() && excerpt.is_none() && !lower_case(issue.title).contains(wanted.search) { continue }
+        let not_ready = graph.not_ready(id, issue)
+        if wanted.ready && !not_ready.is_empty() { continue }
+        let path = graph.files[graph.resolve(id)?].raw.path.clone()
+        issues.push(ListedIssue {
+            issue: IssueView.new(graph, id, issue, path, not_ready)
+            handoff_at: if Handoff.of(issue.body) is .Some(note) { note.written_at.clone() } else { .None }
+            // A match in a blank line has nothing to show.
+            excerpt: if excerpt is .Some(hit) && !hit.text.is_empty() { .Some(hit.clone()) } else { .None }
+        })
+    }
+    Listing { issues, warnings: warnings(graph) }
+}
+
+/// Whether `issue` passes every filter except `ready` and `search`.
+priv fn ValidList.matches(wanted: ValidList, issue: Issue) -> bool {
+    let status = if wanted.statuses.is_empty() { wanted.all || !issue.status.is_closed() } else { wanted.statuses.contains(issue.status) }
+    status && (wanted.parent.is_none() || issue.parent == wanted.parent)
+        && (wanted.types.is_empty() || wanted.types.contains(issue.issue_type))
+        && (wanted.priorities.is_empty() || wanted.priorities.contains(issue.priority))
+        && (wanted.tags.is_empty() || issue.tags.any({ tag => wanted.tags.contains(tag) }))
+        && !issue.tags.any({ tag => wanted.not_tags.contains(tag) })
+}
+
+/// Shows the named issues in the order requested.
+// @mara implements REQ-JSON-OUTPUT
+pub fn show(project: Project, ids: Vec<str>) -> Shown needs { std.sys.Fs } fails { Error } {
+    if ids.is_empty() { fail Error.new(.Usage, "name at least one issue to show") }
+    let wanted: Vec<str> = []
+    for id in ids { wanted.push(wanted_issue(project.prefix, id)?) }
+    let Loaded { issues: files, .. } = project.load()?
+    let graph = read_graph(project.prefix, files)
+    let issues: Vec<IssueDetail> = []
+    let order = graph.listing()
+    for id in wanted { issues.push(IssueDetail.of(graph, order, id)?) }
+    Shown { issues, warnings: warnings(graph) }
+}
+
+/// The details of issue `id`. `order` is the listing of `graph`.
+pub fn IssueDetail.of(graph: Graph, order: Vec<str>, id: str) -> IssueDetail fails { Error } {
+    let view = IssueView.of(graph, id)?
+    let body = if graph.issue(id) is .Some(issue) { issue.body.clone() } else { "" }
+    let detail = IssueDetail {
+        issue: view, handoff: Handoff.of(body), body, children: [], blocks: [], related_from: [], discovered: []
+    }
+    for other in order {
+        let .Some(issue) = graph.issue(other) else { continue }
+        if issue.parent is .Some(target) && target == id { detail.children.push(other.clone()) }
+        if issue.blocked_by.contains(id) { detail.blocks.push(other.clone()) }
+        if issue.related.contains(id) { detail.related_from.push(other.clone()) }
+        if issue.discovered_from is .Some(target) && target == id { detail.discovered.push(other.clone()) }
+    }
+    detail
+}
+
+/// A warning for each file that listings skip: unreadable files, and both files of an ID that
+/// `.zban/` and `.zban/archive/` share (`REQ-DAMAGED-DATA`).
+// @mara implements REQ-DAMAGED-DATA
+pub fn warnings(graph: Graph) -> Vec<Warning> {
+    let found: Vec<Warning> = []
+    for file in graph.files {
+        if file.issue.is_none() && file.fault() is .Some(fault) {
+            found.push(Warning { code: fault.code.as_str(), path: file.raw.path.clone(), message: fault.message.clone() })
+        }
+        if file.id is .Some(id) && graph.is_ambiguous(id) {
+            found.push(Warning {
+                code: ProblemCode.DuplicateId.as_str()
+                path: file.raw.path.clone()
+                message: "$id names a file in both .zban/ and .zban/archive/"
+            })
+        }
+    }
+    found
+}
+
+/// The longest excerpt, in characters.
+priv const EXCERPT_LIMIT: u64 = 140
+
+/// Where `search`, a text in lower case, first occurs in `body`. A search over several lines gives
+/// the line on which the match starts. The text is empty when that line is blank.
+// @mara implements REQ-LIST-FILTERS
+pub fn body_excerpt(body: str, search: str) -> Option<MatchExcerpt> {
+    // Changing the case keeps every line break, so lines and characters can be counted here.
+    let lower = lower_case(body)
+    let found = lower.find(search) catch { NotFound { .. } => return .None }
+    let number: u64 = 0
+    let line_start: u64 = 0
+    for i in 0..found {
+        if lower.byte(i) == '\n' {
+            number += 1
+            line_start = i + 1
+        }
+    }
+    let line = body.split("\n")[number].clone()
+    let length = char_count(search[0..search.find("\n") ?? search.len()])
+    let text = excerpt_text(line, char_count(lower[line_start..found]), length)
+    .Some(MatchExcerpt { field: "body", line: number + 1, text })
+}
+
+priv fn char_count(text: str) -> u64 {
+    let count: u64 = 0
+    for _ in text.chars() { count += 1 }
+    count
+}
+
+/// `line` without the white space around it, cut to `EXCERPT_LIMIT` characters around a match that
+/// starts `offset` characters into the line in lower case and is `length` characters long.
+priv fn excerpt_text(line: str, offset: u64, length: u64) -> str {
+    let shown = trimmed(line)
+    let size = char_count(shown)
+    if size <= EXCERPT_LIMIT { return shown }
+
+    // The place in `line` of each character in lower case, one of which can stand for several.
+    let places: Vec<u64> = []
+    let place: u64 = 0
+    let margin: u64 = 0
+    for c in line.chars() {
+        if margin == place && is_unicode_space(c) { margin += 1 }
+        places.push(place)
+        if c == DOTTED_I { places.push(place) }
+        place += 1
+    }
+    let first = if offset < places.len() { places[offset] } else { place }
+    let end = offset + (if length == 0 { 1 } else { length })
+    let last = if end <= places.len() { places[end - 1] } else if offset < places.len() { places[places.len() - 1] } else { first }
+    let center = (first + last + 1) / 2
+    center = if center > margin { center - margin } else { 0 }
+    let start = if center > EXCERPT_LIMIT / 2 { center - EXCERPT_LIMIT / 2 } else { 0 }
+    if start > size - EXCERPT_LIMIT { start = size - EXCERPT_LIMIT }
+
+    let text = ""
+    let at: u64 = 0
+    for c in shown.chars() {
+        if at >= start && at < start + EXCERPT_LIMIT {
+            let is_cut = (at == start && start > 0) || (at + 1 == start + EXCERPT_LIMIT && at + 1 < size)
+            if is_cut { text.push("…") } else { text.push_scalar(c) }
+        }
+        at += 1
+    }
+    text
+}
+
+/// `İ`, the only character whose lower case is two characters.
+priv const DOTTED_I: u32 = 0x130
+
+/// `text` for comparisons that ignore case. Both forms of a small sigma become one, so that a
+/// search finds a Greek word in either case. The Rust version tells them apart.
+// @mara implements REQ-LIST-FILTERS
+// @mara implements ADR-BLOOD-DEPENDENCIES
+pub fn lower_case(text: str) -> str {
+    let lower = ""
+    for c in text.chars() {
+        if c == DOTTED_I {
+            lower.push("i\u{307}")
+        } else if c == 'ς' {
+            lower.push("σ")
+        } else {
+            lower.push_scalar(std.text.lower_char(c))
+        }
+    }
+    lower
+}

@@ -11,7 +11,6 @@ use crate::common::{
     zban_with_input,
 };
 use serde_json::Value;
-use zban::ErrorCode;
 
 #[test]
 fn no_arguments_prints_help_as_invalid_usage() {
@@ -105,8 +104,31 @@ fn invalid_usage_exits_with_status_2() {
     assert_eq!(snapshot(&root.join(".zban"), &[]), before);
 }
 
-/// Every error code, taken from `ErrorCode::ALL`, so a new code fails this
-/// test until a case here produces it. `conflict` comes from racing updates.
+/// Every error code. "the error codes are those of the Rust version" in
+/// `src/vocabulary_tests.blood` fails when zban gets another one, which then
+/// needs a case below.
+const CODES: [&str; 18] = [
+    "usage",
+    "project_not_found",
+    "project_exists",
+    "invalid_config",
+    "not_found",
+    "ambiguous_id",
+    "unreadable",
+    "invalid_value",
+    "invalid_reference",
+    "cycle",
+    "unchecked_items",
+    "open_children",
+    "referenced",
+    "text_not_found",
+    "text_ambiguous",
+    "invalid_handoff",
+    "conflict",
+    "io",
+];
+
+/// A case produces each of [`CODES`]. `conflict` comes from racing updates.
 // @mara verifies REQ-JSON-OUTPUT
 #[test]
 fn each_error_code_is_produced() {
@@ -231,8 +253,8 @@ fn each_error_code_is_produced() {
         .collect();
     let mut produced: Vec<_> = cases.iter().map(|(code, _, _)| *code).collect();
     produced.extend(raced_codes.iter().map(String::as_str));
-    for code in ErrorCode::ALL {
-        assert!(produced.contains(&code.as_str()), "no case produces {code}");
+    for code in CODES {
+        assert!(produced.contains(&code), "no case produces {code}");
     }
 }
 

@@ -6,8 +6,8 @@ use std::process::Command;
 
 use crate::common::cli::{A, B, C, D, E, fixture};
 use crate::common::{
-    archived, document, error_code, ids, issue, keys, ok, open, project, read, run_json_with,
-    stderr, stdout, temp_dir, write_files, zban, zban_bin,
+    archived, document, error_code, ids, issue, keys, ok, open, project, read, repository_root,
+    run_json_with, stderr, stdout, temp_dir, write_files, zban, zban_bin,
 };
 use serde_json::Value;
 
@@ -65,10 +65,12 @@ fn body(root: &Path, path: &str) -> String {
 fn version_prints_the_package_version() {
     let output = Command::new(zban_bin()).arg("--version").output().unwrap();
     assert!(output.status.success());
-    assert_eq!(
-        stdout(&output),
-        format!("zban {}\n", env!("CARGO_PKG_VERSION"))
-    );
+    let package = fs::read_to_string(repository_root().join("src/package.blood")).unwrap();
+    let version = package
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version: \"")?.strip_suffix('"'))
+        .expect("src/package.blood has a version");
+    assert_eq!(stdout(&output), format!("zban {version}\n"));
 }
 
 // @mara verifies REQ-JSON-OUTPUT

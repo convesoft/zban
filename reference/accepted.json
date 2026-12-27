@@ -73,58 +73,58 @@
   },
   "linked-archive/check": {
     "actual": "74cee9d8dc305c8f",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/create": {
     "actual": "3c4ff6d5f95ea315",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/delete": {
     "actual": "c418718e8ed57fb5",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "linked-archive/list": {
     "actual": "9b5cd2a40e09a1a5",
-    "reason": "ADR-REFUSE-LINKED-ARCHIVE: the port refuses an archive that is a link. Rust follows it into the other project."
+    "reason": "ADR-REFUSE-LINKED-ARCHIVE: zban refuses an archive that is a link. Rust follows it into the other project."
   },
   "mcp/end-of-input": {
     "actual": "80c71472fda43a5e",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-client-response": {
-    "actual": "9add73d870fb3ed4",
+    "actual": "d6d184c43983d210",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-duplicate-key": {
-    "actual": "b0c4290cd809a452",
+    "actual": "4698ec1d76e51811",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-empty-lists": {
-    "actual": "b15b9e157e1d9905",
+    "actual": "8eaed88d3d7e52d8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-malformed-line": {
-    "actual": "899c870195f5309b",
+    "actual": "e974f015097003f3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-meta-null": {
-    "actual": "ee56162efc49d48c",
+    "actual": "30a1daaec134c4a3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-null-arguments": {
-    "actual": "ee56162efc49d48c",
+    "actual": "30a1daaec134c4a3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/odd-too-long-message": {
-    "actual": "e60a01fde3287e81",
+    "actual": "1caccf25b05aedc4",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/protocol-2024-11-05": {
-    "actual": "766f1ee0e407c51b",
+    "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "mcp/protocol-2025-03-26": {
-    "actual": "766f1ee0e407c51b",
+    "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/file/anchor": {
@@ -200,51 +200,51 @@
     "reason": "The strict header format refuses this YAML, words its refusals differently, or keeps text below an unknown key unread."
   },
   "wording/mcp/odd-client-response": {
-    "actual": "1b7d0681d2d5ed3d",
+    "actual": "d60df0d1b48ecb17",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-duplicate-key": {
-    "actual": "176f55f526ca9142",
+    "actual": "9a8d85d1491bd14a",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-empty-lists": {
-    "actual": "6ce357611859f610",
+    "actual": "bb8b8886516d86bf",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-malformed-line": {
-    "actual": "16465eb05055c6b0",
+    "actual": "8af6f357206145a9",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-meta-null": {
-    "actual": "1e937fee8c7ef6d7",
+    "actual": "3c420734e98237f3",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-null-arguments": {
-    "actual": "7a740b2cbf81228e",
+    "actual": "273a6243a256ca0e",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/odd-too-long-message": {
-    "actual": "37193c21af385288",
+    "actual": "999184fd19e1ccd1",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
   "wording/mcp/update-string-for-list": {
-    "actual": "a7c1085896e77b89",
+    "actual": "d903354b324694e0",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-argument": {
-    "actual": "c0143d3e988706ab",
+    "actual": "4b2f508f58f54097",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-method": {
-    "actual": "3fe11f941d220b3e",
+    "actual": "3de748b17c5cb51f",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-unknown-tool": {
-    "actual": "ccd66befb8423293",
+    "actual": "739d910cee831286",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/mcp/update-wrong-type": {
-    "actual": "5c80a50bfc479743",
+    "actual": "499a1c1a9ce7ffbf",
     "reason": "Other wording of a protocol or usage error."
   },
   "wording/usage/abbreviated-option": {

@@ -31,7 +31,7 @@ const { values: options, positionals } = parseArgs({
 });
 const checkout = path.resolve(import.meta.dirname, '..');
 const executables = [
-  { name: 'rust', file: buildRelease() },
+  { name: 'zban', file: buildRelease() },
   ...positionals.map((arg) => {
     const [, name, file] = arg.match(/^([^=]+)=(.+)$/) ?? [];
     if (!name) throw new Error(`expected NAME=PATH, got ${arg}`);
@@ -43,15 +43,15 @@ assert.equal(new Set(executables.map((e) => e.name)).size, executables.length, '
 // Whole rotations, so that each executable runs equally often in each position.
 const ROUNDS = Math.ceil(MIN_ROUNDS / executables.length) * executables.length;
 
-/** Builds this checkout and returns the executable that Cargo reports. */
+/** Builds this checkout's release program for this machine and returns its path. */
 function buildRelease() {
-  const messages = execFileSync(
-    'cargo',
-    ['build', '--release', '--locked', '--message-format=json-render-diagnostics'],
-    { cwd: checkout, encoding: 'utf8', maxBuffer: 2 ** 30, stdio: ['ignore', 'pipe', 'inherit'] },
-  );
-  const artifacts = messages.trim().split('\n').map((line) => JSON.parse(line));
-  return artifacts.find((artifact) => artifact.executable && artifact.target.name === 'zban').executable;
+  const cpu = { x64: 'x86_64', arm64: 'aarch64' }[process.arch];
+  const target = `${cpu}-${process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-musl'}`;
+  const dir = path.join(checkout, 'target/benchmark', target);
+  execFileSync(path.join(checkout, 'scripts/build-release.sh'), [target, dir], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  return path.join(dir, 'zban');
 }
 
 /** A valid ID that looks random but depends only on `index`. */
@@ -270,8 +270,8 @@ function row(label, name, samples, reference) {
 const hyperfine = execFileSync('hyperfine', ['--version'], { encoding: 'utf8' }).trim();
 assert.match(hyperfine, /^hyperfine 2\./, 'needs Hyperfine 2');
 
-// On the disk of the checkout, like a real project. The system's temporary directory and
-// Cargo's target directory may be in memory.
+// On the disk of the checkout, like a real project. The system's temporary directory may be in
+// memory.
 const ignored = path.join(checkout, 'target');
 fs.mkdirSync(ignored, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(fs.realpathSync(ignored), 'zban-bench.'));
@@ -287,7 +287,7 @@ try {
   for (const { name, file } of executables) console.log(`${name}: ${file}`);
   for (const { size, runs, root, benchmarks } of plans) {
     console.log(`\n${size} issues, ${ROUNDS * runs} runs per row\n`);
-    console.log('| Command | Executable | Median | Range | CPU | Memory | Time against rust |');
+    console.log('| Command | Executable | Median | Range | CPU | Memory | Time against zban |');
     console.log('| --- | --- | --- | --- | --- | --- | --- |');
     for (const benchmark of benchmarks) {
       const samples = new Map(executables.map(({ name }) => [name, []]));
@@ -297,7 +297,7 @@ try {
           samples.get(name).push(...measured);
         }
       }
-      const reference = wallTime(samples.get('rust'));
+      const reference = wallTime(samples.get('zban'));
       for (const [name, measured] of samples) {
         console.log(row(benchmark.args.join(' '), name, measured, reference));
       }

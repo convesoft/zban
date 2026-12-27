@@ -7,8 +7,6 @@
 //! (`ADR-DEBUG-PAUSE-POINT`) holds the process after each temporary file is
 //! written.
 
-#![cfg(debug_assertions)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;

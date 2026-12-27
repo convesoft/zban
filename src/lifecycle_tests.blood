@@ -1,0 +1,185 @@
+/// The closing and archiving tests of `tests/suite/lifecycle.rs`, and updates that compare a whole
+/// file, without a file system. Expected values are those of the Rust tests.
+namespace zban
+
+/// A line for each file that `request` changes: its place, `open` or `archive`, and its new text.
+priv fn change_texts(files: Vec<RawFile>, request: UpdateRequest) -> str {
+    planned(read_graph("zb", files.clone()), request)
+}
+
+priv fn to_status(id: str, status: str) -> UpdateRequest { UpdateRequest { id: id.clone(), status: .Some(status.clone()) } }
+
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-AUTO-ARCHIVE
+test "closing and reopening change only the status and the closing time" {
+    let original = "---\ntitle: Issue\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\ncustom: kept\n---\n\n- [x] Done\n\nBody bytes   \r\nstay as they are"
+    let files: Vec<RawFile> = [raw_text("zb-aaaaaa", original)]
+    let closed = original.replace("status: in-progress", "status: done").replace("Z\ncustom", "Z\nclosed_at: $AT\ncustom")
+    std.test.assert_eq("closed", change_texts(files, to_status("zb-aaaaaa", "done")), "/p/.zban/zb-aaaaaa.md -> archive\n$closed")
+    let archived = files_after(files, to_status("zb-aaaaaa", "done"))?
+    let reopened = original.replace("status: in-progress", "status: todo")
+    std.test.assert_eq("reopened", change_texts(archived, to_status("zb-aaaaaa", "todo")), "/p/.zban/archive/zb-aaaaaa.md -> open\n$reopened")
+}
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+// @mara verifies REQ-AUTO-ARCHIVE
+test "done needs every task item checked unless it is forced" {
+    let body = "- [x] Read frontmatter\n- [ ] Preserve unknown keys\n"
+    let files: Vec<RawFile> = [raw_issue("zb-aaaaaa", "in-progress", "", body)]
+    let request = to_status("zb-aaaaaa", "done")
+    let refused = "unchecked_items: zb-aaaaaa has 1 unchecked task item; check them first, or force setting done"
+    assert change_texts(files, request) == refused
+    request.force = true
+    let forced = change_texts(files, request)
+    assert forced.starts_with("/p/.zban/zb-aaaaaa.md -> archive\n") && forced.ends_with("---\n\n$body")
+    // Only `done` looks at the items, and a change between closed statuses looks again.
+    let cancelled = files_after(files, to_status("zb-aaaaaa", "cancelled"))?
+    assert cancelled[0].archived
+    assert change_texts(cancelled, to_status("zb-aaaaaa", "done")) == refused
+    // An edit that keeps the status applies no closing rule and keeps the time.
+    let earlier: Vec<RawFile> = [raw_issue("archive/zb-bbbbbb", "cancelled", "", "")]
+    for later in [UpdateRequest { id: "zb-bbbbbb", title: .Some("Renamed") }, to_status("zb-bbbbbb", "done")] {
+        let changed = change_texts(earlier.clone(), later)
+        assert changed.starts_with("/p/.zban/archive/zb-bbbbbb.md -> archive\n") && changed.contains("closed_at: 2026-02-01T00:00:00Z\n")
+    }
+}
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "every form of an unchecked task item blocks done" {
+    for item in ["- [ ] dash", "* [ ] star", "+ [ ] plus", "    - [ ] indented", "\t- [ ] tab"] {
+        assert change_texts([raw_issue("zb-aaaaaa", "todo", "", "- [x] Checked\n$item\n")], to_status("zb-aaaaaa", "done")).starts_with("unchecked_items: ")
+    }
+    let checked = "- [x] lower\n* [X] upper\n1. [ ] ordered lists are not task items\n"
+    assert change_texts([raw_issue("zb-aaaaaa", "todo", "", checked)], to_status("zb-aaaaaa", "done")).contains(" -> archive\n")
+}
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "task items count only outside the blocks that Markdown opens" {
+    let fenced = "- [x] Parse fences\n  ```markdown\n  - [ ] an example inside a list item\n  ```\n\n~~~~text\n- [ ] an example\n~~~\n* [ ] still inside: the closing fence is too short\n~~~~\n\n```\n+ [ ] an unclosed fence runs to the end of the body\n"
+    assert checklist(fenced) == Checklist { checked: 1, total: 1 }
+    assert change_texts([raw_issue("zb-aaaaaa", "todo", "", fenced)], to_status("zb-aaaaaa", "done")).contains(" -> archive\n")
+    let open = "Indented four columns outside a list item, a fence line opens no block:\n\n    ```\n    cargo run -- parse\n\n- [x] Nested example\n  - [x] Two list items deep, a fence may be indented to their content\n    ```markdown\n    - [ ] an example\n    ```\n- [ ] Four columns more than the item's content open no block:\n      ```\n- [ ] Release\n"
+    assert checklist(open) == Checklist { checked: 2, total: 4 }
+    assert change_texts([raw_issue("zb-aaaaaa", "todo", "", open)], to_status("zb-aaaaaa", "done")).starts_with("unchecked_items: zb-aaaaaa has 2 ")
+}
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+// @mara verifies ADR-NO-CASCADE
+test "closing names each open child and changes none" {
+    let files: Vec<RawFile> = [
+        raw_issue("zb-aaaaaa", "todo", "", ""), raw_issue("zb-bbbbbb", "todo", "parent: zb-aaaaaa\n", "- [ ] Child work\n")
+        raw_issue("zb-cccccc", "draft", "parent: zb-aaaaaa\n", ""), raw_issue("archive/zb-dddddd", "done", "parent: zb-aaaaaa\n", "")
+        raw_issue("zb-eeeeee", "in-progress", "", "")
+    ]
+    for status in ["done", "cancelled"] {
+        assert change_texts(files, to_status("zb-aaaaaa", status))
+            == "open_children: zb-aaaaaa has open children: zb-bbbbbb, zb-cccccc; close or cancel each child first, or force setting $status"
+        // Forced, it still writes only the parent.
+        let request = to_status("zb-aaaaaa", status)
+        request.force = true
+        let changes = plan_update("zb", read_graph("zb", files.clone()), request.check("zb", .Cli)?, AT)?
+        assert changes.len() == 1 && changes[0].file.path == "/p/.zban/zb-aaaaaa.md" && changes[0].archive
+    }
+    for child in ["zb-bbbbbb", "zb-cccccc"] { files = files_after(files, to_status(child, "cancelled"))? }
+    assert outcome(files, to_status("zb-aaaaaa", "done")) == "ok"
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+test "archived issues keep their relations and closed children do not block" {
+    let files: Vec<RawFile> = [
+        raw_issue("zb-aaaaaa", "todo", "", ""), raw_issue("zb-cccccc", "in-progress", "", "")
+        raw_issue("zb-bbbbbb", "todo", "parent: zb-aaaaaa\nblocked_by: [zb-cccccc]\n", "- [x] One\n- [ ] Two\n")
+    ]
+    files = files_after(files_after(files, to_status("zb-bbbbbb", "cancelled"))?, to_status("zb-aaaaaa", "done"))?
+    let child = IssueView.of(read_graph("zb", files.clone()), "zb-bbbbbb")?
+    assert child.path == "/p/.zban/archive/zb-bbbbbb.md" && child.parent == .Some("zb-aaaaaa") && child.blocked_by == ["zb-cccccc"]
+    assert child.checklist == Checklist { checked: 1, total: 2 }
+    // A reopened child is open again.
+    files = files_after(files_after(files, to_status("zb-aaaaaa", "in-progress"))?, to_status("zb-bbbbbb", "todo"))?
+    assert outcome(files, to_status("zb-aaaaaa", "done")).starts_with("open_children: ")
+}
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "one update can check the last item, append a summary and close" {
+    let request = UpdateRequest {
+        id: "zb-aaaaaa", status: .Some("done"), replace_old: ["- [ ] Two"], replace_new: ["- [x] Two"]
+        append: .Some("## Summary of Changes\n\nBoth done.\n")
+    }
+    let closed = change_texts([raw_issue("zb-aaaaaa", "in-progress", "", "- [x] One\n- [ ] Two\n")], request)
+    assert closed.starts_with("/p/.zban/zb-aaaaaa.md -> archive\n")
+    assert closed.ends_with("---\n\n- [x] One\n- [x] Two\n\n## Summary of Changes\n\nBoth done.\n")
+    // The rules look at the issue as the request leaves it.
+    let unchecking = UpdateRequest { id: "zb-aaaaaa", status: .Some("done"), body: .Some("- [ ] One\n") }
+    assert change_texts([raw_issue("zb-aaaaaa", "todo", "", "- [x] One\n")], unchecking).starts_with("unchecked_items: ")
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+test "a misplaced closed file stays when it reopens and moves when it closes again" {
+    let misplaced_file: Vec<RawFile> = [raw_issue("zb-aaaaaa", "done", "", "")]
+    let renamed = change_texts(misplaced_file.clone(), UpdateRequest { id: "zb-aaaaaa", title: .Some("Renamed") })
+    assert renamed.starts_with("/p/.zban/zb-aaaaaa.md -> open\n---\ntitle: Renamed\n")
+    let reopened = files_after(misplaced_file, to_status("zb-aaaaaa", "todo"))?
+    assert reopened[0].path == "/p/.zban/zb-aaaaaa.md" && !reopened[0].archived
+    let closed = files_after(reopened, to_status("zb-aaaaaa", "done"))?
+    assert closed[0].path == "/p/.zban/archive/zb-aaaaaa.md" && closed[0].archived
+}
+
+// @mara verifies REQ-DAMAGED-DATA
+test "an unreadable issue cannot be updated and the error names the field" {
+    assert change_texts([raw_issue("zb-aaaaaa", "open", "", "")], UpdateRequest { id: "zb-aaaaaa", title: .Some("T") })
+        == "unreadable: /p/.zban/zb-aaaaaa.md cannot be read: invalid status \"open\": use one of draft, todo, in-progress, done, cancelled; fix it by hand first"
+}
+
+// @mara verifies REQ-PRESERVE-CONTENT
+test "a metadata update keeps the body bytes and the unknown keys" {
+    let body = "Body with ---\n---\ntrailing spaces   \nCRLF line\r\n\n\n```yaml\ntitle: not a header\n```"
+    let unknown = "estimate:\n  low: 1 # days\n  high: 3\nreviewers: [ana, bo]\n"
+    let files: Vec<RawFile> = [
+        raw_text("zb-n938cw", "---\ntitle: Parse issue files\nstatus: in-progress\ntype: feature\npriority: high\ntags:\n  - storage\n  - yaml-1\nparent: zb-9jra34\nblocked_by:\n  - zb-naex76\n  - zb-2b3mf7\nrelated:\n  - zb-ramrc1\ndiscovered_from: zb-as3s58\ncreated_at: 2026-11-11T20:00:00Z\n$unknown---\n\n$body")
+        raw_issue("zb-yj8xta", "todo", "", "")
+    ]
+    let request = UpdateRequest {
+        id: "zb-n938cw", title: .Some("Parse and write issue files"), status: .Some("todo"), priority: .Some("normal"), add_tags: ["format"]
+        no_parent: true, remove_blocked_by: ["zb-naex76", "zb-2b3mf7"], add_related: ["zb-yj8xta"]
+    }
+    let expected = "---\ntitle: Parse and write issue files\nstatus: todo\ntype: feature\ntags:\n  - storage\n  - yaml-1\n  - format\nrelated:\n  - zb-ramrc1\n  - zb-yj8xta\ndiscovered_from: zb-as3s58\ncreated_at: 2026-11-11T20:00:00Z\n$unknown---\n\n$body"
+    std.test.assert_eq("file", change_texts(files, request), "/p/.zban/zb-n938cw.md -> open\n$expected")
+}
+
+// @mara verifies REQ-ONE-FILE
+test "a hand-written header is rewritten in canonical form" {
+    let written = "---\n# Written by hand.\ntitle: 'Hand-written: header'   # with a comment\nstatus: \"in-progress\"\ntype: feature\npriority: normal\ntags: [storage, yaml]\nblocked_by: [ZB-AAAAAA]\nrelated:\n- zb-bbbbbb\ndiscovered_from:\ncreated_at: '2026-11-11T20:00:00Z'\ncustom: value # kept with the key\n---\nBody right after the header.\n"
+    let canonical = "---\ntitle: \"Hand-written: header\"\nstatus: in-progress\ntype: feature\npriority: low\ntags:\n  - storage\n  - yaml\nblocked_by:\n  - zb-aaaaaa\nrelated:\n  - zb-bbbbbb\ncreated_at: 2026-11-11T20:00:00Z\ncustom: value # kept with the key\n---\n\nBody right after the header.\n"
+    let files = files_after([raw_text("zb-n938cw", written)], UpdateRequest { id: "zb-n938cw", priority: .Some("low") })?
+    std.test.assert_eq("file", std.bytes.to_str(files[0].bytes) ?? "", canonical)
+    assert outcome(files, UpdateRequest { id: "zb-n938cw" }) == "ok"
+}
+
+// @mara verifies REQ-PRESERVE-CONTENT
+test "an update keeps block scalars below unknown keys and refuses an indented header" {
+    let rows: [(str, str); 7] = [
+        ("notes: |\n  line one\n  line two\n", ""), ("notes: |-\n  stripped\n\n", ""), ("notes: |+\n  kept\n\n", ""), ("empty: |\n", "")
+        ("extra:\n  nested: |\n    text\n", ""), ("", "notes: |\n  last\n"), ("", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n")
+    ]
+    for row in rows {
+        let header = "title: Block scalars\n${row.0}status: todo\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n${row.1}"
+        let expected = "---\ntitle: Block scalars\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n${row.0}${row.1}---\n\nBody\n"
+        let request = to_status("zb-aaaaaa", "in-progress")
+        std.test.assert_eq(header, change_texts([raw_text("zb-aaaaaa", "---\n$header---\n\nBody\n")], request), "/p/.zban/zb-aaaaaa.md -> open\n$expected")
+        let indented = ""
+        for line in header.split("\n") { indented.push(if line.is_empty() { "\n" } else { "  $line\n" }) }
+        assert change_texts([raw_text("zb-aaaaaa", "---\n$indented---\n\nBody\n")], request).starts_with("unreadable: ")
+    }
+}
+
+// @mara verifies REQ-DAMAGED-DATA
+test "a damaged file is reported and hides no other" {
+    let files: Vec<RawFile> = [
+        raw_text("zb-aaaaaa", "No header"), raw_issue("zb-bbbbbb", "open", "", ""), raw_issue("zb-cccccc", "todo", "custom: 1\n", "")
+        raw_issue("notes", "todo", "", ""), RawFile { bytes: [255], ..raw_text("zb-dddddd", "") }, raw_issue("zb-eeeeee", "todo", "", "")
+    ]
+    let read = read_files("zb", files)
+    let found = [std.text.join([problem.code.as_str() for problem in file.problems], " ") for file in read]
+    assert found == ["unparseable", "invalid_value", "unknown_key", "invalid_filename", "unparseable", ""]
+    assert Graph.new(read).listing() == ["zb-cccccc", "zb-eeeeee"]
+}

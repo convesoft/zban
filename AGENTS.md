@@ -8,16 +8,17 @@ else, run `zban prime` and follow its output.
 Use the zban MCP server configured in `.mcp.json`, which starts `zban mcp` from
 `PATH`. In a worktree, pass `directory` on every MCP call or start the session
 in that worktree. Without MCP, use the `zban` command line. Both run the `zban`
-on your `PATH`, installed from a GitHub release (see `README.md`) or with
-`cargo install --path . --locked` from this checkout. Use
-`cargo run -q -- <command>` only to try out an unreleased change to zban itself
-that the task depends on, such as a new option or a changed issue format. The
-installed `zban` reads and writes the same issue format as `main`. The rules
-below add to the guide.
+on your `PATH`, installed from a GitHub release (see `README.md`). Use a build of
+this checkout (see [Commands](#commands)) only to try out an unreleased change to
+zban itself that the task depends on, such as a new option or a changed issue
+format. The installed `zban` reads and writes the same issue format as `main`. The
+rules below add to the guide.
 
 ## Project and scope
 
-zban tracks issues in Markdown files in the repository. Keep the tool small
+zban tracks issues in Markdown files in the repository. The program is the Blood
+package in `src/`. The tests that drive it from outside are Rust, in `tests/`. Keep the
+tool small
 (`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new capability.
 V1 excludes claims, cross-worktree state, Git automation, agent execution,
 UIs, query languages, templates, and custom fields. For an exception, propose
@@ -32,81 +33,84 @@ Change the schema and rules in `.mara/` only when the task calls for it.
 ## Commands
 
 Run these from the repository root. [t3.json](t3.json) registers them for skills.
-Add or change one with `/set-up-project-commands`. Durations are from a 32-thread
-machine, first with an empty build directory, then after an edit to `src/lib.rs`.
+Add or change one with `/set-up-project-commands`. Durations are from a laptop with 4
+threads, first in a new worktree, then again after an edit.
 
 | Name | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `test` | `cargo test --locked`: the full suite. Needs the toolchain of `rust-toolchain.toml`. | 12 s, 4 s | 234 | None. Results go to the terminal. |
-| `check` | `pnpm run check`: formatting and Clippy. Needs pnpm and the same toolchain. | 7 s, 1 s | None | None |
-| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 1 s | None | None |
-| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, the same toolchain, Node 26 and Hyperfine 2 on `PATH`. | 32 s, 18 s, or 49 s with a second executable | None | None. Markdown tables go to the terminal. |
-| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares a zban executable with the Rust version pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, the same toolchain and a user other than root. | 12 s, after a first build of 42 s on 4 threads | 462 | One JSON array of `{id, expected, actual}` on stdout. |
+| `test` | `scripts/test.sh`: the Blood tests, then the suite in `tests/` against a debug build. Needs Blood and the Rust toolchain (see below). | 53 s, then 25 s | 162 and 117 | None. Results go to the terminal. |
+| `check` | `pnpm run check`: `blood check`, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
+| `check:assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
+| `verify:contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above and cargo-nextest. | 73 s, then 49 s | 162 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
+| `verify:cli` | `pnpm run verify:cli [CANDIDATE]`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
+| `verify:guards` | `pnpm run verify:guards [PATTERN]`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, about 30 s for each guard | 47 guards | None |
+| `benchmark:cli` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
 
-- Build with `cargo build --locked`, which writes `target/debug/zban`. Run one test
-  file with `cargo test --locked --test suite <name>::`, such as `relations::`. The filter
-  matches anywhere in a name, so add `-- --skip lifecycle_cli::` for `cli::`. Add a
-  test file as a module of `tests/suite/main.rs`. A file directly under `tests/`
-  becomes another binary to link.
-- To run the suite against another executable, such as a port, set `ZBAN_BIN` to its
-  absolute path: `ZBAN_BIN=/path/to/zban cargo test --locked`. Half of the tests exercise
-  only Rust code and pass regardless. `.audit/rust-only-tests.md` lists them. Start zban
-  in a test only through `tests/suite/common/`.
+- Run Blood only through `scripts/blood`, such as `scripts/blood check`. It keeps one store
+  per checkout, so worktrees do not wait for each other. `scripts/blood build` writes
+  `src/zban`. A debug build with the test pause is
+  `scripts/blood build zban.debug.main -o out/zban-debug`, which writes `src/out/zban-debug`.
+- Blood answers a test from its cache until code that the test uses changes.
+  `BLOOD_NO_VERDICT_CACHE=1` runs them all.
+- Run part of the suite with `scripts/test.sh NAME::`, such as `relation_errors::`. The
+  filter matches anywhere in a name. Add a test file as a module of `tests/suite/main.rs`.
+  A file elsewhere in `tests/` is not run. Start zban in a test only
+  through `tests/suite/common/`.
+- To run the suite against another executable, set `ZBAN_BIN` to its absolute path:
+  `ZBAN_BIN=/path/to/zban cargo test --locked`. It must be a debug build, because the
+  tests of interrupted writes need the pause.
+- After a change to `src/files.blood`, run `verify:guards`. After a change to what a command
+  prints or writes, also run `node reference/sessions.mjs src/zban [SEED] [COUNT]`, which
+  compares random sessions with the last Rust version (5 per second), and after a change to
+  `src/header.blood` run `node reference/headers.mjs src/zban`.
 - Where Berth queues builds, run debug builds, tests and checks without the `berth`
   prefix. `.berth.toml` exempts them because they take seconds and the queue can take
-  minutes. Release builds, `cargo mutants`, `cargo install` and benchmarks still queue.
-- To compare other executables with this checkout, such as a port to another language, name
-  each one: `pnpm run benchmark:cli port=../port/zban`. Pass
-  optimized native binaries, not a launcher such as the npm `zban` script. The benchmark
-  refuses an executable whose results differ from what the generated project requires
-  (`ADR-BENCHMARK-CLI`).
-- The Blood port in `port/` is on trial (`zb-kwegj8`). Run Blood there only through
-  `port/blood`, such as `port/blood check` and `port/blood test` (2 s in a new worktree,
-  16 s without cached results). After a change to `port/files.blood`, also run
-  `node reference/guards.mjs [PATTERN]`, which breaks each guard and requires a failing
-  test (about 10 s each). Compare a build with Rust by
-  `node reference/cli.mjs port/out/zban --accepted reference/accepted.json` and by
-  `node reference/sessions.mjs port/out/zban [SEED] [COUNT]`, which runs random sessions
-  (5 per second).
-- In a fresh checkout, run `rustup toolchain install` and
+  minutes. Release builds, comparisons and benchmarks still queue.
+- To compare other executables with this checkout, name each one:
+  `pnpm run benchmark:cli old=/path/to/zban`. Pass optimized native binaries, not a
+  launcher such as the npm `zban` script. The benchmark refuses an executable whose results
+  differ from what the generated project requires (`ADR-BENCHMARK-CLI`).
+- In a fresh checkout, install the Blood release that `src/package.blood` pins, then run
+  `scripts/blood pkg fetch`, `rustup toolchain install` and
   `pnpm install --frozen-lockfile`. On a new machine, also run
-  `pnpm mara --no-daemon code add rust` and the same with `yaml`. For the benchmark, run
-  `cargo install hyperfine --version 2.0.0 --locked`.
+  `pnpm mara --no-daemon code add blood` and the same with `rust` and `yaml`. Release builds
+  on Linux need `musl-dev`, `clang` and `lld`. For the benchmark, run
+  `cargo install hyperfine --version 2.0.0 --locked`, and for `verify:contracts` install
+  [cargo-nextest](https://nexte.st).
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
   `check:assumptions` in a Linux environment that meets this.
 
 ## Verification
 
-- Every `verifies` marker in `src/` and `tests/` is on a test that `test` runs. For
-  changed paths, list the linked ones with
-  `pnpm mara --no-daemon query view affected-tests --input path=<path> --limit 100`.
-  Repeat with `--cursor` while the output names one.
-- The tests drive the real binary and MCP server. No separate driver is needed.
-- CI on a pull request checks the contents of the main npm package. The checks in
-  `release.yml` run only there: on `main` or `release/*`, for a version without a tag
-  or npm release. For a change to that workflow, `scripts/package-npm.mjs` or `npm/`,
-  report that they have not run. They run in the dry run before the next release,
-  which skips publishing and the smoke test of the public registry.
-- After changing a guard in `src/store.rs` against lost or partial writes, disable it
-  in a scratch copy and confirm that the intended test fails. Start from
-  `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT` and `ADR-WRITE-LOCK`.
-
-- Cap each test process when you run `cargo mutants`. Some mutants of the parsers
-  allocate without end, and uncapped runs have been killed for lack of memory. With a
-  cap, such a mutant fails its test. Pass `-f <file>` for the files in question.
-  `prlimit` needs Linux:
+- Ask Mara which tests and guards belong to the changed paths, then run `verify:contracts`,
+  which judges every contract by its linked tests. `$paths` is a file with a JSON list of
+  paths.
 
   ```sh
-  (
-    out=$(mktemp -d "$TMPDIR/agent.XXXXXXXX")
-    host=$(rustc --print host-tuple)
-    name=$(printf '%s' "$host" | tr 'a-z-' 'A-Z_')
-    export CARGO_BUILD_JOBS=4 CARGO_BUILD_TARGET="$host"
-    export "CARGO_TARGET_${name}_RUNNER=prlimit --data=300000000 --core=0"
-    cargo mutants -j 2 --timeout 40 -o "$out" -f src/markdown.rs
-  )
+  pnpm mara --no-daemon query view affected-tests --input "path=@$paths" --limit 100
+  pnpm mara --no-daemon query view affected-enforcement --input "path=@$paths" --limit 100
+  pnpm mara --no-daemon query view verification-gaps --input "path=@$paths" --limit 100
   ```
+
+  Repeat with `--cursor` while the output names one.
+- When a change moves or removes tests or `@mara` markers, compare it with its base by
+  `verification-changes` and `test-changes` (`/govern-verification`). A green run does not
+  show a test that is gone.
+- The suite in `tests/` drives the real binary and MCP server. No separate driver is needed.
+  It cannot see a missing directory sync or a missing comparison before a delete. The tests in
+  `src/` and `verify:guards` do.
+- CI on a pull request checks the contents of the main npm package. The checks in
+  `release.yml` run only there: on `main` or `release/*`, for a version without a tag
+  or npm release. For a change to that workflow, `scripts/build-release.sh`,
+  `scripts/package-npm.mjs`, `scripts/version.mjs`, `scripts/nx-version-actions.mjs` or
+  `npm/`, report that they have not run. They run in the dry
+  run before the next release, which skips publishing and the smoke test of the public
+  registry.
+- No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
+- After changing a guard in `src/files.blood` against lost or partial writes, add its broken
+  form to `reference/guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
+  and `ADR-WRITE-LOCK`.
 
 ## Working on an issue
 
@@ -141,13 +145,14 @@ before choosing a type or relation.
    Cite actual check runs for completion.
 
 ```sh
-pnpm mara --no-daemon query view file-grounding --input path=src/relations.rs
+pnpm mara --no-daemon query view file-grounding --input path=src/relations.blood
 pnpm mara --no-daemon query view grounding --id REQ-READY
 pnpm mara --no-daemon query view enforcement-map --limit 100
 ```
 
 Put one marker per comment line above the declaration or check. Use `//`
-in Rust and `#` in workflows. Register other file families in `.mara/config.toml`.
+in Blood and Rust, and `#` in workflows. In Blood, put it below the `///` lines and above
+any `@derive`. Register other file families in `.mara/config.toml`.
 
 - `// @mara implements REQ-READY` identifies an implementation boundary.
 - `// @mara enforces REQ-FIXED-VOCABULARY` identifies a type, visibility
@@ -172,15 +177,16 @@ pnpm mara --no-daemon schema validate
 pnpm mara --no-daemon project validate
 ```
 
-## Rust
+## Code
 
-- Keep issue operations in the Rust core and the CLI and MCP adapters thin
-  (`ADR-CLI-AND-MCP`).
-  zban starts no external processes (`REQ-NO-GIT`).
-- Use the crates named in `ADR-DEPENDENCIES`. Adding another runtime dependency
-  needs a recorded decision first.
-- Before reporting work as done, run `test`, `check` and `check:assumptions` from
-  [Commands](#commands). Report which checks ran.
+- Keep issue operations pure where possible, and the CLI and MCP adapters thin
+  (`ADR-PURE-CORE`). Test a rule on the pure function. Use the in-memory file system only for
+  tests of files, because Blood never caches those.
+- zban starts no external processes (`REQ-NO-GIT`).
+- Use only the packages named in `ADR-BLOOD-DEPENDENCIES`. Another one needs a recorded
+  decision first. The suite in `tests/` never uses zban's own code.
+- Before reporting work as done, run `test`, `check`, `check:assumptions` and
+  `verify:contracts` from [Commands](#commands). Report which checks ran.
 - Test the observable behaviour in each cited requirement. Prefer the real
   binary or MCP protocol over mocks. Link each test to the item it checks.
 - Temporary files: never hard-code `/tmp`. Use `$TMPDIR` when it is writable and
@@ -212,7 +218,7 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 
 Review: every pushed head gets an independent review. Exempt: changes to `.zban/`
 only. Sensitive paths, where any change gets `thermo-nuclear-review`:
-`.github/workflows/`, `scripts/`, `npm/` and `src/store.rs`.
+`.github/`, `scripts/`, `npm/`, `src/files.blood`, `src/header.blood` and `src/package.blood`.
 
 ## Delegation
 

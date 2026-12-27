@@ -2,12 +2,12 @@
 //
 //   pnpm run verify:cli [CANDIDATE] [--only PREFIX]... [--accepted FILE [--accept REASON]]
 //
-// Without a candidate it builds and compares this checkout's Rust version.
+// Without a candidate it builds and compares this checkout's program.
 // Every expected value comes from the executable built from REFERENCE, never from the candidate.
 // It prints one JSON array with a row {id, expected, actual} per case, explains each mismatch on
 // stderr, and exits with 0 only when every row matches, 1 on a mismatch and 2 on broken setup.
-// FILE lists the cases in which a candidate differs on purpose, such as accepted.json for the
-// Blood port. Each still fails when its output changes or matches again. With REASON, the
+// FILE lists the cases in which a candidate differs on purpose. For this checkout's program it is
+// accepted.json unless named. Each still fails when its output changes or matches again. With REASON, the
 // mismatches of this run are added to FILE.
 
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -44,12 +44,13 @@ export function buildReference() {
 }
 
 function buildCheckout() {
-  execFileSync('cargo', ['build', '--locked'], {
-    cwd: checkout,
-    env: { ...process.env, CARGO_TARGET_DIR: path.join(checkout, 'target') },
-    stdio: ['ignore', 'inherit', 'inherit'],
+  const file = path.join(checkout, 'target/verify/zban');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  execFileSync(path.join(checkout, 'scripts/blood'), ['build', '-o', file], {
+    // The array of rows is all that may go to stdout.
+    stdio: ['ignore', 2, 'inherit'],
   });
-  return path.join(checkout, 'target/debug/zban');
+  return file;
 }
 
 /**
@@ -120,6 +121,36 @@ export function normalizer(root, generated, started, prefixes = 'zb|app') {
         const at = Date.parse(time);
         return at >= started - 1000 && at <= Date.now() + 1000 ? '<now>' : time;
       });
+}
+
+/**
+ * Replaces the version that `file` prints in its output `text`: a release changes nothing else.
+ * scripts/version.mjs and targets.yml check that the version is right. `scratch` is a disposable
+ * directory outside any zban project.
+ */
+export function withoutVersion(file, text, scratch) {
+  if (!versions.has(file)) versions.set(file, printedVersion(file, scratch));
+  const version = versions.get(file);
+  // A program that prints the placeholder itself must not match.
+  const plain = text.replaceAll('<version>', '<literal version>');
+  // The comparison of `--version` itself then fails.
+  if (!version) return plain;
+  return plain
+    .replaceAll(`"stdout":"zban ${version}\\n"`, '"stdout":"zban <version>\\n"')
+    .replace(/("version": ?)"([^"]+)"/g, (all, key, found) => (found === version ? `${key}"<version>"` : all));
+}
+
+const versions = new Map();
+
+/** The version that `file` prints, run in an empty directory like every other run. */
+function printedVersion(file, scratch) {
+  const cwd = fs.mkdtempSync(path.join(scratch, 'version-'));
+  try {
+    const { stdout } = spawnSync(file, ['--version'], { cwd, encoding: 'utf8', env: environment, timeout: DEADLINE });
+    return stdout?.match(/^zban (\d+\.\d+\.\d+\S*)\n$/)?.[1];
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 export const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
@@ -292,7 +323,7 @@ async function observe(file, base, test, mayFail) {
     steps.push({ files: snapshot(root, normalize) });
   }
   if (test.loose) steps.forEach(loosen);
-  let text = normalize(JSON.stringify(steps));
+  let text = withoutVersion(file, normalize(JSON.stringify(steps)), base);
   if (test.loose) text = text.replace(YAML_REASON, '$1<wording>');
   const files = (key, value) =>
     key === 'files' && value ? sorted(value) : value;
@@ -328,9 +359,10 @@ async function main() {
   if (process.getuid() === 0) throw new Error('root can read every file, so run this as a user');
 
   if (values.accept && !values.accepted) throw new Error('--accept needs --accepted');
-  const accepted = values.accepted
-    ? JSON.parse(fs.readFileSync(path.resolve(process.env.INIT_CWD ?? '.', values.accepted), 'utf8'))
-    : {};
+  const list = values.accepted
+    ? path.resolve(process.env.INIT_CWD ?? '.', values.accepted)
+    : positionals.length ? null : path.join(import.meta.dirname, 'accepted.json');
+  const accepted = list ? JSON.parse(fs.readFileSync(list, 'utf8')) : {};
 
   const selected = cases.filter(({ id }) => !values.only || values.only.some((prefix) => id.startsWith(prefix)));
   if (!selected.length) throw new Error('no case matches');
@@ -372,8 +404,7 @@ async function main() {
       for (const row of rows.filter(differs)) {
         if (accepted[row.id]?.actual !== digest(row)) accepted[row.id] = { reason: values.accept, actual: digest(row) };
       }
-      const file = path.resolve(process.env.INIT_CWD ?? '.', values.accepted);
-      fs.writeFileSync(file, `${JSON.stringify(sorted(accepted), null, 2)}\n`);
+      fs.writeFileSync(list, `${JSON.stringify(sorted(accepted), null, 2)}\n`);
     }
     const isAccepted = (row) => differs(row) && accepted[row.id]?.actual === digest(row);
     const stale = rows.filter((row) => accepted[row.id] && !differs(row));

@@ -3,10 +3,11 @@
 import { chmod, copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readVersion } from "./version.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Matches ADR-RUST-BINARY and ADR-NPM-DISTRIBUTION. Linux binaries are
+// Matches ADR-BLOOD-BINARY and ADR-NPM-DISTRIBUTION. Linux binaries are
 // statically linked with musl and run on both glibc and musl distributions, so
 // no `libc` restriction is declared.
 const targets = new Map([
@@ -28,17 +29,14 @@ const targets = new Map([
   ],
 ]);
 
-const cargo = await readFile(path.join(root, "Cargo.toml"), "utf8");
-const packageSection = cargo.match(/\[package\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? "";
-const readField = (key) => packageSection.match(new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, "m"))?.[1];
+const version = readVersion();
+// The version of the root package.json has no meaning.
+const { description, license, repository, homepage } = JSON.parse(
+  await readFile(path.join(root, "package.json"), "utf8"),
+);
 
-const version = readField("version");
-const description = readField("description");
-const license = readField("license");
-const repositoryUrl = readField("repository");
-
-if (!version || version === "0.0.0" || !description || !license || !repositoryUrl) {
-  throw new Error("Cargo.toml must declare non-zero version, description, license and repository");
+if (!description || !license || !repository || !homepage) {
+  throw new Error("package.json must declare description, license, repository and homepage");
 }
 
 function manifest(name, pkgDescription) {
@@ -47,8 +45,8 @@ function manifest(name, pkgDescription) {
     version,
     description: pkgDescription,
     license,
-    repository: { type: "git", url: `git+${repositoryUrl}.git` },
-    homepage: repositoryUrl,
+    repository,
+    homepage,
     publishConfig: { access: "public" },
   };
 }
@@ -90,33 +88,28 @@ if (command === "main" && args.length === 1) {
     ),
     files: ["bin/zban.cjs", "docs/", "README.md", "LICENSE-MIT", "LICENSE-APACHE"],
   });
-} else if (command === "platform" && args.length === 4) {
-  const [target, binaryPath, noticesDir, output] = args;
+} else if (command === "platform" && args.length === 3) {
+  const [target, buildDir, output] = args;
   const config = targets.get(target);
   if (!config) {
-    throw new Error(`unsupported Rust target: ${target}`);
+    throw new Error(`unsupported target: ${target}`);
   }
   const directory = await prepareDir(output, config.name);
   const binPath = path.join(directory, "bin/zban");
-  await copyFile(path.resolve(binaryPath), binPath);
+  await copyFile(path.join(buildDir, "zban"), binPath);
   await chmod(binPath, 0o755);
-  // The notices that the release workflow writes beside the binary's archive
-  // (ADR-RUST-BINARY).
-  const notices = ["THIRD-PARTY-LICENSES", "THIRD-PARTY-LICENSES-RUST-STD.html"];
-  await Promise.all(
-    notices.map((file) =>
-      copyFile(path.join(path.resolve(noticesDir), file), path.join(directory, file)),
-    ),
-  );
+  // scripts/build-release.sh writes the notices beside the binary (ADR-BLOOD-BINARY).
+  const notices = "THIRD-PARTY-NOTICES.txt";
+  await copyFile(path.join(buildDir, notices), path.join(directory, notices));
   await writeManifest(directory, {
     ...manifest(config.name, `zban native binary for ${target}`),
     os: config.os,
     cpu: config.cpu,
-    files: ["bin/zban", "README.md", "LICENSE-MIT", "LICENSE-APACHE", ...notices],
+    files: ["bin/zban", "README.md", "LICENSE-MIT", "LICENSE-APACHE", notices],
   });
 } else {
   console.error(
-    "usage: package-npm.mjs main <output-dir> | platform <target> <binary> <notices-dir> <output-dir>",
+    "usage: package-npm.mjs main <output-dir> | platform <target> <build-dir> <output-dir>",
   );
   process.exitCode = 2;
 }

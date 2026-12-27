@@ -1,6 +1,6 @@
-# The Rust version that CI and the release workflow build with
-# (ADR-RUST-BINARY). Bump it deliberately, in a pull request of its own.
-# The release workflow adds the targets it builds for.
+# The Rust version of the test suite in tests/, here and in CI. No release is
+# built with it: the program is written in Blood, whose version
+# src/package.blood pins. Bump it deliberately, in a pull request of its own.
 [toolchain]
 channel = "1.100.0"
 profile = "minimal"

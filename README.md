@@ -45,10 +45,9 @@ created_at: 2026-11-11T20:00:00Z
 
 ## Installation
 
-zban runs on Linux and macOS, on x86_64 and aarch64. It is distributed through
-[npm](https://www.npmjs.com/package/@convesoft/zban) and
-[GitHub Releases](https://github.com/convesoft/zban/releases), not through
-crates.io.
+zban runs on Linux and on macOS 14.4 or later, on x86_64 and aarch64. It is
+distributed through [npm](https://www.npmjs.com/package/@convesoft/zban) and
+[GitHub Releases](https://github.com/convesoft/zban/releases).
 
 ### npm
 
@@ -71,10 +70,10 @@ npx @convesoft/zban --version
 ### Prebuilt binary
 
 Each release attaches a `SHA256SUMS` file and one archive per platform. An
-archive holds the `zban` binary, this README, zban's license files and the
-notices of the third-party code built into the binary: `THIRD-PARTY-LICENSES`
-for the Rust crates and, on Linux, musl and libunwind, and
-`THIRD-PARTY-LICENSES-RUST-STD.html` for the Rust standard library:
+archive holds the `zban` binary, this README, zban's license files and
+`THIRD-PARTY-NOTICES.txt`. That file holds the licenses of the third-party code
+in the binary: Blood's standard library and packages, Unicode data and, on
+Linux, musl.
 
 | Platform | Archive |
 | --- | --- |
@@ -103,12 +102,26 @@ blocks the binary until you run `xattr -d com.apple.quarantine ~/.local/bin/zban
 
 ### From source
 
-With Rust 1.89 or later, build a release tag, replacing `vX.Y.Z` with the
-release you want, such as `v0.1.0`:
+zban is written in [Blood](https://github.com/anomalyco/blood). You need version
+0.0.24 exactly, with `blood` on your `PATH`. On Linux, also install musl, Clang
+and LLD, such as with `sudo apt-get install musl-dev clang lld` on Ubuntu. The
+build script needs Debian or Ubuntu there.
+
+Clone the release that you want, replacing `vX.Y.Z` with its tag. Releases up to
+`v1.0.0` are written in Rust and are built as their own README says. Then build
+for your platform. The target is the name of your archive in the table above,
+without `zban-` and `.tar.gz`:
 
 ```sh
-cargo install --locked --git https://github.com/convesoft/zban --tag vX.Y.Z
+git clone --branch vX.Y.Z https://github.com/convesoft/zban
+cd zban
+scripts/blood pkg fetch
+scripts/build-release.sh x86_64-unknown-linux-musl dist
+dist/zban --version
 ```
+
+This writes `dist/zban` and its `dist/THIRD-PARTY-NOTICES.txt`. Linux builds need
+a machine with the same processor. Both macOS targets need Apple silicon.
 
 ## Usage
 
@@ -140,39 +153,47 @@ without the repository.
 
 ## Development
 
-zban is written in Rust. The specification is maintained with
+zban is written in Blood. `src/` is the Blood package. The tests in `tests/` are
+in Rust and run the program from outside. The specification is maintained with
 [Mara](https://github.com/convesoft/mara); see [`.mara/README.md`](.mara/README.md)
 for setup. Contributors and coding agents start with [AGENTS.md](AGENTS.md).
 
-[`rust-toolchain.toml`](rust-toolchain.toml) pins the exact Rust version that
-CI and the release builds use, and `rustup toolchain install` in the checkout
-installs it. The pin moves only in a pull request of its own. The checks
-include a test run with the oldest supported Rust, the `rust-version` in
-`Cargo.toml`, which CI runs too, and Mara documentation validation (after
-`pnpm install`, `pnpm mara code add rust` and `pnpm mara code add yaml`):
+[`src/package.blood`](src/package.blood) pins the exact Blood version, and
+[`rust-toolchain.toml`](rust-toolchain.toml) the Rust version of the tests.
+`rustup toolchain install` in the checkout installs that Rust version. Run Blood
+through `scripts/blood`, which gives each checkout its own store:
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo +1.89 test --locked   # the rust-version in Cargo.toml
+scripts/blood pkg fetch   # once in a new checkout
+scripts/blood check   # types
+scripts/blood test    # the tests in Blood
+scripts/test.sh       # the tests in Blood, then the tests in Rust
+pnpm install
 pnpm mara --no-daemon schema validate && pnpm mara --no-daemon project validate
 ```
 
-To cut a release, bump `Cargo.toml` and `Cargo.lock` with Nx release in a
-release pull request and merge it to `main`, then dispatch
-[`release.yml`](.github/workflows/release.yml) (defaulting to `dry_run: true`):
+To cut a release:
 
-```sh
-pnpm install
-pnpm nx release version
-```
+1. Set the version in a release pull request. Nx derives it from the commits.
+   To choose it yourself, add it to the command, such as `1.2.0`:
 
-The workflow runs the tests, builds the four targets, packs the release archives
-and npm packages, runs local smoke tests, publishes `@convesoft/zban` and its
-four platform packages to npm via OIDC Trusted Publishing, creates the `vX.Y.Z`
-tag and GitHub Release from Conventional Commits via `pnpm nx release changelog`,
-and attaches the release archives and `SHA256SUMS`.
+   ```sh
+   pnpm install
+   pnpm nx release version
+   ```
+
+   This writes the version to `src/package.blood` and `src/command.blood`. The two
+   must be equal. `node scripts/version.mjs` checks that and prints the version.
+2. Merge the pull request to `main`.
+3. Start [`release.yml`](.github/workflows/release.yml) by hand. By default it is a
+   dry run, which publishes nothing.
+4. Start it again with `dry_run` off.
+
+The workflow builds the four targets, runs the tests, and packs and tries the
+archives and npm packages. It then publishes the four platform packages and
+`@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it creates the
+`vX.Y.Z` tag and the GitHub Release, with notes from the Conventional Commits, and
+attaches the archives and `SHA256SUMS`.
 
 ## License
 

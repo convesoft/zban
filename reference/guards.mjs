@@ -1,5 +1,5 @@
-// Breaks each guard of port/ against lost or partial writes, one at a time in a scratch copy, and
-// checks that a test of the port then fails.
+// Breaks each guard of src/ against lost or partial writes, one at a time in a scratch copy, and
+// checks that a test in src/ then fails.
 //
 //   node reference/guards.mjs [PATTERN]      only guards whose description matches PATTERN
 //
@@ -25,7 +25,7 @@ const LOCK_IN_ADD = `    let lock = lock_project(project, .Exclusive)?
     if is_taken(target)?`;
 const unlocked = (text) => text.replace(/^.*let lock = .*\n.*\n/, '');
 
-/** The guard, the text in port/files.blood that is it, and what replaces that text. */
+/** The guard, the text in src/files.blood that is it, and what replaces that text. */
 const GUARDS = [
   ['load: an archive that cannot be examined is refused', '.Err(e) => if !(e.kind is .NotFound) { fail Error.io(archive, e.kind) }', '.Err(_) => {}'],
   ['load: a linked archive is refused', '        refuse_linked_archive(project)?\n', ''],
@@ -39,6 +39,7 @@ const GUARDS = [
   ['update: one file twice in a batch is refused', 'if changes[j].file.path == file.path {', 'if false {'],
   ['update: temporary files go after a failure', 'defer discard_all(staged)', ''],
   ['update: the directory is synced', 'let unsynced = sync_dirs(dirs)', 'let unsynced: Option<PathFailure> = .None'],
+  ['update: only a replaced file has a pending move', 'for i in moves { if i < replaced.len() { pending.push(i) } }', 'for i in moves { pending.push(i) }'],
   ['move: the lock', LOCK_IN_MOVE, unlocked(LOCK_IN_MOVE)],
   ['move: the comparison with the bytes read', 'check_unchanged(file, is_written)?', ''],
   ['move: a taken name is refused', '    if is_taken(target)? {\n        fail Error.new(\n            .AmbiguousId', '    if false {\n        fail Error.new(\n            .AmbiguousId'],
@@ -76,20 +77,21 @@ const GUARDS = [
 ];
 
 const pattern = new RegExp(process.argv[2] ?? '');
+if (!GUARDS.some(([name]) => pattern.test(name))) throw new Error(`no guard matches ${pattern}`);
 const base = join(homedir(), '.tmp');
 mkdirSync(base, { recursive: true });
 const scratch = mkdtempSync(join(base, 'guards.'));
-const port = join(scratch, 'port');
-cpSync(resolve(import.meta.dirname, '../port'), port, {
-  recursive: true,
-  filter: (path) => !path.endsWith('/out'),
-});
-const file = join(port, 'files.blood');
+const checkout = resolve(import.meta.dirname, '..');
+cpSync(join(checkout, 'src'), join(scratch, 'src'), { recursive: true });
+mkdirSync(join(scratch, 'scripts'));
+const blood = join(scratch, 'scripts/blood');
+cpSync(join(checkout, 'scripts/blood'), blood);
+const file = join(scratch, 'src/files.blood');
 const original = readFileSync(file, 'utf8');
 
-/** Whether a test of the port fails. `isRun` is false when the tests did not run at all. */
+/** Whether a test fails. `isRun` is false when the tests did not run at all. */
 function runTests() {
-  const run = spawnSync(join(port, 'blood'), ['test', '--fail-fast'], { encoding: 'utf8' });
+  const run = spawnSync(blood, ['test', '--fail-fast'], { encoding: 'utf8' });
   const text = run.stdout + run.stderr;
   const count = / failed=(\d+) .* refused=0\b/.exec(text);
   return { isRun: count !== null, isCaught: Number(count?.[1]) > 0, text };
@@ -97,8 +99,8 @@ function runTests() {
 
 let missed = 0;
 try {
-  // A machine without the warm store of port/blood has no packages yet.
-  spawnSync(join(port, 'blood'), ['pkg', 'fetch']);
+  // A machine without the warm store of scripts/blood has no packages yet.
+  spawnSync(blood, ['pkg', 'fetch']);
   const before = runTests();
   if (!before.isRun || before.isCaught) throw new Error(`the tests fail before anything is broken:\n${before.text}`);
   for (const [name, guard, broken] of GUARDS) {

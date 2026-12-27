@@ -1,0 +1,152 @@
+/// The tools of the MCP server (`REQ-MCP-STDIO`). The texts and schemas are those of the Rust
+/// version, and a schema's properties are the only accepted arguments of its tool.
+namespace zban
+
+pub struct ToolSpec {
+    pub name: str
+    pub description: str
+    pub schema: str
+    pub is_read_only: bool = false
+}
+
+// @mara implements REQ-MCP-STDIO
+// @mara implements REQ-SURFACE-PARITY
+pub fn tool_specs() -> Vec<ToolSpec> {
+    [
+        ToolSpec {
+            name: "list_issues"
+            description: "List open issues in priority order, or the issues matching the filters."
+            schema: LIST_SCHEMA
+            is_read_only: true
+        }
+        ToolSpec {
+            name: "show_issues"
+            description: "Show issues in full, with their body and the issues that refer to them."
+            schema: SHOW_SCHEMA
+            is_read_only: true
+        }
+        ToolSpec {
+            name: "create_issue"
+            description: "Create an issue."
+            schema: CREATE_SCHEMA
+        }
+        ToolSpec {
+            name: "update_issue"
+            description: "Change an issue's fields, relations or body. If an error lists applied changes, do not repeat the update. Inspect the files and apply only the missing edits."
+            schema: UPDATE_SCHEMA
+        }
+        ToolSpec {
+            name: "delete_issue"
+            description: "Delete an issue that no other issue refers to."
+            schema: DELETE_SCHEMA
+        }
+        ToolSpec {
+            name: "check_issues"
+            description: "Report problems in `.zban/`, each with a severity and a stable code."
+            schema: CHECK_SCHEMA
+        }
+    ]
+}
+
+// @mara implements REQ-LIST-FILTERS
+priv const LIST_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "type": "object",
+  "properties": {
+    "all": {"default": false, "description": "Include closed issues.", "type": "boolean"},
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "not_tags": {"default": [], "description": "Leaves out issues carrying any of these tags, even when they match\n`tags`.", "items": {"type": "string"}, "type": "array"},
+    "parent": {"description": "Direct children of this issue.", "type": ["string", "null"]},
+    "priority": {"default": [], "description": "critical, high, normal, low or deferred.", "items": {"type": "string"}, "type": "array"},
+    "ready": {"default": false, "description": "Issues that can be started now.", "type": "boolean"},
+    "search": {"description": "Text to find in the title or body, ignoring case.", "type": ["string", "null"]},
+    "status": {"default": [], "description": "draft, todo, in-progress, done or cancelled. Naming a closed status\nincludes closed issues.", "items": {"type": "string"}, "type": "array"},
+    "tags": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "type": {"default": [], "description": "epic, feature, bug or task.", "items": {"type": "string"}, "type": "array"}
+  }
+}"###
+
+priv const SHOW_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "required": ["ids"],
+  "type": "object",
+  "properties": {
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "ids": {"description": "The issues to show, in this order.", "items": {"type": "string"}, "type": "array"}
+  }
+}"###
+
+priv const CREATE_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "required": ["title"],
+  "type": "object",
+  "properties": {
+    "blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "body": {"type": ["string", "null"]},
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "discovered_from": {"type": ["string", "null"]},
+    "parent": {"type": ["string", "null"]},
+    "priority": {"description": "critical, high, normal, low or deferred [default: normal]", "type": ["string", "null"]},
+    "related": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "status": {"description": "draft, todo, in-progress, done or cancelled [default: todo]", "type": ["string", "null"]},
+    "tags": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "title": {"description": "A single line.", "type": "string"},
+    "type": {"description": "epic, feature, bug or task [default: task]", "type": ["string", "null"]}
+  }
+}"###
+
+priv const UPDATE_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "required": ["id"],
+  "type": "object",
+  "properties": {
+    "add_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "add_related": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "add_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "append": {"description": "Append to the body after a blank line.", "type": ["string", "null"]},
+    "body": {"description": "Replace the body.", "type": ["string", "null"]},
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "discovered_from": {"type": ["string", "null"]},
+    "force": {"default": false, "description": "Close even with unchecked task items or open children.", "type": "boolean"},
+    "handoff": {"description": "Write the handoff note, replacing any earlier one.", "type": ["string", "null"]},
+    "id": {"type": "string"},
+    "no_discovered_from": {"default": false, "description": "Remove `discovered_from`.", "type": "boolean"},
+    "no_handoff": {"default": false, "description": "Remove the handoff note.", "type": "boolean"},
+    "no_parent": {"default": false, "description": "Remove the parent.", "type": "boolean"},
+    "parent": {"type": ["string", "null"]},
+    "priority": {"description": "critical, high, normal, low or deferred.", "type": ["string", "null"]},
+    "remove_blocked_by": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "remove_related": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "remove_tag": {"default": [], "items": {"type": "string"}, "type": "array"},
+    "replace_new": {"default": [], "description": "The replacement for the `replace_old` text at the same position.", "items": {"type": "string"}, "type": "array"},
+    "replace_old": {"default": [], "description": "Texts that each occur exactly once in the body, replaced by the\n`replace_new` text at the same position.", "items": {"type": "string"}, "type": "array"},
+    "status": {"description": "draft, todo, in-progress, done or cancelled.", "type": ["string", "null"]},
+    "title": {"type": ["string", "null"]},
+    "type": {"description": "epic, feature, bug or task.", "type": ["string", "null"]}
+  }
+}"###
+
+priv const DELETE_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "required": ["id"],
+  "type": "object",
+  "properties": {
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "id": {"type": "string"}
+  }
+}"###
+
+priv const CHECK_SCHEMA: str = r###"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "type": "object",
+  "properties": {
+    "directory": {"description": "Absolute path of a directory inside the project, usually your working\ndirectory. Without it, the project where the server started is used.", "type": ["string", "null"]},
+    "fix": {"default": false, "description": "Move misplaced files into the directory their status requires, and\ndelete temporary files left by interrupted writes.", "type": "boolean"}
+  }
+}"###

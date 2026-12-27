@@ -1,0 +1,45 @@
+#!/bin/sh
+# Runs Blood on src/ with a store of this checkout's own, such as `scripts/blood test`.
+#
+# The first run in a new worktree copies the shared warm store, so that it takes about 2 s instead
+# of 14 s. `scripts/blood --share` saves this checkout's store as the next warm one. Run it on the
+# integration branch after a passing `scripts/blood test`.
+set -eu
+cd "$(dirname "$0")/../src"
+version=$(sed -n 's/^ *toolchain: "\(.*\)".*/\1/p' package.blood)
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/zban-blood/$version
+own=$cache/checkouts/$(pwd -P | cksum | tr ' ' '-')
+copy() { cp -a --reflink=auto "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }
+
+if [ "${1:-}" = --share ]; then
+  next=$(mktemp -d "$cache/warm.XXXXXXXX")
+  copy "$own/store" "$next/store"
+  previous=$(readlink "$cache/warm" || true)
+  ln -s "$(basename "$next")" "$next/link"
+  # Replaces the link in one step, so that another worktree sees the old store or the new one. One
+  # that is copying the old store right now fails to, and starts empty.
+  mv -T "$next/link" "$cache/warm"
+  case $previous in warm.????????) rm -rf "${cache:?}/$previous" ;; esac
+  # The stores of deleted worktrees.
+  for old in "$cache"/checkouts/*/; do
+    # Without a name, a first run is just creating it.
+    [ ! -s "$old/checkout" ] || [ -e "$(cat "$old/checkout")" ] || rm -rf "$old"
+  done
+  exit
+fi
+
+if [ ! -e "$own/store" ]; then
+  mkdir -p "$own"
+  # Complete at once, because a cleanup deletes the store of a checkout that it cannot find.
+  pwd -P > "$own/checkout.$$"
+  mv "$own/checkout.$$" "$own/checkout"
+  if [ -e "$cache/warm/store" ]; then
+    partial=$(mktemp -d "$own/partial.XXXXXXXX")
+    # Of two first runs at once, the later one finds the store in place and uses it.
+    if copy "$cache/warm/store" "$partial/store"; then
+      mv -T "$partial/store" "$own/store" 2>/dev/null || true
+    fi
+    rm -rf "$partial"
+  fi
+fi
+BLOOD_DB=$own/store exec blood "$@"

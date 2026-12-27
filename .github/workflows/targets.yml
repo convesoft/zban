@@ -1,0 +1,73 @@
+# Builds the release program for the Linux targets of ADR-BLOOD-BINARY, tests it and compares it
+# with the last Rust version (ADR-REFERENCE-CHECK). It publishes nothing. Drop the comparison
+# together with reference/.
+name: Release targets
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - scripts/**
+      - reference/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/actions/**
+      - .github/workflows/targets.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two macOS targets are off while no macOS runner is available. release.yml builds them.
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # The comparison builds the last Rust commit.
+          fetch-depth: 0
+      - uses: ./.github/actions/install-blood
+      - run: scripts/build-release.sh "$TARGET" "dist/$TARGET"
+      # Later steps run even when one fails, so that one run shows every problem.
+      - name: Inspect
+        if: ${{ !cancelled() }}
+        run: |
+          file "dist/$TARGET/zban"
+          ls -l "dist/$TARGET"
+          "dist/$TARGET/zban" --version | grep -Fx "zban $(node scripts/version.mjs)"
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 26
+      - run: rustup toolchain install
+        if: ${{ !cancelled() }}
+      # A mismatch fails the job, unless accepted.json lists exactly that output.
+      - name: Compare with the last Rust version
+        if: ${{ !cancelled() }}
+        run: |
+          node reference/cli.mjs "dist/$TARGET/zban" --accepted reference/accepted.json > "$RUNNER_TEMP/rows.json"
+          node reference/headers.mjs "dist/$TARGET/zban"
+      - name: Test a debug build for the target
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/blood build --target "$TARGET" zban.debug.main -o "out/zban-debug-$TARGET"
+          ZBAN_BIN="$PWD/src/out/zban-debug-$TARGET" scripts/test.sh --no-fail-fast

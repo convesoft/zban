@@ -23,9 +23,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   prepare:
     name: Prepare release metadata and main npm package
@@ -60,29 +57,29 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - run: rustup toolchain install
-
       - uses: actions/setup-node@v7
         with:
           node-version: 26
 
-      - name: Read and validate version from Cargo.toml
+      # The version is in src/package.blood and in src/command.blood. The script
+      # fails if the two differ.
+      - name: Read and validate the version
         id: meta
         env:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          version=$(node scripts/version.mjs)
           semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
           if ! [[ "$version" =~ $semver_re ]] || [ "$version" = "0.0.0" ]; then
-            echo "::error::Invalid version in Cargo.toml: $version"
+            echo "::error::Invalid version in src/package.blood: $version"
             exit 1
           fi
           tag="v$version"
 
           if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-            echo "::error::Git tag $tag already exists. Bump Cargo.toml with pnpm nx release version first."
+            echo "::error::Git tag $tag already exists. Bump the version with pnpm nx release version first."
             exit 1
           fi
           if npm view "@convesoft/zban@$version" version > /dev/null 2>&1; then
@@ -116,15 +113,15 @@ jobs:
         include:
           # Each entry builds its targets one after the other on one runner, and
           # the first target is the runner's own. Linux builds natively on each
-          # architecture. macOS runners are scarce, so one Apple silicon runner
-          # builds both macOS targets, cross-compiling for x86_64.
+          # architecture. One Apple silicon runner builds both macOS targets,
+          # cross-compiling for x86_64. Only this entry names that runner.
           - os: ubuntu-24.04
             targets: [x86_64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-x64
           - os: ubuntu-24.04-arm
             targets: [aarch64-unknown-linux-musl]
             native_npm_pkg: convesoft-zban-linux-arm64
-          - os: blacksmith-6vcpu-macos-15
+          - os: macos-15
             targets: [aarch64-apple-darwin, x86_64-apple-darwin]
             native_npm_pkg: convesoft-zban-darwin-arm64
     runs-on: ${{ matrix.os }}
@@ -134,30 +131,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      # Installs the toolchain that rust-toolchain.toml pins, with the targets
-      # of this entry (ADR-RUST-BINARY).
-      - run: rustup toolchain install
-      - run: for target in $TARGETS; do rustup target add "$target"; done
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+      # Blood with its packages and, on Linux, musl (ADR-BLOOD-BINARY).
+      - uses: ./.github/actions/install-blood
+      # Writes the program and its licence notices into the directory that its
+      # archive is packed from.
       - name: Build
         run: |
           for target in $TARGETS; do
-            cargo build --release --locked --target "$target"
+            scripts/build-release.sh "$target" "$RUNNER_TEMP/zban-$target"
           done
-      # Runs the test suite on the commit being released, for the target the
-      # runner runs natively: the first of its entry.
+      # The tests that drive the program from outside are in Rust.
+      - run: rustup toolchain install
+      # Runs the tests on the commit being released, with a debug program for
+      # the runner's own target.
       - name: Test
-        run: cargo test --locked --target ${{ matrix.targets[0] }}
+        run: scripts/test.sh
       # Runs the main commands in a scratch project outside the checkout, so
       # that zban cannot find this repository's own `.zban/`. The Apple silicon
       # runner runs the x86_64 binary under Rosetta 2, which the image has. If
       # Rosetta is missing and cannot be installed, that binary is not
       # smoke-tested, rather than failing the release.
-      # @mara verifies ADR-RUST-BINARY
+      # @mara verifies ADR-BLOOD-BINARY
       - name: Smoke-test the binaries
         shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           for target in $TARGETS; do
             if [ "$target" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true; then
@@ -167,8 +168,8 @@ jobs:
                 continue
               fi
             fi
-            zban="$GITHUB_WORKSPACE/target/$target/release/zban"
-            "$zban" --version
+            zban="$RUNNER_TEMP/zban-$target/zban"
+            "$zban" --version | grep -Fx "zban $VERSION"
             mkdir "$RUNNER_TEMP/smoke-$target"
             (
               cd "$RUNNER_TEMP/smoke-$target"
@@ -195,7 +196,7 @@ jobs:
           set -euo pipefail
           # grep exits 1 only when it read the whole file and found no match.
           for target in $TARGETS; do
-            binary="target/$target/release/zban"
+            binary="$RUNNER_TEMP/zban-$target/zban"
             status=0
             LC_ALL=C grep -aq ZBAN_TEST_ "$binary" || status=$?
             case $status in
@@ -210,7 +211,7 @@ jobs:
                 ;;
             esac
           done
-          zban="$GITHUB_WORKSPACE/target/$NATIVE_TARGET/release/zban"
+          zban="$RUNNER_TEMP/zban-$NATIVE_TARGET/zban"
           if [ ! -x "$zban" ]; then
             echo "::error::The $NATIVE_TARGET binary $zban is missing or not executable"
             exit 1
@@ -249,78 +250,7 @@ jobs:
           ends init
           ends create "Pause check"
           "$zban" list | grep -F "Pause check"
-      # Writes the licenses of the crates compiled into zban for each target,
-      # from about.toml and about.hbs, into the directory its archive is packed
-      # from. cargo-about is its project's release binary, checked against a
-      # pinned SHA-256. It is not cached: a release should not ship notices
-      # written by a binary restored from a cache. Beside it goes the notices
-      # file of the Rust standard library from the pinned toolchain, and the
-      # musl targets append the notices of musl and libunwind (ADR-RUST-BINARY).
-      - name: Write the third-party licenses
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            Linux-X64)
-              host=x86_64-unknown-linux-musl
-              sum=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
-              ;;
-            Linux-ARM64)
-              host=aarch64-unknown-linux-musl
-              sum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e
-              ;;
-            macOS-ARM64)
-              host=aarch64-apple-darwin
-              sum=45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
-              ;;
-            *)
-              echo "::error::No pinned cargo-about for $RUNNER_OS-$RUNNER_ARCH"
-              exit 1
-              ;;
-          esac
-          name="cargo-about-0.9.3-$host"
-          archive="$RUNNER_TEMP/$name.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$name.tar.gz"
-          echo "$sum  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          export PATH="$RUNNER_TEMP/$name:$PATH"
-          sysroot=$(rustc --print sysroot)
-          for target in $TARGETS; do
-            mkdir -p "$RUNNER_TEMP/zban-$target"
-            cargo about generate --locked --fail --target "$target" \
-              --output-file "$RUNNER_TEMP/zban-$target/THIRD-PARTY-LICENSES" about.hbs 2>&1 | tee "$RUNNER_TEMP/cargo-about-$target.log"
-            # A license file that no longer matches its checksum in about.toml
-            # only draws a warning, and its crate gets the license's generic text.
-            if grep -F WARN "$RUNNER_TEMP/cargo-about-$target.log"; then
-              echo "::error::cargo-about warned about a license for $target; review about.toml"
-              exit 1
-            fi
-            cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" "$RUNNER_TEMP/zban-$target/THIRD-PARTY-LICENSES-RUST-STD.html"
-            case "$target" in
-              *-linux-musl)
-                # about-musl.txt quotes the COPYRIGHT of one musl version, so a
-                # toolchain that links another fails here until it is updated.
-                # The toolchain has no public way to report its musl version, so
-                # this reads the member version.lo of its libc.a, where musl's
-                # version is the one string that is a version number alone (the
-                # compiler's sits inside a longer one). If that layout changes,
-                # the release fails rather than guess (ADR-RUST-BINARY).
-                libc="$sysroot/lib/rustlib/$target/lib/self-contained/libc.a"
-                if ! musl_version=$(ar p "$libc" version.lo | grep -azxE '[0-9]+\.[0-9]+\.[0-9]+' | tr '\0' '\n') \
-                  || ! [[ "$musl_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                  echo "::error::Cannot read the musl version of $target from version.lo in $libc: the layout of the toolchain's libc.a has changed. Check the musl version by hand against about-musl.txt and update this guard."
-                  exit 1
-                fi
-                if ! grep -Fxq "musl $musl_version" about-musl.txt; then
-                  echo "::error::$target links musl $musl_version, but about-musl.txt quotes another version; update it"
-                  exit 1
-                fi
-                cat about-musl.txt >> "$RUNNER_TEMP/zban-$target/THIRD-PARTY-LICENSES"
-                ;;
-            esac
-          done
-      # @mara enforces ADR-RUST-BINARY
+      # @mara enforces ADR-BLOOD-BINARY
       - name: Package release archives and platform npm packages
         shell: bash
         env:
@@ -331,47 +261,32 @@ jobs:
           mkdir -p dist
           for target in $TARGETS; do
             staging="$RUNNER_TEMP/zban-$target"
-            cp "target/$target/release/zban" README.md LICENSE-MIT LICENSE-APACHE "$staging"
-            notices=(THIRD-PARTY-LICENSES THIRD-PARTY-LICENSES-RUST-STD.html)
-            tar -czf "dist/zban-$target.tar.gz" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE "${notices[@]}"
-
-            pkg_dir=$(node scripts/package-npm.mjs platform "$target" "target/$target/release/zban" "$staging" "$RUNNER_TEMP/npm-stage")
+            cp README.md LICENSE-MIT LICENSE-APACHE "$staging"
             archive="dist/zban-$target.tar.gz"
+            tar -czf "$archive" -C "$staging" zban README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt
+
+            pkg_dir=$(node scripts/package-npm.mjs platform "$target" "$staging" "$RUNNER_TEMP/npm-stage")
             tgz="dist/$(npm pack "$pkg_dir" --pack-destination dist | tail -n 1)"
 
-            # Both tarballs carry both notice files (ADR-RUST-BINARY).
-            archive_listing=$(tar -tzf "$archive")
-            tgz_listing=$(tar -tzf "$tgz")
-            for notice in "${notices[@]}"; do
-              if ! grep -Fxq -- "$notice" <<< "$archive_listing"; then
-                echo "::error::$notice is missing from $archive"
-                exit 1
-              fi
-              if ! grep -Fxq -- "package/$notice" <<< "$tgz_listing"; then
-                echo "::error::$notice is missing from $tgz"
-                exit 1
-              fi
-            done
-
-            # On the musl targets, the THIRD-PARTY-LICENSES that was packed
-            # holds the bodies of musl's COPYRIGHT and libunwind's LICENSE.TXT.
+            # Both tarballs hold the notices of everything in the program: Blood's
+            # standard library and packages, Unicode's data and, on Linux, musl.
+            sentences=("Copyright (c) 2026 Anomaly" "UNICODE LICENSE V3")
             case "$target" in
-              *-linux-musl)
-                for packed in "$archive THIRD-PARTY-LICENSES" "$tgz package/THIRD-PARTY-LICENSES"; do
-                  read -r tarball member <<< "$packed"
-                  text=$(tar -xzOf "$tarball" "$member")
-                  for sentence in \
-                    "musl as a whole is licensed under the following standard MIT license:" \
-                    "The libunwind library is dual licensed under both the University of Illinois"
-                  do
-                    if ! grep -Fq -- "$sentence" <<< "$text"; then
-                      echo "::error::$member in $tarball lacks the line: $sentence"
-                      exit 1
-                    fi
-                  done
-                done
-                ;;
+              *-linux-musl) sentences+=("musl as a whole is licensed under the following standard MIT license:") ;;
             esac
+            for packed in "$archive THIRD-PARTY-NOTICES.txt" "$tgz package/THIRD-PARTY-NOTICES.txt"; do
+              read -r tarball member <<< "$packed"
+              if ! text=$(tar -xzOf "$tarball" "$member"); then
+                echo "::error::$member is missing from $tarball"
+                exit 1
+              fi
+              for sentence in "${sentences[@]}"; do
+                if ! grep -Fq -- "$sentence" <<< "$text"; then
+                  echo "::error::$member in $tarball lacks the line: $sentence"
+                  exit 1
+                fi
+              done
+            done
           done
       - uses: actions/download-artifact@v8
         with:
@@ -441,9 +356,6 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
           fetch-tags: true
-
-      # nx-rust asks Cargo for the workspace graph when nx release changelog runs.
-      - run: rustup toolchain install
 
       - uses: pnpm/action-setup@v6
       # Omit `registry-url` so setup-node does not write a NODE_AUTH_TOKEN line

@@ -1,0 +1,45 @@
+/// Searching, excerpts and the filters of `list`. `verify:cli` compares whole commands with the
+/// Rust version.
+namespace zban
+
+priv fn repeated(text: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(text) }
+    out
+}
+
+priv fn excerpt_of(body: str, search: str) -> str {
+    if body_excerpt(body, search) is .Some(hit) { hit.text.clone() } else { "none" }
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "excerpts center the match in the original line" {
+    let tail = repeated("🦀", 200)
+    let head = repeated("İ", 200)
+    assert excerpt_of("CAFÉ$tail", "café") == "CAFÉ${repeated("🦀", 135)}…"
+    assert excerpt_of("  ${head}CaFé$tail  ", "café") == "…${repeated("İ", 67)}CaFé${repeated("🦀", 67)}…"
+    assert excerpt_of("${head}Café", "café") == "…${repeated("İ", 135)}Café"
+    let exact = "Café${repeated("界", 136)}"
+    assert excerpt_of(exact, "café") == exact
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "a multiline search shows where the match starts" {
+    let excerpt = body_excerpt("first\nnot here\nİstanbul first\nsecond\n", "first\nsecond")
+    assert excerpt == .Some(MatchExcerpt { field: "body", line: 3, text: "İstanbul first" })
+    assert body_excerpt("a\n\nb", "\n\n") == .Some(MatchExcerpt { field: "body", line: 1, text: "a" })
+}
+
+test "a match in a blank line lists the issue without an excerpt" {
+    let graph = read_graph("zb", [raw_issue("zb-aaaaaa", "todo", "", "one\n\ntwo\n"), raw_issue("zb-bbbbbb", "todo", "", "two\n")])
+    let request = ListRequest { search: .Some("\ntwo") }
+    let found = list_issues(graph, request.check("zb")?)?
+    assert found.issues.len() == 1
+    assert found.issues[0].issue.id == "zb-aaaaaa" && found.issues[0].excerpt.is_none()
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "a search ignores case in every script" {
+    assert lower_case("ÀÉ İ ΟΔΟΣ ДОМ ẞ") == "àé i\u{307} οδοσ дом ß"
+    assert lower_case("Οδος") == lower_case("ΟΔΟΣ")
+}

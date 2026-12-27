@@ -1,0 +1,216 @@
+/// `create`, `delete` and `check --fix` on a file system in memory. The messages and the order of
+/// faults are those of the Rust version.
+namespace zban
+
+/// The view of the new issue, or the error.
+priv fn created(request: CreateRequest) -> str
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } {
+    try {
+        let view = create(Project.open("/w")?, request)?
+        "${view.status} ${std.text.join(view.not_ready, " ")}"
+    } catch { e => "${e.code.as_str()}: ${e.message}" }
+}
+
+priv fn deleted(id: str) -> str needs { std.sys.Fs, Removal } {
+    try { delete(Project.open("/w")?, id)?.path.clone() } catch { e => "${e.code.as_str()}: ${e.message}" }
+}
+
+/// How many files `.zban/` and its archive hold, without the configuration.
+priv fn count_files() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count: u64 = 0
+    for dir in ["/w/.zban", "/w/.zban/archive"] {
+        for entry in std.sys.Fs.list(dir)? {
+            if entry.kind is .File && entry.name != "config.toml" { count += 1 }
+        }
+    }
+    count
+}
+
+/// A project with an epic, a task below it, a closed and a damaged issue, and one ID in both
+/// directories.
+priv fn put_project() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/w/.zban/archive")?
+    put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+    let files = [
+        raw_issue("zb-aaaaaa", "todo", "type: epic\n", ""), raw_issue("zb-bbbbbb", "todo", "parent: zb-aaaaaa\n", "")
+        raw_issue("archive/zb-cccccc", "done", "related: [zb-bbbbbb]\n", ""), raw_text("zb-dddddd", "damaged")
+        raw_issue("zb-gggggg", "todo", "discovered_from: zb-bbbbbb\n", ""), raw_issue("archive/zb-gggggg", "done", "", "")
+    ]
+    for file in files { std.sys.Fs.write(file.path.replace("/p/", "/w/"), file.bytes)? }
+}
+
+// @mara verifies REQ-ONE-FILE
+test "create refuses invalid requests in a fixed order and writes nothing" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
+        put_project()?
+        let rows: Vec<(CreateRequest, str)> = [
+            (CreateRequest { title: "", status: .Some("x") }, "invalid_value: ")
+            (CreateRequest { title: "T", status: .Some("x"), issue_type: .Some("y") }, "invalid_value: invalid status")
+            (CreateRequest { title: "T", tags: ["ok", "NO"], parent: .Some("x") }, "invalid_value: invalid tag")
+            (CreateRequest { title: "T", parent: .Some("x"), related: ["y"] }, "invalid_reference: `parent` names \"x\", which is not an issue ID with prefix `zb`")
+            (CreateRequest { title: "T", related: ["zb-zzzzzz"] }, "invalid_reference: `related` names zb-zzzzzz, which does not exist")
+            (CreateRequest { title: "T", blocked_by: ["zb-dddddd"] }, "unreadable: ")
+            (CreateRequest { title: "T", discovered_from: .Some("zb-gggggg") }, "ambiguous_id: ")
+            (CreateRequest { title: "T", parent: .Some("zb-bbbbbb"), blocked_by: ["zb-aaaaaa"] }, "cycle: the new issue would be blocked by zb-aaaaaa, one of its own ancestors, which cannot close before it")
+            (CreateRequest { title: "T", status: .Some("done"), related: ["zb-zzzzzz"], body: .Some("- [ ] a") }, "invalid_reference: ")
+            (CreateRequest { title: "T", status: .Some("done"), body: .Some("- [ ] a\n- [x] b") }, "unchecked_items: the new issue has 1 unchecked task item; check them first, or create it open and then force setting done")
+        ]
+        let before = count_files()?
+        for row in rows { assert created(row.0).starts_with(row.1) }
+        assert count_files()? == before
+    }
+}
+
+test "create writes one new file where its status belongs" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
+        put_project()?
+        let before = count_files()?
+        let open = CreateRequest { title: "Yes: no", tags: ["b", "a", "b"], parent: .Some("ZB-BBBBBB"), blocked_by: ["zb-cccccc", "zb-cccccc"] }
+        assert created(open) == "todo "
+        let view = create(Project.open("/w")?, CreateRequest { title: "Yes: no", status: .Some("done"), tags: ["b", "a", "b"], body: .Some("- [x] a\n\n\n") })?
+        assert view.path == "/w/.zban/archive/${view.id}.md" && view.not_ready == ["status"]
+        assert text_at(view.path)
+            == "---\ntitle: \"Yes: no\"\nstatus: done\ntype: task\ntags:\n  - b\n  - a\ncreated_at: ${view.created_at}\nclosed_at: ${view.created_at}\n---\n\n- [x] a\n"
+        assert count_files()? == before + 2
+    }
+}
+
+test "create reports a broken random source" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, BrokenRandom, Pause.Off } {
+        put_project()?
+        assert created(CreateRequest { title: "T" }).starts_with("io: cannot read operating-system randomness: ")
+    }
+}
+
+priv layer BrokenRandom: std.sys.Random {
+    fn bytes(_n: u64) -> Vec<u8> fails { std.os.Errno } { fail std.os.Errno { code: std.os.EIO } }
+}
+
+// @mara verifies REQ-RELATIONS
+test "delete refuses an issue that another one names" {
+    provide { std.sys.MemFs, RemovalInFs } {
+        put_project()?
+        assert deleted("zb-aaaaaa") == "referenced: zb-aaaaaa is referenced by zb-bbbbbb; remove those relations first"
+        // An issue whose ID names two files counts too.
+        assert deleted("zb-bbbbbb") == "referenced: zb-bbbbbb is referenced by zb-cccccc, zb-gggggg; remove those relations first"
+        assert deleted("zb-dddddd").starts_with("unreadable: ") && deleted("zb-gggggg").starts_with("ambiguous_id: ")
+        assert deleted("nope").starts_with("not_found: ") && deleted("zb-zzzzzz").starts_with("not_found: ")
+        assert deleted("ZB-cccccc") == "/w/.zban/archive/zb-cccccc.md"
+        assert !std.sys.Fs.exists("/w/.zban/archive/zb-cccccc.md")?
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "fix moves misplaced files and deletes temporary ones" {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+        put_project()?
+        let misplaced = raw_issue("zb-hhhhhh", "done", "", "")
+        std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", misplaced.bytes)?
+        std.sys.Fs.write("/w/.zban/archive/zb-aaaaaa.md", raw_issue("zb-aaaaaa", "todo", "", "").bytes)?
+        put("/w/.zban/.zban-0123456789abcdef.tmp", "partial")?
+        put("/w/.zban/archive/.zban-0123456789abcdef.tmp", "partial")?
+        // Files of others: too short, without the prefix, and with another ending.
+        let others = ["notes.tmp", "a-long-report.tmp", ".zban-0123456789abcdef.txt"]
+        for name in others { put("/w/.zban/$name", "mine")? }
+        // A directory is no temporary file either.
+        std.sys.Fs.make_dir_all("/w/.zban/.zban-fedcba9876543210.tmp")?
+        assert codes(check("/w", false)?, "zb-hhhhhh") == "misplaced" && codes(check("/w", false)?, ".tmp") == "temporary_file temporary_file"
+        let fixed = check("/w", true)?
+        assert codes(fixed, "zb-hhhhhh") == "" && codes(fixed, ".tmp") == ""
+        for dir in ["/w/.zban", "/w/.zban/archive"] {
+            assert !std.sys.Fs.exists("$dir/.zban-0123456789abcdef.tmp")?
+        }
+        assert std.sys.Fs.read("/w/.zban/archive/zb-hhhhhh.md")? == misplaced.bytes
+        assert !std.sys.Fs.exists("/w/.zban/zb-hhhhhh.md")?
+        for name in others { assert text_at("/w/.zban/$name") == "mine" }
+        // The name is taken, so the file stays and so does the finding.
+        assert codes(fixed, "archive/zb-aaaaaa") == "duplicate_id misplaced"
+    }
+}
+
+/// The codes of the findings whose path contains `part`.
+priv fn codes(checked: Checked, part: str) -> str {
+    let found: Vec<str> = []
+    for finding in checked.findings {
+        if finding.path.contains(part) { found.push(finding.code.clone()) }
+    }
+    std.text.join(found, " ")
+}
+
+test "fix stops at a file that it cannot delete or move" {
+    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+        put_project()?
+        put("/w/.zban/.zban-0123456789abcdef.tmp", "")?
+        provide { FaultyRemoval(Fault { call: .Remove, kind: .Denied }) } {
+            let failed = try check("/w", true)
+            assert failed is .Err(e) && e.message == "/w/.zban/.zban-0123456789abcdef.tmp: Permission denied (os error 13)"
+        }
+        // One that another process has just deleted counts as deleted.
+        provide { FaultyRemoval(Fault { call: .Remove, kind: .NotFound }) } {
+            assert codes(check("/w", true)?, ".tmp") == ""
+        }
+        std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", raw_issue("zb-hhhhhh", "done", "", "").bytes)?
+        provide { FaultyFs(Fault { call: .Rename, kind: .Denied }) } {
+            let failed = try check("/w", true)
+            assert failed is .Err(e) && e.message == "/w/.zban/archive/zb-hhhhhh.md: Permission denied (os error 13)"
+        }
+    }
+}
+
+// @mara verifies REQ-MERGE-SAFE-IDS
+test "new IDs use every character of the alphabet" {
+    provide { CountingRandom } {
+        // Written out from the guide, so that a wrong letter in `ID_ALPHABET` fails.
+        let alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+        for prefix in ["zb", "web", "a1b2c3d4"] {
+            let seen: Set<u8> = Set.new()
+            for _ in 0..400 {
+                let id = generate_id(prefix)?
+                assert id.starts_with("$prefix-") && id.len() == prefix.len() + 7
+                assert parse_id(prefix, id).is_some()
+                for i in prefix.len() + 1..id.len() {
+                    assert alphabet.contains(id[i..i + 1])
+                    seen.insert(id.byte(i))
+                }
+            }
+            assert seen.len() == 32
+        }
+    }
+}
+
+test "init refuses an invalid prefix before it creates anything" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
+        std.sys.Fs.make_dir_all("/i")?
+        for prefix in ["", "1a", "aB", "a-b", "abcdefghi"] {
+            let refused = try init("/i", .Some(prefix.clone()))
+            assert refused is .Err(e) && e.code == .InvalidValue && e.message.starts_with("invalid prefix ")
+        }
+        assert init_entries() == "-"
+        assert init("/i", .None)? == Initialized { path: "/i/.zban", prefix: "zb", enclosing: .None }
+        std.sys.Fs.make_dir_all("/i/a/b")?
+        assert init("/i/a/b", .Some("ab1"))?.enclosing == .Some("/i/.zban")
+    }
+}
+
+// @mara verifies ADR-REFUSE-LINKED-ARCHIVE
+test "a linked archive is refused before anything changes" {
+    provide { std.sys.MemFs, CountingRandom, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
+        put_project()?
+        // The archive of another project, with an issue and a temporary file that `check --fix` would delete.
+        std.sys.Fs.make_dir_all("/other/.zban/archive")?
+        let theirs = raw_issue("archive/zb-eeeeee", "done", "", "")
+        std.sys.Fs.write("/other/.zban/archive/zb-eeeeee.md", theirs.bytes)?
+        put("/other/.zban/archive/.zban-0123456789abcdef.tmp", "")?
+        for name in ["zb-cccccc.md", "zb-gggggg.md"] { std.sys.Fs.remove("/w/.zban/archive/$name")? }
+        std.sys.Fs.remove("/w/.zban/archive")?
+        std.sys.Fs.symlink("/other/.zban/archive", "/w/.zban/archive")?
+        let refused = "io: /w/.zban/archive is a symbolic link, which could lead to the files of another project; replace it with a directory"
+        std.test.assert_eq("delete", deleted("zb-eeeeee"), refused)
+        std.test.assert_eq("create", created(CreateRequest { title: "New" }), refused)
+        std.test.assert_eq("check", try { "${check("/w", true)?.findings.len()}" } catch { e => "${e.code.as_str()}: ${e.message}" }, refused)
+        assert std.sys.Fs.read("/other/.zban/archive/zb-eeeeee.md")? == theirs.bytes
+        assert std.sys.Fs.list("/other/.zban/archive")?.len() == 2
+        // The other project itself has a plain archive.
+        assert Project { root: "/other", prefix: "zb" }.load()?.issues.len() == 1
+    }
+}

@@ -149,53 +149,6 @@ notes would expose unrelated work.
 
 ---
 
-<a id="01M764FJ3Z27M3C4E700KAKEE6"></a>
-
-### Share issue operations between CLI and MCP
-
-| Type | Decision |
-| --- | --- |
-| ID | ADR-CLI-AND-MCP |
-| Status | Accepted |
-| Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
-| Justifies | [REQ-SURFACE-PARITY](cli.mara.md#01M764FJ3ZGF33SBBZTSCZ1FTM) |
-| Justifies | [REQ-AGENT-GUIDE](agents.mara.md#01M764FJ3Z4GXPTR8FHAF3XX7E) |
-| Justifies | [REQ-MCP-STDIO](mcp.mara.md#01M764FJ3ZY1HWBNVEGEVYMDFR) |
-| Enforcement | behavioral |
-
-Use one synchronous Rust core for issue operations. Thin CLI and MCP adapters
-translate inputs and results. Independent implementations would drift on validation
-and errors. Only the MCP server starts an async runtime.
-
----
-
-<a id="01M764FJ3ZRYT7TB8RKNHPFM8K"></a>
-
-### Ship self-contained Rust binaries
-
-| Type | Decision |
-| --- | --- |
-| ID | ADR-RUST-BINARY |
-| Status | Accepted |
-| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
-| Enforcement | structural |
-
-Ship one MIT or Apache-2.0 Rust binary per target for Linux and macOS on x86_64 and
-aarch64. Linux uses musl to avoid a host glibc dependency. Defer Windows until file
-replacement and path handling have tests there. Pin the build toolchain separately
-from the minimum Rust version.
-
-Include crate and standard library notices in both archive formats, plus musl and
-libunwind notices on Linux. Copy the pinned toolchain's `COPYRIGHT-library.html`
-unchanged so each build ships the file supplied with its Rust version.
-
-Rust 1.100.0 and 1.100.1 supply the same file. It omits `addr2line`, `adler2`,
-`miniz_oxide` and `object` and lists `memchr` 2.8.0 where the standard library
-uses 2.8.3. Recheck these entries when changing the pin. Remove this caveat
-once the pinned file covers them.
-
----
-
 <a id="01M81JCJFBWY36PNAJD0Y3B125"></a>
 
 ### Ship platform binaries and versioned docs on npm
@@ -209,32 +162,14 @@ once the pinned file covers them.
 
 Ship a dispatcher with versioned docs and exact optional dependencies on four
 platform packages. A download hook would fail with install scripts disabled. Keep
-`Cargo.toml` authoritative for Nx releases so a tagged checkout reports the same
-version. Publish platform packages first with trusted publishing. Do not store a
+`src/package.blood` authoritative for Nx releases, and fail a release when
+`src/command.blood` names another version, so a tagged checkout reports its own. Publish platform packages first with trusted publishing. Do not store a
 registry token.
 
 On pull requests and pushes to `main`, pack the dispatcher and check that it
 includes the CLI launcher, licenses, README and every file in `docs/`. Reserve
 the four native builds and installation tests for the manually dispatched
 release workflow. A dry run checks the release commit before publication.
-
----
-
-<a id="01M779N7PPXZEFMF6M942DMS6H"></a>
-
-### Build on established crates
-
-| Type | Decision |
-| --- | --- |
-| ID | ADR-DEPENDENCIES |
-| Status | Accepted |
-| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
-
-Use `clap` for arguments, `serde` and `serde_json` for JSON, `saphyr-parser` for YAML
-events, `petgraph` for relations, and `getrandom` for IDs. Use `rmcp` and `tokio` for
-MCP. Handwritten protocol parsers would need ongoing compatibility work. Keep
-`tempfile` and `pulldown-cmark` test-only. Record a decision before adding a runtime
-dependency.
 
 ---
 
@@ -251,8 +186,8 @@ dependency.
 Time each command from launch to exit with Hyperfine, on generated projects of fixed
 content. Any executable with the same command line can take part, so a port to another
 language runs the same benchmark. Check the output of every executable before timing it,
-because a wrong answer can be fast. Rust benchmark libraries such as Criterion time
-functions inside one Rust process and cannot run a port. Report times without a limit,
+because a wrong answer can be fast. Benchmark libraries time
+functions inside one process and cannot run a port. Report times without a limit,
 because they depend on the machine. The benchmark does not cover the MCP server.
 
 ---
@@ -349,10 +284,10 @@ competing writer that ignores the lock.
 | Justifies | [REQ-NO-GIT](issues.mara.md#01M764FJ3ZMN288AGT0HD4V1DW) |
 | Enforcement | structural |
 
-The debug `zban` binary opts in at startup when `ZBAN_TEST_PAUSE` names a
-directory. Only then may a write publish a `paused` marker there. The library
-ignores inherited settings so direct calls cannot fail or hang because a test
-exported the variable. Release binaries must contain no test hook.
+Only the program of `src/debug.blood` reads `ZBAN_TEST_PAUSE`. When it names a
+directory, a write publishes a `paused` marker there and waits. The release program
+in `src/main.blood` provides a `Pause` that does nothing, and `scripts/build-release.sh`
+refuses a build that contains the name of the variable.
 
 Pause after staging so tests can interrupt a real write.
 Pause before locking for a move so a second writer can change the source.
@@ -381,6 +316,125 @@ Mark pending moves in that list. Use the destinations checked before writing
 and exclude each move as soon as its rename succeeds. A directory sync can
 fail before the first move or between moves. Reading the directories again
 could fail for the same reason.
+
+---
+
+<a id="01MASY1QMJ2ZQ72ASB76VHNNKQ"></a>
+
+### Ship Blood binaries for Linux and macOS
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-BLOOD-BINARY |
+| Status | Accepted |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Supersedes | [ADR-RUST-BINARY](#01M764FJ3ZRYT7TB8RKNHPFM8K) |
+| Enforcement | structural |
+
+Ship one MIT or Apache-2.0 Blood binary per target for Linux and macOS on x86_64 and aarch64. Defer Windows until file replacement and path handling have tests there. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl. Set `BLOOD_CPU` to `x86-64` and `generic` for the Linux builds, and to `x86-64` for Intel Macs: by default Blood compiles for newer processors, and the binary crashes on older ones, such as the Raspberry Pi 4.
+
+macOS needs version 14.4 or later, although zban has not run on a Mac that old, because Blood's runtime waits with `os_sync_wait_on_address`. Use Blood 0.0.24 or later: 0.0.23 cannot compile for Intel Macs.
+
+Ship the notices of Blood's standard library and, on Linux, of musl.
+
+Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Macs, which 0.0.24 compiles for.
+
+---
+
+<a id="01MASY1QMJQZTWH1RM1D3E9H48"></a>
+
+### Use only Blood's standard library and MCP packages
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-BLOOD-DEPENDENCIES |
+| Status | Accepted |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Supersedes | [ADR-DEPENDENCIES](#01M779N7PPXZEFMF6M942DMS6H) |
+
+Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban. Record a decision before adding another package.
+
+Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [accepted.json](../reference/accepted.json) lists each accepted difference with its exact output for `verify:cli`.
+
+Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot above, which `std.text.lower` maps differently, and a final `ς` equals `σ`. Telling the two sigmas apart would miss a Greek word written in capitals.
+
+Refuse a project whose path is not valid UTF-8 with a clear error, because Blood resolves only text paths.
+
+Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. Below an unknown key, blank lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text and not checked (REQ-PRESERVE-CONTENT). A carriage return without a line feed is refused everywhere, because YAML ends a line there. Anything else is refused with its line number. All 777 different headers of the existing projects read the same, so no issue file has to change. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue.
+
+Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
+
+Rejected: the `yaml` package. It also reads all existing headers, but gives no positions, so zban would still have to split the lines of unknown keys, and it accepts far more than a header needs. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
+
+---
+
+<a id="01MASY1QMJJM6RMMV1SRWCRPVN"></a>
+
+### Decide changes in a pure core
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-PURE-CORE |
+| Status | Accepted |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
+| Justifies | [REQ-SURFACE-PARITY](cli.mara.md#01M764FJ3ZGF33SBBZTSCZ1FTM) |
+| Justifies | [REQ-AGENT-GUIDE](agents.mara.md#01M764FJ3Z4GXPTR8FHAF3XX7E) |
+| Justifies | [REQ-MCP-STDIO](mcp.mara.md#01M764FJ3ZY1HWBNVEGEVYMDFR) |
+| Supersedes | [ADR-CLI-AND-MCP](#01M764FJ3Z27M3C4E700KAKEE6) |
+| Enforcement | behavioral |
+
+Each operation loads the files, calls a pure function with the files, the request and the current time, and writes the changes that it returns. The command line and MCP adapters stay thin over the same operations. Independent implementations would drift on validation and errors.
+
+Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. `tests/suite` drives the real binary. It stays in Rust, because it is older than the Blood sources and so judges them independently.
+
+The cached results belong to one directory. `scripts/blood` starts a new worktree from a copy of a warm store, so only tests whose code differs run again. A CI runner runs every test.
+
+Rejected: testing every operation on the in-memory file system, because each run would repeat all of it.
+
+---
+
+<a id="01MASY1QMJ7CJWFX9205C40HDX"></a>
+
+### Compare zban with the last Rust version until the first Blood release
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-REFERENCE-CHECK |
+| Status | Accepted |
+| Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
+| Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
+
+`verify:cli` runs the same cases through this checkout's zban and a build of the last Rust commit, and compares output, exit status and files. `reference/accepted.json` lists every accepted difference with its exact output. Delete `reference/` once a release ships the Blood version, because that version then defines the behaviour. Keep `reference/guards.mjs`.
+
+`tests/suite` alone is not enough: a build that skips the check before a delete, ignores refused hard links, never syncs directories and starts another program passes it. The tests in `src/` cover these.
+
+`reference/guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test then fails. Run it after a change to `src/files.blood`.
+
+`reference/sessions.mjs` runs random sequences of commands, MCP calls and hand edits on both versions and compares the results after each one. It finds faults that need a history of changes, which the fixed cases do not build up.
+
+Rejected: recorded snapshots, which could be refreshed from the version under test.
+
+---
+
+<a id="01MATDTCZ04WDHFSE8TPD2GXZV"></a>
+
+### Refuse an archive that is a symbolic link
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-REFUSE-LINKED-ARCHIVE |
+| Status | Accepted |
+| Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Justifies | [REQ-ONE-FILE](issues.mara.md#01M764FJ3ZF9DQZ05TX19YZKPY) |
+| Enforcement | behavioral |
+
+When `.zban/archive` is a symbolic link, every operation that reads issues fails with `io` and changes nothing. The same goes for an archive whose kind cannot be read. The link could lead to the archive of another project, for example in a repository that someone cloned, and `delete` and `check --fix` would then delete the files of that project.
+
+A linked `.zban/` stays allowed, because it leads to one complete project, such as a backlog that several checkouts share.
+
+Rejected: refusing only the operations that write, because `list` and `show` would then present the issues of another project as this one's.
 
 ---
 
@@ -465,3 +519,90 @@ run `zban check` before continuing.
 
 Each new workflow option adds rules for agents to learn. Require a demonstrated use
 case and a scope decision before extending v1.
+
+---
+
+<a id="01MASY1QMJ71ZNB1YYFPT527A6"></a>
+
+### Blood can change or stop under zban
+
+| Type | Risk |
+| --- | --- |
+| ID | RISK-PRE-ALPHA-LANGUAGE |
+| Status | Accepted |
+| Kind | operational |
+| Threatens | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Threatens | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+
+Blood is pre-alpha. The port met a target that does not compile, valid code that the compiler refuses, and a check that accepts code which a build refuses. An upgrade can demand changes across the code. Until a release ships the Blood version on all targets, the released Rust version stays usable: both read and write the same issue files.
+
+---
+
+## Retired decisions
+
+Blood decisions replaced these when the Blood sources replaced the Rust ones.
+
+---
+
+<a id="01M764FJ3ZRYT7TB8RKNHPFM8K"></a>
+
+### Ship self-contained Rust binaries
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-RUST-BINARY |
+| Status | Retired |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Enforcement | structural |
+
+Ship one MIT or Apache-2.0 Rust binary per target for Linux and macOS on x86_64 and
+aarch64. Linux uses musl to avoid a host glibc dependency. Defer Windows until file
+replacement and path handling have tests there. Pin the build toolchain separately
+from the minimum Rust version.
+
+Include crate and standard library notices in both archive formats, plus musl and
+libunwind notices on Linux. Copy the pinned toolchain's `COPYRIGHT-library.html`
+unchanged so each build ships the file supplied with its Rust version.
+
+Rust 1.100.0 and 1.100.1 supply the same file. It omits `addr2line`, `adler2`,
+`miniz_oxide` and `object` and lists `memchr` 2.8.0 where the standard library
+uses 2.8.3. Recheck these entries when changing the pin. Remove this caveat
+once the pinned file covers them.
+
+---
+
+<a id="01M779N7PPXZEFMF6M942DMS6H"></a>
+
+### Build on established crates
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-DEPENDENCIES |
+| Status | Retired |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+
+Use `clap` for arguments, `serde` and `serde_json` for JSON, `saphyr-parser` for YAML
+events, `petgraph` for relations, and `getrandom` for IDs. Use `rmcp` and `tokio` for
+MCP. Handwritten protocol parsers would need ongoing compatibility work. Keep
+`tempfile` and `pulldown-cmark` test-only. Record a decision before adding a runtime
+dependency.
+
+---
+
+<a id="01M764FJ3Z27M3C4E700KAKEE6"></a>
+
+### Share issue operations between CLI and MCP
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-CLI-AND-MCP |
+| Status | Retired |
+| Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
+| Justifies | [REQ-SURFACE-PARITY](cli.mara.md#01M764FJ3ZGF33SBBZTSCZ1FTM) |
+| Justifies | [REQ-AGENT-GUIDE](agents.mara.md#01M764FJ3Z4GXPTR8FHAF3XX7E) |
+| Justifies | [REQ-MCP-STDIO](mcp.mara.md#01M764FJ3ZY1HWBNVEGEVYMDFR) |
+| Enforcement | behavioral |
+
+Use one synchronous Rust core for issue operations. Thin CLI and MCP adapters
+translate inputs and results. Independent implementations would drift on validation
+and errors. Only the MCP server starts an async runtime.

@@ -1,0 +1,113 @@
+/// The operations `init`, `create` and `delete` (`REQ-ONE-FILE`, `REQ-MERGE-SAFE-IDS`,
+/// `REQ-RELATIONS`).
+namespace zban
+
+/// The ID prefix of a project that `init` creates without one.
+priv const DEFAULT_PREFIX: str = "zb"
+
+/// The result of `init`. The field order is the key order.
+// @mara implements REQ-JSON-OUTPUT
+@derive(Eq, std.Json)
+pub struct Initialized {
+    /// The absolute path of the created `.zban/`.
+    pub path: str
+    pub prefix: str
+    /// The `.zban/` of the project around the new one, if any.
+    pub enclosing: Option<str>
+}
+
+/// A new issue as the caller gave it. The JSON keys are the arguments of the MCP tool.
+@derive(std.Json)
+pub struct CreateRequest {
+    pub title: str
+    @std.Json(rename: "type")
+    pub issue_type: Option<str> = .None
+    pub status: Option<str> = .None
+    pub priority: Option<str> = .None
+    pub tags: Vec<str> = []
+    pub parent: Option<str> = .None
+    pub blocked_by: Vec<str> = []
+    pub related: Vec<str> = []
+    pub discovered_from: Option<str> = .None
+    pub body: Option<str> = .None
+}
+
+/// Creates a project in `directory`.
+pub fn init(directory: str, prefix: Option<str>) -> Initialized
+    needs { std.sys.Fs, std.sys.Random, Pause, Removal } fails { Error } {
+    let project = Project.init(directory, prefix ?? DEFAULT_PREFIX)?
+    Initialized { path: project.dir(), prefix: project.prefix.clone(), enclosing: project.enclosing_dir() }
+}
+
+/// Creates one issue. Reports faults in a fixed order: the values, the relations, then the closing
+/// rules, which a creation cannot force.
+// @mara implements REQ-SURFACE-PARITY
+// @mara implements REQ-CLOSE-CHECKLIST
+pub fn create(project: Project, request: CreateRequest) -> IssueView
+    needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { Error } {
+    let issue = request.issue(project.prefix, timestamp_from_unix(now()))?
+    let Loaded { issues, .. } = project.load()?
+    let graph = read_graph(project.prefix, issues)
+    graph.check_new(issue)?
+    refuse_unchecked(issue, "the new issue", "create it open and then force setting done")?
+    let bytes = std.bytes.of_str(issue.encode(project.prefix)?)
+    let file = project.create_file<Error>(bytes, issue.status.is_closed()) { => generate_id(project.prefix)? }?
+    let name = std.path.file_name_view(file.path) ?? ""
+    let id = name[0..name.len() - ".md".len()].clone()
+    IssueView.new(graph, id, issue, file.path, graph.not_ready(id, issue))
+}
+
+/// The issue that the request describes, created at the time `now`.
+pub fn CreateRequest.issue(request: CreateRequest, prefix: str, now: str) -> Issue fails { Error } {
+    check_title(request.title)?
+    let status = if request.status is .Some(word) { Status.parse(word)? } else { Status.Todo }
+    let issue_type = if request.issue_type is .Some(word) { IssueType.parse(word)? } else { IssueType.Task }
+    let priority = if request.priority is .Some(word) { Priority.parse(word)? } else { Priority.Normal }
+    let tags: Vec<str> = []
+    for tag in request.tags {
+        check_tag(tag)?
+        if !tags.contains(tag) { tags.push(tag.clone()) }
+    }
+    let parent = optional_issue(prefix, "parent", request.parent)?
+    let blocked_by = named_issues(prefix, "blocked_by", request.blocked_by)?
+    let related = named_issues(prefix, "related", request.related)?
+    Issue {
+        title: request.title.clone()
+        status
+        issue_type
+        priority
+        tags
+        parent
+        blocked_by
+        related
+        discovered_from: optional_issue(prefix, "discovered_from", request.discovered_from)?
+        created_at: now.clone()
+        closed_at: if status.is_closed() { .Some(now.clone()) } else { .None }
+        unknown: []
+        body: if request.body is .Some(text) { stored(text) } else { "" }
+    }
+}
+
+priv fn optional_issue(prefix: str, key: str, value: Option<str>) -> Option<str> fails { Error } {
+    match value {
+        .Some(text) => .Some(named_issue(prefix, key, text)?)
+        .None => .None
+    }
+}
+
+/// Deletes an issue and returns it as it was. Fails with `referenced` while another issue names it
+/// in a relation.
+// @mara implements REQ-RELATIONS
+pub fn delete(project: Project, value: str) -> IssueView needs { std.sys.Fs, Removal } fails { Error } {
+    let id = wanted_issue(project.prefix, value)?
+    let Loaded { issues, .. } = project.load()?
+    let graph = read_graph(project.prefix, issues)
+    let at = graph.resolve(id)?
+    let referrers = graph.referrers(id)
+    if !referrers.is_empty() {
+        let names = std.text.join(referrers, ", ")
+        fail Error.new(.Referenced, "$id is referenced by $names; remove those relations first")
+    }
+    project.delete_file(graph.files[at].raw)?
+    IssueView.of(graph, id)?
+}
