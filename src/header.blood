@@ -50,6 +50,7 @@ pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderErro
     let entries: Vec<Entry> = []
     if doc.root_id() is .Some(root) {
         if doc.kind(root) != .Map { fail refusal(first_line, "expected `key: value`") }
+        if doc.anchor(root).is_some() || doc.tag(root).is_some() { fail refusal(first_line, "remove the anchor or tag from the header") }
         let next = doc.first_child(root)
         while next is .Some(name) {
             let value = doc.next_child(root, name) ?? fail refusal(first_line, "expected `key: value`")
@@ -62,7 +63,7 @@ pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderErro
                 fail refusal(block.line, "expected the key `$key` here, in the first column and without quotes")
             }
             // zban writes unknown keys last, so an alias could end up before its anchor.
-            if has_property(doc, value) {
+            if has_property(doc, name) || has_property(doc, value) {
                 fail refusal(block.line, "remove the anchor, alias or tag from `$key`")
             }
             entries.push(Entry { key, value: node_of(doc, value), text: block.text.clone() })

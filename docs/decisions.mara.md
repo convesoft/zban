@@ -366,7 +366,7 @@ Read the values of issue headers with `yaml`. zban itself only splits the header
 
 Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
 
-Rejected: a strict parser of our own for a part of YAML, which 2.0.0-rc.1 had. It refused multi-line values that 1.0.0 read and was about 170 lines longer. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
+Rejected: a strict parser of our own for a part of YAML, which 2.0.0-rc.1 had. It refused multi-line values that 1.0.0 read and was about 140 lines longer. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
 ---
 
