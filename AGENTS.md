@@ -69,11 +69,13 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 - Never put `berth` before `dev`, which queues `verify cli`, `verify guards` and
   `benchmark cli` itself. The other commands take seconds and the queue can take minutes, so
   they do not wait. `.berth.toml` has the same rules for direct commands.
-- Put `--` before flags for the command, such as `dev verify cli -- --only create`.
+- Put `--` before flags for the command, such as `dev verify cli -- --only create`. `dev` runs
+  each command from the repository root, wherever you call it. Give paths from there or
+  absolute ones, such as the `CANDIDATE` and `--accepted FILE` of `verify cli`.
 - To compare other executables with this checkout, name each one:
-  `dev benchmark cli old=/path/to/zban`, with an absolute path. Pass optimized native
-  binaries, not a launcher such as the npm `zban` script. The benchmark refuses an executable
-  whose results differ from what the generated project requires (`ADR-BENCHMARK-CLI`).
+  `dev benchmark cli old=/path/to/zban`. Pass optimized native binaries, not a launcher such
+  as the npm `zban` script. The benchmark refuses an executable whose results differ from what
+  the generated project requires (`ADR-BENCHMARK-CLI`).
 - In a fresh checkout, install the Blood release that `src/package.blood` pins, then run
   `dev setup`. `dev doctor` names missing programs. On a new machine, also run
   `pnpm mara --no-daemon code add blood` and the same with `rust` and `yaml`. Release builds
