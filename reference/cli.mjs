@@ -125,10 +125,11 @@ export function normalizer(root, generated, started, prefixes = 'zb|app') {
 
 /**
  * Replaces the version that `file` prints in its output `text`: a release changes nothing else.
- * scripts/version.mjs and targets.yml check that the version is right.
+ * scripts/version.mjs and targets.yml check that the version is right. `scratch` is a disposable
+ * directory outside any zban project.
  */
-export function withoutVersion(file, text) {
-  if (!versions.has(file)) versions.set(file, printedVersion(file));
+export function withoutVersion(file, text, scratch) {
+  if (!versions.has(file)) versions.set(file, printedVersion(file, scratch));
   const version = versions.get(file);
   // A program that prints the placeholder itself must not match.
   const plain = text.replaceAll('<version>', '<literal version>');
@@ -142,8 +143,8 @@ export function withoutVersion(file, text) {
 const versions = new Map();
 
 /** The version that `file` prints, run in an empty directory like every other run. */
-function printedVersion(file) {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'zban-version-'));
+function printedVersion(file, scratch) {
+  const cwd = fs.mkdtempSync(path.join(scratch, 'version-'));
   try {
     const { stdout } = spawnSync(file, ['--version'], { cwd, encoding: 'utf8', env: environment, timeout: DEADLINE });
     return stdout?.match(/^zban (\d+\.\d+\.\d+\S*)\n$/)?.[1];
@@ -322,7 +323,7 @@ async function observe(file, base, test, mayFail) {
     steps.push({ files: snapshot(root, normalize) });
   }
   if (test.loose) steps.forEach(loosen);
-  let text = withoutVersion(file, normalize(JSON.stringify(steps)));
+  let text = withoutVersion(file, normalize(JSON.stringify(steps)), base);
   if (test.loose) text = text.replace(YAML_REASON, '$1<wording>');
   const files = (key, value) =>
     key === 'files' && value ? sorted(value) : value;
