@@ -128,13 +128,28 @@ export function normalizer(root, generated, started, prefixes = 'zb|app') {
  * scripts/version.mjs and targets.yml check that the version is right.
  */
 export function withoutVersion(file, text) {
-  const { stdout } = spawnSync(file, ['--version'], { encoding: 'utf8', env: environment, timeout: DEADLINE });
-  const version = stdout?.match(/^zban (\d+\.\d+\.\d+\S*)\n$/)?.[1];
+  if (!versions.has(file)) versions.set(file, printedVersion(file));
+  const version = versions.get(file);
+  // A program that prints the placeholder itself must not match.
+  const plain = text.replaceAll('<version>', '<literal version>');
   // The comparison of `--version` itself then fails.
-  if (!version) return text;
-  return text
+  if (!version) return plain;
+  return plain
     .replaceAll(`"stdout":"zban ${version}\\n"`, '"stdout":"zban <version>\\n"')
     .replace(/("version": ?)"([^"]+)"/g, (all, key, found) => (found === version ? `${key}"<version>"` : all));
+}
+
+const versions = new Map();
+
+/** The version that `file` prints, run in an empty directory like every other run. */
+function printedVersion(file) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'zban-version-'));
+  try {
+    const { stdout } = spawnSync(file, ['--version'], { cwd, encoding: 'utf8', env: environment, timeout: DEADLINE });
+    return stdout?.match(/^zban (\d+\.\d+\.\d+\S*)\n$/)?.[1];
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 export const environment = { PATH: '/usr/bin:/bin', HOME: '/nonexistent', LANG: 'C.UTF-8' };
