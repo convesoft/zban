@@ -1,0 +1,527 @@
+/// Reporting and repairing inconsistencies, with one broken project for each `REQ-CHECK` code.
+namespace suite.check
+
+/// A hand-written issue with `status`, extra `header` lines and no body. A closed status gets
+/// `closed_at`.
+priv fn issue(status: str, header: str) -> str { suite.file_text(status, header, "") }
+
+/// The temporary file of an interrupted write, as zban names them.
+priv const TEMPORARY: str = ".zban/.zban-0123456789abcdef.tmp"
+
+/// Files whose names only resemble a temporary file, or that are not directly inside `.zban/` or
+/// `.zban/archive/`. Check neither reports nor deletes them.
+priv fn lookalikes() -> Vec<(str, str)> {
+    [(path.clone(), "not zban's\n") for path in [
+        ".zban/zban-0123456789abcdef.tmp",
+        ".zban/.zban-0123456789abcdef.txt",
+        ".zban/.zban.tmp",
+        ".zban/notes.tmp",
+        ".zban/.zban-directory.tmp/.zban-0123456789abcdef.tmp",
+        ".zban/archive/old/.zban-0123456789abcdef.tmp",
+        ".zban-0123456789abcdef.tmp",
+    ]]
+}
+
+/// A header that Git left with conflict markers after a merge.
+priv const CONFLICTED: str = "---\n<<<<<<< HEAD\ntitle: Ours\n=======\ntitle: Theirs\n>>>>>>> topic\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"
+
+/// Runs `zban check` with `args` in `root`, and returns its exit status and its findings without the
+/// messages, as `(path, severity, code)`. Each line is `<path>: <severity>: <message> [<code>]`, and a
+/// clean check prints only `No problems found.`.
+priv fn check(root: str, args: [str]) -> (i64, Vec<(str, str, str)>) needs { suite.World } fails { suite.Broken } {
+    let all: Vec<str> = ["check"]
+    for arg in args { all.push(arg.clone()) }
+    let output = suite.zban(root, all)?
+    std.test.assert_eq_str("the standard error of check in $root", output.stderr, "")
+    let findings: Vec<(str, str, str)> = []
+    if output.stdout != "No problems found.\n" {
+        for line in output.stdout.lines() {
+            let parts = line.splitn(": ", 3)
+            if parts.len() != 3 || !parts[2].ends_with("]") { fail suite.broken("no finding: '$line'") }
+            let rest = parts[2].clone()
+            let .Ok(at) = try rest.rfind(" [") else { fail suite.broken("no code: '$line'") }
+            findings.push((parts[0].clone(), parts[1].clone(), rest[at + 2..rest.len() - 1].clone()))
+        }
+    }
+    (output.code, findings)
+}
+
+/// One broken project and the findings `zban check` must report for it, in order, as
+/// `(path, severity, code)`.
+priv struct Case {
+    name: str
+    files: Vec<(str, str)>
+    findings: Vec<(str, str, str)>
+}
+
+priv fn invalid_config(name: str, config: str) -> Case {
+    Case {
+        name: name.clone(),
+        files: [
+            (".zban/notes.md", "# Notes\n"),
+            (".zban/zb-cccccc.md", CONFLICTED),
+            (".zban/zb-dddddd.md", issue("done", "")),
+            (TEMPORARY, "partial"),
+            (".zban/config.toml", config.clone()),
+        ],
+        findings: [(".zban/config.toml", "error", "invalid_config")],
+    }
+}
+
+priv fn temporary_file() -> Case {
+    let files: Vec<(str, str)> = [
+        (TEMPORARY, "---\ntitle: Partial"),
+        (".zban/.zban-.tmp", ""),
+        (".zban/archive/.zban-fedcba9876543210.tmp", ""),
+        (".zban/zb-aaaaaa.md", issue("todo", "")),
+    ]
+    files.append_cloned(lookalikes())
+    Case {
+        name: "temporary-file",
+        files,
+        findings: [
+            (".zban/.zban-.tmp", "warning", "temporary_file"),
+            (TEMPORARY, "warning", "temporary_file"),
+            (".zban/archive/.zban-fedcba9876543210.tmp", "warning", "temporary_file"),
+        ],
+    }
+}
+
+priv fn corpus() -> Vec<Case> {
+    [
+        invalid_config("config-unknown-key", "format_version = 1\nprefix = \"zb\"\ncolor = \"red\"\n"),
+        invalid_config("config-unknown-format", "format_version = 2\nprefix = \"zb\"\n"),
+        invalid_config("config-invalid-prefix", "format_version = 1\nprefix = \"Zb\"\n"),
+        invalid_config("config-unparseable", "format_version = 1\nprefix = zb\n"),
+        Case {
+            name: "invalid-filename",
+            files: [
+                (".zban/notes.md", issue("todo", "")),
+                (".zban/zb-aaaaa.md", issue("todo", "")),
+                (".zban/web-aaaaaa.md", issue("todo", "")),
+                (".zban/archive/ZB-BBBBBB.md", issue("done", "")),
+                (".zban/zb-cccccc.md", issue("todo", "")),
+            ],
+            findings: [
+                (".zban/archive/ZB-BBBBBB.md", "error", "invalid_filename"),
+                (".zban/notes.md", "error", "invalid_filename"),
+                (".zban/web-aaaaaa.md", "error", "invalid_filename"),
+                (".zban/zb-aaaaa.md", "error", "invalid_filename"),
+            ],
+        },
+        Case {
+            name: "unparseable",
+            files: [
+                (".zban/zb-aaaaaa.md", "# No frontmatter\n"),
+                (".zban/zb-bbbbbb.md", CONFLICTED),
+                (".zban/zb-cccccc.md", "---\ntitle: &name Anchored\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+                (".zban/zb-dddddd.md", "---\ntitle: [unclosed\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+                (".zban/zb-eeeeee.md", "---\ntitle: No closing line\n"),
+            ],
+            findings: [
+                (".zban/zb-aaaaaa.md", "error", "unparseable"),
+                (".zban/zb-bbbbbb.md", "error", "unparseable"),
+                (".zban/zb-cccccc.md", "error", "unparseable"),
+                (".zban/zb-dddddd.md", "error", "unparseable"),
+                (".zban/zb-eeeeee.md", "error", "unparseable"),
+            ],
+        },
+        Case {
+            name: "missing-field",
+            files: [
+                (".zban/zb-aaaaaa.md", "---\nstatus: todo\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+                (".zban/archive/zb-bbbbbb.md", "---\ntitle: Closed without closed_at\nstatus: done\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+                (".zban/zb-cccccc.md", "---\ntitle: Undated\nstatus: todo\n---\n"),
+            ],
+            findings: [
+                (".zban/archive/zb-bbbbbb.md", "error", "missing_field"),
+                (".zban/zb-aaaaaa.md", "error", "missing_field"),
+                (".zban/zb-cccccc.md", "error", "missing_field"),
+                (".zban/zb-cccccc.md", "error", "missing_field"),
+            ],
+        },
+        Case {
+            name: "invalid-value",
+            files: [
+                (".zban/zb-aaaaaa.md", issue("open", "")),
+                (".zban/zb-bbbbbb.md", issue("todo", "closed_at: 2026-11-12T08:00:00Z\n")),
+                (".zban/zb-cccccc.md", issue("todo", "priority: urgent\ntags:\n  - Storage\n")),
+                (".zban/zb-dddddd.md", issue("todo", "parent: zb-nope\n")),
+                (".zban/zb-eeeeee.md", issue("todo", "").replace("type: task", "type: story")),
+            ],
+            findings: [
+                (".zban/zb-aaaaaa.md", "error", "invalid_value"),
+                (".zban/zb-bbbbbb.md", "error", "invalid_value"),
+                (".zban/zb-cccccc.md", "error", "invalid_value"),
+                (".zban/zb-cccccc.md", "error", "invalid_value"),
+                (".zban/zb-dddddd.md", "error", "invalid_value"),
+                (".zban/zb-eeeeee.md", "error", "invalid_value"),
+            ],
+        },
+        Case {
+            name: "unknown-key",
+            files: [(".zban/zb-aaaaaa.md", issue("todo", "assignee: alice\nestimate: 3\n"))],
+            findings: [
+                (".zban/zb-aaaaaa.md", "warning", "unknown_key"),
+                (".zban/zb-aaaaaa.md", "warning", "unknown_key"),
+            ],
+        },
+        Case {
+            name: "duplicate-id",
+            files: [
+                (".zban/zb-aaaaaa.md", issue("todo", "")),
+                (".zban/archive/zb-aaaaaa.md", issue("done", "")),
+            ],
+            findings: [
+                (".zban/archive/zb-aaaaaa.md", "error", "duplicate_id"),
+                (".zban/zb-aaaaaa.md", "error", "duplicate_id"),
+            ],
+        },
+        Case {
+            name: "invalid-reference",
+            files: [
+                (".zban/zb-aaaaaa.md", issue("todo", "blocked_by:\n  - zb-000000\ndiscovered_from: zb-111111\n")),
+                (".zban/zb-bbbbbb.md", issue("todo", "parent: zb-bbbbbb\n")),
+                // A reference to an unreadable file is not reported again.
+                (".zban/zb-cccccc.md", issue("todo", "related:\n  - zb-vvvvvv\n")),
+                (".zban/zb-vvvvvv.md", CONFLICTED),
+            ],
+            findings: [
+                (".zban/zb-aaaaaa.md", "error", "invalid_reference"),
+                (".zban/zb-aaaaaa.md", "error", "invalid_reference"),
+                (".zban/zb-bbbbbb.md", "error", "invalid_reference"),
+                (".zban/zb-vvvvvv.md", "error", "unparseable"),
+            ],
+        },
+        Case {
+            name: "cycle",
+            files: [
+                // B is blocked by its own child A.
+                (".zban/zb-aaaaaa.md", issue("todo", "parent: zb-bbbbbb\n")),
+                (".zban/zb-bbbbbb.md", issue("todo", "blocked_by:\n  - zb-aaaaaa\n")),
+                // C is blocked by its own parent D.
+                (".zban/zb-cccccc.md", issue("todo", "parent: zb-dddddd\nblocked_by:\n  - zb-dddddd\n")),
+                (".zban/zb-dddddd.md", issue("todo", "")),
+                // J, K and M form a loop of three: J's parent is K, K is blocked by M and M by J.
+                (".zban/zb-jjjjjj.md", issue("todo", "parent: zb-kkkkkk\n")),
+                (".zban/zb-kkkkkk.md", issue("todo", "blocked_by:\n  - zb-mmmmmm\n")),
+                (".zban/zb-mmmmmm.md", issue("todo", "blocked_by:\n  - zb-jjjjjj\n")),
+                // P and Q are each other's parent.
+                (".zban/zb-pppppp.md", issue("todo", "parent: zb-qqqqqq\n")),
+                (".zban/zb-qqqqqq.md", issue("todo", "parent: zb-pppppp\n")),
+                // X and Y block each other.
+                (".zban/zb-xxxxxx.md", issue("todo", "blocked_by:\n  - zb-yyyyyy\n")),
+                (".zban/zb-yyyyyy.md", issue("todo", "blocked_by:\n  - zb-xxxxxx\n")),
+            ],
+            findings: [
+                (".zban/zb-aaaaaa.md", "error", "cycle"),
+                (".zban/zb-bbbbbb.md", "error", "cycle"),
+                (".zban/zb-cccccc.md", "error", "cycle"),
+                (".zban/zb-jjjjjj.md", "error", "cycle"),
+                (".zban/zb-kkkkkk.md", "error", "cycle"),
+                (".zban/zb-mmmmmm.md", "error", "cycle"),
+                (".zban/zb-pppppp.md", "error", "cycle"),
+                (".zban/zb-qqqqqq.md", "error", "cycle"),
+                (".zban/zb-xxxxxx.md", "error", "cycle"),
+                (".zban/zb-yyyyyy.md", "error", "cycle"),
+            ],
+        },
+        Case {
+            name: "related-both-sides",
+            files: [
+                (".zban/zb-aaaaaa.md", issue("todo", "related:\n  - zb-bbbbbb\n")),
+                (".zban/zb-bbbbbb.md", issue("todo", "related:\n  - zb-aaaaaa\n")),
+            ],
+            findings: [(".zban/zb-bbbbbb.md", "warning", "related_both_sides")],
+        },
+        Case {
+            name: "open-under-closed",
+            files: [
+                (".zban/archive/zb-pppppp.md", issue("done", "")),
+                (".zban/zb-qqqqqq.md", issue("todo", "parent: zb-pppppp\n")),
+                (".zban/archive/zb-rrrrrr.md", issue("cancelled", "parent: zb-pppppp\n")),
+            ],
+            findings: [(".zban/zb-qqqqqq.md", "warning", "open_under_closed")],
+        },
+        Case {
+            name: "misplaced",
+            files: [
+                (".zban/zb-aaaaaa.md", issue("done", "")),
+                (".zban/archive/zb-bbbbbb.md", issue("todo", "")),
+                (".zban/zb-cccccc.md", issue("in-progress", "")),
+                (".zban/archive/zb-dddddd.md", issue("cancelled", "")),
+            ],
+            findings: [
+                (".zban/archive/zb-bbbbbb.md", "error", "misplaced"),
+                (".zban/zb-aaaaaa.md", "error", "misplaced"),
+            ],
+        },
+        temporary_file(),
+    ]
+}
+
+/// Every problem code, sorted. "the problem codes and their severities are those of the Rust version"
+/// in `src/vocabulary_tests.blood` fails when zban gets another one, which then needs a case here.
+priv const CODES: [str; 13] = [
+    "cycle",
+    "duplicate_id",
+    "invalid_config",
+    "invalid_filename",
+    "invalid_reference",
+    "invalid_value",
+    "misplaced",
+    "missing_field",
+    "open_under_closed",
+    "related_both_sides",
+    "temporary_file",
+    "unknown_key",
+    "unparseable",
+]
+
+// @mara verifies REQ-CHECK
+test "each_broken_project_reports_its_code_severity_and_path" {
+    provide { std.sys.Host } {
+        let covered: Vec<str> = []
+        for case in corpus() {
+            let dir = suite.project(case.files)?
+            defer dir.close_quiet()
+            let (status, findings) = check(dir.path(), [])?
+            std.test.assert_eq(case.name, findings, case.findings)
+            let is_error = case.findings.any({ finding => finding.1 == "error" })
+            std.test.assert_eq("the exit status of ${case.name}", status, if is_error { 1 } else { 0 })
+            for (_, _, code) in case.findings { covered.push(code.clone()) }
+        }
+        covered.sort()
+        covered.dedup()
+        std.test.assert_eq("the codes with a case", covered, [code.clone() for code in CODES])
+    }
+}
+
+/// Checks that `zban check` with `args` in `root` reports no problem.
+priv fn assert_clean(root: str, args: [str]) needs { suite.World } fails { suite.Broken } {
+    let output = suite.zban(root, args)?
+    std.test.assert_msg(output.code == 0, "$output")
+    std.test.assert_eq_str("the standard output", output.stdout, "No problems found.\n")
+    std.test.assert_eq_str("the standard error", output.stderr, "")
+}
+
+// @mara verifies REQ-CHECK
+test "only_warnings_exit_zero_and_a_clean_project_says_so" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (".zban/zb-aaaaaa.md", issue("todo", "assignee: alice\n")),
+            (".zban/zb-bbbbbb.md", issue("todo", "related:\n  - zb-cccccc\n")),
+            (".zban/zb-cccccc.md", issue("todo", "related:\n  - zb-bbbbbb\n")),
+            (".zban/archive/zb-dddddd.md", issue("done", "")),
+            (".zban/zb-eeeeee.md", issue("draft", "parent: zb-dddddd\n")),
+        ])?
+        defer dir.close_quiet()
+        let (status, findings) = check(dir.path(), [])?
+        assert status == 0
+        assert findings == [
+            (".zban/zb-aaaaaa.md", "warning", "unknown_key"),
+            (".zban/zb-cccccc.md", "warning", "related_both_sides"),
+            (".zban/zb-eeeeee.md", "warning", "open_under_closed"),
+        ]
+
+        let clean = suite.project([(".zban/zb-aaaaaa.md", issue("todo", ""))])?
+        defer clean.close_quiet()
+        assert_clean(clean.path(), ["check"])?
+
+        // A fix that repairs the last finding reports the project clean.
+        let misplaced = suite.project([(".zban/zb-aaaaaa.md", issue("done", ""))])?
+        defer misplaced.close_quiet()
+        let (status, findings) = check(misplaced.path(), [])?
+        assert status == 1
+        assert findings == [(".zban/zb-aaaaaa.md", "error", "misplaced")]
+        assert_clean(misplaced.path(), ["check", "--fix"])?
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "fix_moves_only_misplaced_files_and_deletes_only_temporary_files" {
+    provide { std.sys.Host } {
+        let archived_temporary = ".zban/archive/.zban-fedcba9876543210.tmp"
+        let files: Vec<(str, str)> = [
+            (".zban/zb-aaaaaa.md", issue("done", "")),
+            (".zban/archive/zb-bbbbbb.md", issue("todo", "blocked_by:\n  - zb-000000\nassignee: alice\n")),
+            (".zban/zb-cccccc.md", CONFLICTED),
+            (".zban/zb-dddddd.md", issue("todo", "parent: zb-aaaaaa\n")),
+            (".zban/archive/zb-eeeeee.md", issue("cancelled", "")),
+            (".zban/zb-ffffff.md", issue("todo", "parent: zb-gggggg\nblocked_by:\n  - zb-gggggg\n")),
+            (".zban/zb-gggggg.md", issue("todo", "")),
+            (TEMPORARY, "---\ntitle: Partial"),
+            (archived_temporary.clone(), ""),
+        ]
+        files.append_cloned(lookalikes())
+        let dir = suite.project(files)?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let (_, before) = check(root, [])?
+        for code in ["misplaced", "temporary_file"] {
+            std.test.assert_msg(before.any({ finding => finding.2 == code }), code)
+        }
+        let before_fix = suite.snapshot(root, [])?
+
+        let (status, fixed) = check(root, ["--fix"])?
+        let remaining: Vec<(str, str, str)> = [
+            (".zban/zb-bbbbbb.md", "error", "invalid_reference"),
+            (".zban/zb-bbbbbb.md", "warning", "unknown_key"),
+            (".zban/zb-cccccc.md", "error", "unparseable"),
+            (".zban/zb-dddddd.md", "warning", "open_under_closed"),
+            (".zban/zb-ffffff.md", "error", "cycle"),
+        ]
+        std.test.assert_eq("the findings after the fix", fixed, remaining)
+        assert status == 1
+
+        // Only the two misplaced files moved, each with its bytes unchanged, and only the two temporary
+        // files are gone.
+        let expected = suite.entries.moved(before_fix, ".zban/zb-aaaaaa.md", ".zban/archive/zb-aaaaaa.md")?
+        expected = suite.entries.moved(expected, ".zban/archive/zb-bbbbbb.md", ".zban/zb-bbbbbb.md")?
+        let count = expected.len()
+        expected.retain { entry => entry.path != TEMPORARY && entry.path != archived_temporary }
+        assert expected.len() == count - 2
+        std.test.assert_eq("the files after the fix", suite.snapshot(root, [])?, expected)
+
+        let (status, again) = check(root, [])?
+        std.test.assert_eq("the findings of another check", again, remaining)
+        assert status == 1
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "a_misplaced_file_whose_target_is_taken_stays_and_is_reported" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (".zban/zb-aaaaaa.md", issue("done", "")),
+            (".zban/archive/zb-aaaaaa.md", issue("done", "")),
+            (".zban/zb-bbbbbb.md", issue("todo", "")),
+            (".zban/archive/zb-bbbbbb.md", issue("todo", "")),
+            (".zban/archive/zb-cccccc.md", issue("todo", "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before_fix = suite.snapshot(root, [])?
+        let (status, findings) = check(root, ["--fix"])?
+        assert status == 1
+        assert findings == [
+            (".zban/archive/zb-aaaaaa.md", "error", "duplicate_id"),
+            (".zban/archive/zb-bbbbbb.md", "error", "duplicate_id"),
+            (".zban/archive/zb-bbbbbb.md", "error", "misplaced"),
+            (".zban/zb-aaaaaa.md", "error", "duplicate_id"),
+            (".zban/zb-aaaaaa.md", "error", "misplaced"),
+            (".zban/zb-bbbbbb.md", "error", "duplicate_id"),
+        ]
+        let expected = suite.entries.moved(before_fix, ".zban/archive/zb-cccccc.md", ".zban/zb-cccccc.md")?
+        std.test.assert_eq("the files after the fix", suite.snapshot(root, [])?, expected)
+
+        let output = suite.zban(root, ["check"])?
+        std.test.assert_msg(output.stdout.contains(
+            ".zban/zb-aaaaaa.md: error: the status done belongs in .zban/archive/, but a file with this name already exists there [misplaced]",
+        ), output.stdout)
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "json_lists_each_finding_with_its_absolute_path" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (".zban/zb-aaaaaa.md", issue("done", "assignee: alice\n")),
+            (".zban/zb-bbbbbb.md", issue("todo", "related:\n  - zb-cccccc\n")),
+            (".zban/zb-cccccc.md", issue("todo", "related:\n  - zb-bbbbbb\n")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let (status, document) = suite.check_json(root, [])?
+        assert status == 1
+        let expected = r#"{"findings": [
+            {
+                "severity": "error",
+                "code": "misplaced",
+                "path": "ROOT/.zban/zb-aaaaaa.md",
+                "message": "the status done belongs in .zban/archive/; `zban check --fix` moves the file"
+            },
+            {
+                "severity": "warning",
+                "code": "unknown_key",
+                "path": "ROOT/.zban/zb-aaaaaa.md",
+                "message": "unknown key `assignee`"
+            },
+            {
+                "severity": "warning",
+                "code": "related_both_sides",
+                "path": "ROOT/.zban/zb-cccccc.md",
+                "message": "zb-bbbbbb stores the same `related` link to this issue; keep it on one of the two"
+            }
+        ]}"#
+        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", suite.escaped(root)))?)
+
+        // Paths stay absolute when zban runs elsewhere with `-C`.
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let output = suite.zban(outside.path(), ["-C", root.clone(), "check", "--json"])?
+        std.test.assert_eq("the document with -C", suite.document(output)?, document)
+
+        // Fixed, the misplaced file is no longer reported, and warnings alone exit 0.
+        let (status, document) = suite.check_json(root, ["--fix"])?
+        assert status == 0
+        let findings = suite.get_list(document, "findings")?
+        let summary: Vec<(str, str, str)> = []
+        for i in 0..findings.len() {
+            summary.push((suite.get_str(findings, "$i.severity")?, suite.get_str(findings, "$i.code")?, suite.get_str(findings, "$i.path")?))
+        }
+        assert summary == [
+            ("warning", "unknown_key", "$root/.zban/archive/zb-aaaaaa.md"),
+            ("warning", "related_both_sides", "$root/.zban/zb-cccccc.md"),
+        ]
+
+        let clean = suite.project([(".zban/zb-aaaaaa.md", issue("todo", ""))])?
+        defer clean.close_quiet()
+        let (status, document) = suite.check_json(clean.path(), [])?
+        assert status == 0
+        assert document == suite.parse(r#"{"findings": []}"#)?
+
+        let broken = suite.project([(".zban/config.toml", "format_version = 2\nprefix = \"zb\"\n")])?
+        defer broken.close_quiet()
+        let (status, document) = suite.check_json(broken.path(), [])?
+        assert status == 1
+        let expected = r#"{"findings": [{
+            "severity": "error",
+            "code": "invalid_config",
+            "path": "ROOT/.zban/config.toml",
+            "message": "unsupported format_version 2; this zban reads format 1"
+        }]}"#
+        std.test.assert_eq("the document", document, suite.parse(expected.replace("ROOT", suite.escaped(broken.path())))?)
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "this_repository_backlog_is_clean" {
+    provide { std.sys.Host } {
+        let dir = suite.repository.backlog()?
+        defer dir.close_quiet()
+        let (status, findings) = check(dir.path(), [])?
+        std.test.assert_msg(findings.is_empty(), "$findings")
+        assert status == 0
+    }
+}
+
+test "check_finds_its_project_like_every_command" {
+    provide { std.sys.Host } {
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let output = suite.zban(outside.path(), ["check"])?
+        assert output.code == 1
+        std.test.assert_msg(output.stderr.contains("[project_not_found]"), output.stderr)
+        let output = suite.zban(outside.path(), ["check", "--json"])?
+        assert output.code == 1
+        assert suite.get_str(suite.document(output)?, "error.code")? == "project_not_found"
+
+        // With `-C`, paths outside the working directory are shown in full.
+        let dir = suite.project([(".zban/zb-aaaaaa.md", issue("done", ""))])?
+        defer dir.close_quiet()
+        let output = suite.zban(outside.path(), ["-C", "${dir.path()}/.zban", "check"])?
+        assert output.code == 1
+        std.test.assert_msg(output.stdout.starts_with("${dir.path()}/.zban/zb-aaaaaa.md: error: "), output.stdout)
+    }
+}

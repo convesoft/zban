@@ -1,0 +1,415 @@
+/// An MCP client talks to the real `zban mcp`, and its tool results equal the command line's JSON
+/// output.
+namespace suite.mcp
+
+// The issues of `suite.client.project`, which the JSON texts below name too.
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const E: str = "zb-eeeeee"
+
+// @mara verifies REQ-MCP-STDIO
+test "the_tool_list_matches_the_design" {
+    provide { std.sys.Host } {
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        assert suite.get_str(client.initialized, "serverInfo.name")? == "zban"
+        // No resources or prompts.
+        assert suite.keys(suite.get(client.initialized, "capabilities")?)? == ["tools"]
+        let tools = client.tools()?
+        let names: Vec<str> = []
+        for i in 0..tools.len() { names.push(suite.get_str(tools, "$i.name")?) }
+        // The tools of `REQ-MCP-STDIO`.
+        assert names == ["list_issues", "show_issues", "create_issue", "update_issue", "delete_issue", "check_issues"]
+        for i in 0..tools.len() {
+            let tool = suite.get(tools, "$i")?
+            let schema = suite.get(tool, "inputSchema")?
+            std.test.assert_msg(suite.get_str(schema, "type")? == "object", "$tool")
+            std.test.assert_msg(suite.get(schema, "additionalProperties")? == std.json.Value.Bool(false), "$tool")
+            std.test.assert_msg(suite.get(schema, "properties.directory")?.is_object(), "$tool")
+            if schema.get_view("required").is_some() {
+                let required = suite.get_list(schema, "required")?
+                for j in 0..required.len() {
+                    std.test.assert_msg(suite.get_str(required, "$j")? != "directory", "$tool")
+                }
+            }
+            std.test.assert_msg(!suite.get_str(tool, "description")?.is_empty(), "$tool")
+        }
+        let init = client.try_request("tools/call", r#"{"name": "init_project", "arguments": {}}"#)?
+        std.test.assert_msg(init.is_err(), "there is a tool for init")
+        assert client.finish()? == 0
+    }
+}
+
+// @mara verifies REQ-SURFACE-PARITY
+// @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-MCP-STDIO
+test "list_issues_returns_the_same_search_excerpts_as_the_cli" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let without: Vec<(Vec<str>, str)> = [
+            (["list"], "{}"),
+            (["list", "--search", ""], r#"{"search": ""}"#),
+            (["list", "--search", "blocked"], r#"{"search": "blocked"}"#),
+        ]
+        for (args, arguments) in without {
+            let (_, result) = s.both(args, "list_issues", arguments)?
+            let issues = suite.get_list(result, "issues")?
+            std.test.assert_msg(issues.len() > 0, arguments)
+            for i in 0..issues.len() {
+                std.test.assert_msg(suite.get(issues, "$i")?.get_view("excerpt").is_none(), "$arguments: $result")
+            }
+        }
+        let (_, result) = s.both(["list", "--search", "STEP"], "list_issues", r#"{"search": "STEP"}"#)?
+        assert suite.ids(result)? == [B]
+        assert suite.get(result, "issues.0.excerpt")? == suite.parse(r#"{"field": "body", "line": 1, "text": "- [ ] Step"}"#)?
+        let second = "${std.text.repeat("界", 160)}İzmir"
+        let _ = s.both(
+            ["create", "Old task", "--status", "done", "--body", "Notes\n$second"],
+            "create_issue",
+            r#"{"title": "Old task", "status": "done", "body": "Notes\nSECOND"}"#.replace("SECOND", second),
+        )?
+        let (_, archived) = s.both(["list", "--all", "--search", "İZMIR"], "list_issues", r#"{"all": true, "search": "İZMIR"}"#)?
+        let expected = r#"{"field": "body", "line": 2, "text": "…BEFOREİzmir"}"#.replace("BEFORE", std.text.repeat("界", 134))
+        assert suite.get(archived, "issues.0.excerpt")? == suite.parse(expected)?
+    }
+}
+
+// @mara verifies REQ-SURFACE-PARITY
+// @mara verifies ADR-PURE-CORE
+test "a_create_block_ready_update_close_check_flow_matches_the_cli" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+
+        // Create, and block a second issue on the first.
+        let (_, created) = s.both(
+            ["create", "Parse files", "-t", "feature", "-p", "high", "--tag", "storage", "--parent", E, "--body", "- [ ] Read\n- [ ] Write"],
+            "create_issue",
+            r#"{"title": "Parse files", "type": "feature", "priority": "high", "tags": ["storage"], "parent": "zb-eeeeee", "body": "- [ ] Read\n- [ ] Write"}"#,
+        )?
+        assert suite.get(created, "ready")? == std.json.Value.Bool(true)
+        let parse = s.created[0].0.clone()
+        let _ = s.both(
+            ["create", "Write docs", "--blocked-by", parse.clone(), "--discovered-from", A],
+            "create_issue",
+            r#"{"title": "Write docs", "blocked_by": ["PARSE"], "discovered_from": "zb-aaaaaa"}"#.replace("PARSE", parse),
+        )?
+        let docs = s.created[1].0.clone()
+
+        // Ready work, in priority order, and why the rest is not ready.
+        let (_, ready) = s.both(["list", "--ready"], "list_issues", r#"{"ready": true}"#)?
+        assert suite.ids(ready)? == [parse.clone(), A]
+        let _ = s.both(["list"], "list_issues", "{}")?
+        let _ = s.both(
+            ["list", "--type", "task", "--type", "epic", "--search", "TASK"],
+            "list_issues",
+            r#"{"type": ["task", "epic"], "search": "TASK"}"#,
+        )?
+        // Of the open issues, only the first created one carries the tag.
+        let (_, tagged) = s.both(["list", "--tag", "storage"], "list_issues", r#"{"tags": ["storage"]}"#)?
+        assert suite.ids(tagged)? == [parse.clone()]
+        let _ = s.both(["list", "--parent", E, "--tag", "storage"], "list_issues", r#"{"parent": "zb-eeeeee", "tags": ["storage"]}"#)?
+
+        // Work on the first issue.
+        let _ = s.both(
+            ["update", parse.clone(), "-s", "in-progress", "--add-tag", "parser"],
+            "update_issue",
+            r#"{"id": "PARSE", "status": "in-progress", "add_tag": ["parser"]}"#.replace("PARSE", parse),
+        )?
+        let _ = s.both(
+            ["update", parse.clone(), "--replace-old", "- [ ] Read", "--replace-new", "- [x] Read"],
+            "update_issue",
+            r#"{"id": "PARSE", "replace_old": ["- [ ] Read"], "replace_new": ["- [x] Read"]}"#.replace("PARSE", parse),
+        )?
+        // Hand the work off and read the note back.
+        let _ = s.both(
+            ["update", parse.clone(), "--handoff", "- Next: write\n- Rejected: streaming"],
+            "update_issue",
+            r#"{"id": "PARSE", "handoff": "- Next: write\n- Rejected: streaming"}"#.replace("PARSE", parse),
+        )?
+        let (_, listed) = s.both(["list"], "list_issues", "{}")?
+        let _ = suite.get_str(listed, "issues.0.handoff_at")?
+        let (_, shown) = s.both(["show", parse.clone()], "show_issues", "{\"ids\": [\"$parse\"]}")?
+        assert suite.get_str(shown, "issues.0.handoff.text")? == "- Next: write\n- Rejected: streaming\n"
+
+        let (status, refused) = s.both(["update", parse.clone(), "-s", "done"], "update_issue", "{\"id\": \"$parse\", \"status\": \"done\"}")?
+        assert status == 1
+        assert suite.get_str(refused, "error.code")? == "unchecked_items"
+
+        // Close it, replacing the handoff with a summary.
+        let (_, closed) = s.both(
+            [
+                "update", parse.clone(), "--replace-old", "- [ ] Write", "--replace-new", "- [x] Write",
+                "--append", "## Summary of Changes\n\nDone.", "--no-handoff", "-s", "done", "--no-parent",
+            ],
+            "update_issue",
+            r###"{"id": "PARSE", "replace_old": ["- [ ] Write"], "replace_new": ["- [x] Write"],
+                "append": "## Summary of Changes\n\nDone.", "no_handoff": true, "status": "done", "no_parent": true}"###.replace("PARSE", parse),
+        )?
+        assert suite.get_str(closed, "path")?.contains("/archive/")
+        let (_, ready) = s.both(["list", "--ready"], "list_issues", r#"{"ready": true}"#)?
+        assert suite.ids(ready)? == [docs.clone(), A]
+        let _ = s.both(["list", "--status", "done"], "list_issues", r#"{"status": ["done"]}"#)?
+        let _ = s.both(["list", "--all"], "list_issues", r#"{"all": true}"#)?
+        let upper = std.text.upper(docs)
+        let (_, shown) = s.both(["show", parse.clone(), upper.clone(), A], "show_issues", "{\"ids\": [\"$parse\", \"$upper\", \"$A\"]}")?
+        let first = suite.get(shown, "issues.0")?
+        assert suite.get(first, "blocks")? == suite.parse("[\"$docs\"]")?
+        std.test.assert_msg(first.get_view("handoff").is_none() || suite.get(first, "handoff")?.is_null(), "$first")
+        let body = suite.get_str(first, "body")?
+        std.test.assert_msg(body.ends_with("\n\n## Summary of Changes\n\nDone.\n"), body)
+        std.test.assert_msg(!body.contains("Rejected"), body)
+
+        // Check, then remove what the flow created.
+        let (_, checked) = s.both(["check"], "check_issues", "{}")?
+        assert checked == suite.parse(r#"{"findings": []}"#)?
+        let _ = s.both(["check", "--fix"], "check_issues", r#"{"fix": true}"#)?
+        let _ = s.both(["delete", docs.clone()], "delete_issue", "{\"id\": \"$docs\"}")?
+        let _ = s.both(["delete", parse.clone()], "delete_issue", "{\"id\": \"$parse\"}")?
+
+        std.test.assert_eq("the files of both projects", suite.snapshot(s.cli.join(".zban")?, [])?, suite.snapshot(s.mcp.join(".zban")?, [])?)
+    }
+}
+
+// @mara verifies REQ-READY
+// @mara verifies REQ-SURFACE-PARITY
+test "a_draft_ancestor_holds_back_its_descendants_on_both_surfaces" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let _ = s.both(
+            ["create", "Planned epic", "-t", "epic", "-s", "draft"],
+            "create_issue",
+            r#"{"title": "Planned epic", "type": "epic", "status": "draft"}"#,
+        )?
+        let epic = s.created[0].0.clone()
+        let held_back = suite.parse("[\"ancestor_draft:$epic\"]")?
+        let (_, created) = s.both(
+            ["create", "Planned step", "-p", "high", "--parent", epic.clone()],
+            "create_issue",
+            "{\"title\": \"Planned step\", \"priority\": \"high\", \"parent\": \"$epic\"}",
+        )?
+        assert suite.get(created, "ready")? == std.json.Value.Bool(false)
+        assert suite.get(created, "not_ready")? == held_back
+        let step = s.created[1].0.clone()
+        // The draft holds back the whole subtree, not only its children.
+        let (_, created) = s.both(["create", "Sub-step", "--parent", step.clone()], "create_issue", "{\"title\": \"Sub-step\", \"parent\": \"$step\"}")?
+        assert suite.get(created, "not_ready")? == held_back
+        let sub = s.created[2].0.clone()
+        let (_, ready) = s.both(["list", "--ready"], "list_issues", r#"{"ready": true}"#)?
+        assert suite.ids(ready)? == [A]
+        let _ = s.both(["update", epic.clone(), "-s", "todo"], "update_issue", "{\"id\": \"$epic\", \"status\": \"todo\"}")?
+        let (_, ready) = s.both(["list", "--ready"], "list_issues", r#"{"ready": true}"#)?
+        assert suite.ids(ready)? == [step.clone(), sub.clone(), A]
+
+        // Child progress counts direct children only, alike on both surfaces.
+        let _ = s.both(["update", sub.clone(), "-s", "done"], "update_issue", "{\"id\": \"$sub\", \"status\": \"done\"}")?
+        let (_, shown) = s.both(["show", epic.clone(), step.clone()], "show_issues", "{\"ids\": [\"$epic\", \"$step\"]}")?
+        assert suite.get(shown, "issues.0.child_counts")? == suite.parse(r#"{"closed": 0, "total": 1}"#)?
+        assert suite.get(shown, "issues.1.child_counts")? == suite.parse(r#"{"closed": 1, "total": 1}"#)?
+    }
+}
+
+/// Options of `list`, the same as tool arguments, and the IDs that both list.
+priv struct Listing {
+    options: Vec<str>
+    arguments: str
+    expected: Vec<str>
+}
+
+priv fn assert_listings(mut s: suite.client.Surfaces, listings: [Listing]) needs { suite.World } fails { suite.Broken } {
+    for listing in listings {
+        let args: Vec<str> = ["list"]
+        args.append_cloned(listing.options)
+        let (_, listed) = s.both(args, "list_issues", listing.arguments)?
+        std.test.assert_eq(listing.arguments, suite.ids(listed)?, listing.expected)
+    }
+}
+
+/// `not_tags` leaves out the issues that `list --not-tag` leaves out, alone, repeated and combined with
+/// `tags`, `ready`, `parent`, `type`, `priority` and `all`, and refuses an invalid tag as the command
+/// line does, without writing. Every listing with `not_tags` keeps some issues and drops others.
+// @mara verifies REQ-LIST-FILTERS
+// @mara verifies REQ-SURFACE-PARITY
+test "not_tags_leaves_out_what_not_tag_leaves_out" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        // Distinct priorities order the new issues alike in both projects, whose IDs differ. Two of them
+        // are children of the epic E.
+        let _ = s.both(
+            ["create", "Maintainer chore", "-p", "critical", "--tag", "maintainer"],
+            "create_issue",
+            r#"{"title": "Maintainer chore", "priority": "critical", "tags": ["maintainer"]}"#,
+        )?
+        let _ = s.both(
+            ["create", "Slow storage test", "-p", "high", "--parent", E, "--tag", "slow", "--tag", "storage"],
+            "create_issue",
+            r#"{"title": "Slow storage test", "priority": "high", "tags": ["slow", "storage"], "parent": "zb-eeeeee"}"#,
+        )?
+        let _ = s.both(
+            ["create", "Storage fix", "-p", "normal", "--tag", "storage"],
+            "create_issue",
+            r#"{"title": "Storage fix", "priority": "normal", "tags": ["storage"]}"#,
+        )?
+        let _ = s.both(
+            ["create", "Storage release", "-p", "deferred", "--parent", E, "--tag", "storage", "--tag", "maintainer"],
+            "create_issue",
+            r#"{"title": "Storage release", "priority": "deferred", "tags": ["storage", "maintainer"], "parent": "zb-eeeeee"}"#,
+        )?
+        let chore = s.created[0].0.clone()
+        let slow = s.created[1].0.clone()
+        let fix = s.created[2].0.clone()
+        let release = s.created[3].0.clone()
+        assert_listings(mut s, [
+            Listing { options: [], arguments: "{}", expected: [chore.clone(), slow.clone(), B, E, fix.clone(), A, release.clone()] },
+            Listing { options: ["--not-tag", "maintainer"], arguments: r#"{"not_tags": ["maintainer"]}"#, expected: [slow.clone(), B, E, fix.clone(), A] },
+            Listing { options: ["--not-tag", "maintainer", "--not-tag", "slow"], arguments: r#"{"not_tags": ["maintainer", "slow"]}"#, expected: [B, E, fix.clone(), A] },
+            // `release` carries both the wanted and an excluded tag.
+            Listing { options: ["--tag", "storage", "--not-tag", "maintainer"], arguments: r#"{"tags": ["storage"], "not_tags": ["maintainer"]}"#, expected: [slow.clone(), fix.clone()] },
+            Listing { options: ["--ready"], arguments: r#"{"ready": true}"#, expected: [chore.clone(), slow.clone(), fix.clone(), A, release.clone()] },
+            Listing { options: ["--ready", "--not-tag", "storage"], arguments: r#"{"ready": true, "not_tags": ["storage"]}"#, expected: [chore.clone(), A] },
+            Listing { options: ["--parent", E], arguments: r#"{"parent": "zb-eeeeee"}"#, expected: [slow.clone(), release.clone()] },
+            Listing { options: ["--parent", E, "--not-tag", "maintainer"], arguments: r#"{"parent": "zb-eeeeee", "not_tags": ["maintainer"]}"#, expected: [slow.clone()] },
+            Listing { options: ["--type", "task", "--not-tag", "storage"], arguments: r#"{"type": ["task"], "not_tags": ["storage"]}"#, expected: [chore.clone(), B, A] },
+            Listing { options: ["-p", "critical", "-p", "high", "--not-tag", "slow"], arguments: r#"{"priority": ["critical", "high"], "not_tags": ["slow"]}"#, expected: [chore.clone()] },
+        ])?
+
+        let cli = suite.snapshot(s.cli.join(".zban")?, [])?
+        let mcp = suite.snapshot(s.mcp.join(".zban")?, [])?
+        let refused: Vec<(Vec<str>, str)> = [
+            (["list", "--not-tag", "Bad Tag"], r#"{"not_tags": ["Bad Tag"]}"#),
+            (["list", "--not-tag", "slow", "--not-tag", ""], r#"{"not_tags": ["slow", ""]}"#),
+            (["list", "--tag", "Storage"], r#"{"tags": ["Storage"]}"#),
+        ]
+        for (args, arguments) in refused {
+            let (status, document) = s.both(args, "list_issues", arguments)?
+            std.test.assert_eq(arguments, status, 1)
+            std.test.assert_eq_str(arguments, suite.get_str(document, "error.code")?, "invalid_value")
+        }
+        assert suite.snapshot(s.cli.join(".zban")?, [])? == cli
+        assert suite.snapshot(s.mcp.join(".zban")?, [])? == mcp
+
+        let _ = s.both(["update", chore.clone(), "-s", "done"], "update_issue", "{\"id\": \"$chore\", \"status\": \"done\"}")?
+        assert_listings(mut s, [
+            Listing { options: ["--all"], arguments: r#"{"all": true}"#, expected: [chore.clone(), slow.clone(), B, E, fix.clone(), A, release.clone()] },
+            Listing { options: ["--all", "--not-tag", "storage"], arguments: r#"{"all": true, "not_tags": ["storage"]}"#, expected: [chore.clone(), B, E, A] },
+            Listing { options: ["--not-tag", "storage"], arguments: r#"{"not_tags": ["storage"]}"#, expected: [B, E, A] },
+        ])?
+    }
+}
+
+// @mara verifies REQ-CHECK
+test "a_check_that_finds_errors_is_a_result" {
+    provide { std.sys.Host } {
+        let s = suite.client.surfaces()?
+        defer s.end()
+        let closed = "---\ntitle: Closed\nstatus: done\ntype: task\ncreated_at: 2026-01-01T00:00:04Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"
+        suite.write_files(s.cli.path(), [(".zban/zb-cccccc.md", closed.clone())])?
+        suite.write_files(s.mcp.path(), [(".zban/zb-cccccc.md", closed.clone())])?
+        let (status, checked) = s.both(["check"], "check_issues", "{}")?
+        assert status == 1
+        std.test.assert_msg(suite.get_str(checked, "findings.0.code")? == "misplaced", "$checked")
+        let (status, fixed) = s.both(["check", "--fix"], "check_issues", r#"{"fix": true}"#)?
+        assert status == 0
+        assert fixed == suite.parse(r#"{"findings": []}"#)?
+        assert suite.entries.is_file("${s.mcp.path()}/.zban/archive/zb-cccccc.md")
+    }
+}
+
+/// The whole text of the instructions outside a project.
+priv const NOTE_OUTSIDE_A_PROJECT: str = "zban tracks issues as Markdown files in `.zban/` directories. No zban project\nwas found where this server started, so pass `directory`, the absolute path\nof a directory inside the project, to every tool. Run `zban prime -C <dir>`\nto read the full zban workflow guide for that project.\n"
+
+/// `arguments`, a JSON object, with the member `directory` added.
+priv fn in_directory(directory: str, arguments: str) -> str {
+    let rest = arguments[1..]
+    let comma = if rest == "}" { "" } else { ", " }
+    "{\"directory\": \"${suite.escaped(directory)}\"$comma$rest"
+}
+
+// @mara verifies REQ-MCP-STDIO
+test "outside_a_project_every_tool_needs_a_directory" {
+    provide { std.sys.Host } {
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+
+        let client = suite.client.connect(outside.path(), [])?
+        defer client.end()
+        std.test.assert_eq_str("the instructions", client.instructions()?, NOTE_OUTSIDE_A_PROJECT)
+        for (tool, arguments) in [
+            ("list_issues", "{}"),
+            ("show_issues", r#"{"ids": ["zb-aaaaaa"]}"#),
+            ("create_issue", r#"{"title": "Lost"}"#),
+            ("update_issue", r#"{"id": "zb-aaaaaa", "status": "done"}"#),
+            ("delete_issue", r#"{"id": "zb-aaaaaa"}"#),
+            ("check_issues", "{}"),
+        ] {
+            let called = client.call(tool, arguments)?
+            std.test.assert_eq_str(tool, suite.client.error_code(called)?, "project_not_found")
+            let message = suite.get_str(called.document, "error.message")?
+            std.test.assert_msg(message.contains("`directory`"), "$tool: $message")
+
+            // The same call with a `directory` inside the project works.
+            let called = client.call(tool, in_directory("${dir.path()}/.zban", arguments))?
+            std.test.assert_msg(!called.is_error || suite.client.error_code(called)? == "referenced", "$tool: $called")
+        }
+        assert suite.names(outside.path())?.is_empty()
+        assert client.finish()? == 0
+    }
+}
+
+// @mara verifies REQ-MCP-STDIO
+test "directory_chooses_the_project_on_every_call" {
+    provide { std.sys.Host } {
+        // The server starts in `main`. `worktree` is a copy of it, as a Git worktree would be, and
+        // `other` is an unrelated project.
+        let main = suite.client.project()?
+        defer main.close_quiet()
+        let worktree = suite.client.project()?
+        defer worktree.close_quiet()
+        let other = suite.temp_dir()?
+        defer other.close_quiet()
+        suite.write_files(other.path(), [(".zban/config.toml", "format_version = 1\nprefix = \"ot\"\n")])?
+        let deep = "${worktree.path()}/src/deep"
+        std.sys.Fs.make_dir_all(deep)?
+        let before = suite.snapshot(main.path(), [])?
+
+        let client = suite.client.connect(main.path(), [])?
+        defer client.end()
+        let created = client.call("create_issue", in_directory(deep, r#"{"title": "Only in the worktree", "blocked_by": ["zb-aaaaaa"]}"#))?
+        std.test.assert_msg(!created.is_error, "$created")
+        let id = suite.get_str(created.document, "id")?
+        assert suite.entries.is_file("${worktree.path()}/.zban/$id.md")
+        let updated = client.call("update_issue", in_directory(deep, r#"{"id": "zb-aaaaaa", "status": "done"}"#))?
+        std.test.assert_msg(suite.get_str(updated.document, "path")?.starts_with(worktree.path()), "$updated")
+        assert suite.entries.is_file("${worktree.path()}/.zban/archive/zb-aaaaaa.md")
+
+        // Without `directory`, the server's own project, which is unchanged.
+        let listed = client.call("list_issues", r#"{"all": true}"#)?
+        assert !suite.ids(listed.document)?.contains(id)
+        assert suite.snapshot(main.path(), [])? == before
+        let listed = client.call("list_issues", in_directory(worktree.path(), "{}"))?
+        assert suite.ids(listed.document)?.contains(id)
+
+        // Another project, with its own prefix.
+        let created = client.call("create_issue", in_directory(other.path(), r#"{"title": "Other"}"#))?
+        assert suite.get_str(created.document, "id")?.starts_with("ot-")
+        let shown = client.call("show_issues", in_directory(other.path(), r#"{"ids": ["zb-aaaaaa"]}"#))?
+        assert suite.client.error_code(shown)? == "not_found"
+        assert suite.snapshot(main.path(), [])? == before
+        assert client.finish()? == 0
+
+        // A server started elsewhere with `-C` uses that project by default.
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let elsewhere = suite.client.connect(outside.path(), ["-C", worktree.path().clone()])?
+        defer elsewhere.end()
+        let listed = elsewhere.call("list_issues", "{}")?
+        assert suite.ids(listed.document)?.contains(id)
+    }
+}

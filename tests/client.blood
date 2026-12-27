@@ -174,11 +174,11 @@ pub fn Surfaces.both(mut s: Surfaces, args: [str], tool: str, arguments: str) ->
     if tool == "create_issue" && code == 0 {
         s.created.push((suite.get_str(document, "id")?, suite.get_str(called.document, "id")?))
     }
-    let text = called.text.replace(s.mcp.path(), s.cli.path())
+    let text = called.text.replace(suite.escaped(s.mcp.path()), suite.escaped(s.cli.path()))
     for (cli, mcp) in s.created { text = text.replace(mcp, cli) }
     // Issues created or closed during the test carry their own times.
-    let from_mcp = without_times(suite.parse(text)?)
-    let from_cli = without_times(document)
+    let from_mcp = without_times(suite.parse(text)?)?
+    let from_cli = without_times(document)?
     if document.get_view("error").is_some() && suite.get_str(document, "error.code")? == "usage" {
         // The two parse arguments differently, so only the code is the same.
         std.test.assert_eq_str("$tool $arguments", suite.get_str(from_mcp, "error.code")?, "usage")
@@ -189,7 +189,7 @@ pub fn Surfaces.both(mut s: Surfaces, args: [str], tool: str, arguments: str) ->
 }
 
 /// `value` with every time, including the one in a handoff heading, replaced by `<time>`.
-pub fn without_times(value: std.json.Value) -> std.json.Value {
+pub fn without_times(value: std.json.Value) -> std.json.Value needs { suite.World } fails { suite.Broken } {
     match value {
         .Object { keys, values } => {
             let object = std.json.object()
@@ -199,9 +199,9 @@ pub fn without_times(value: std.json.Value) -> std.json.Value {
                 let inner = if is_time && values[i].is_str() {
                     std.json.Value.Str("<time>")
                 } else if key == "body" && values[i].is_str() {
-                    std.json.Value.Str(without_handoff_time(values[i].as_str() ?? ""))
+                    std.json.Value.Str(without_handoff_time(values[i].as_str() ?? "")?)
                 } else {
-                    without_times(values[i])
+                    without_times(values[i])?
                 }
                 object.push(key, inner)
             }
@@ -209,7 +209,7 @@ pub fn without_times(value: std.json.Value) -> std.json.Value {
         }
         .List { items } => {
             let out: Vec<std.json.Value> = []
-            for i in 0..items.len() { out.push(without_times(items[i])) }
+            for i in 0..items.len() { out.push(without_times(items[i])?) }
             std.json.Value.List(move out.items)
         }
         _ => value.clone()
@@ -217,10 +217,9 @@ pub fn without_times(value: std.json.Value) -> std.json.Value {
 }
 
 /// `body` with the time in its handoff heading replaced.
-priv fn without_handoff_time(body: str) -> str {
+priv fn without_handoff_time(body: str) -> str needs { suite.World } fails { suite.Broken } {
     let heading = "## Handoff ("
-    let start = body.find(heading) ?? body.len()
-    let end = body.find_from(")", start) ?? body.len()
-    if end == body.len() { return body.clone() }
+    let .Ok(start) = try body.find(heading) else { return body.clone() }
+    let .Ok(end) = try body.find_from(")", start) else { fail suite.broken("no end of the handoff heading in $body") }
     "${body[..start]}$heading<time>${body[end..]}"
 }

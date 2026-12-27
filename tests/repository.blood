@@ -1,0 +1,38 @@
+/// This checkout, for the tests that compare zban with its documents and its own issues.
+namespace suite.repository
+
+/// The root of this repository. `scripts/blood --tests` runs the tests in its `tests/`.
+pub fn root() -> str needs { suite.World } fails { suite.Broken } {
+    let root = try { std.sys.Fs.resolve("..")? } catch { e => fail suite.broken("no repository root: $e") }
+    if !(try { std.sys.Fs.exists("$root/tests/package.blood")? } catch { _ => false }) {
+        fail suite.broken("$root is not this repository: run the tests with scripts/blood --tests")
+    }
+    root
+}
+
+/// A temporary directory with a copy of this repository's `.zban/`, because no test may run zban on
+/// the real one.
+pub fn backlog() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    let from = root()?
+    let dir = suite.temp_dir()?
+    errdefer dir.close_quiet()
+    copy_dir("$from/.zban", "${dir.path()}/.zban")?
+    dir
+}
+
+priv fn copy_dir(from: str, to: str) needs { suite.World } fails { suite.Broken } {
+    let below: Vec<str> = [""]
+    try {
+        while (try below.pop()) is .Ok(prefix) {
+            std.sys.Fs.make_dir_all("$to/$prefix")?
+            for entry in std.sys.Fs.list("$from/$prefix")? {
+                let path = "$prefix${entry.name}"
+                if entry.kind is .Dir {
+                    below.push("$path/")
+                } else {
+                    let _ = std.sys.Fs.copy_file("$from/$path", "$to/$path")?
+                }
+            }
+        }
+    } catch { e => fail suite.broken("cannot copy $from: $e") }
+}

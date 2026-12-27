@@ -1,0 +1,203 @@
+/// What `zban check --fix` leaves of a finding on a file that it moves, and what `zban check` and the
+/// `check_issues` tool make of the temporary files that real interrupted writes leave behind.
+namespace suite.check_fix
+
+/// The findings of a check document as `(path, severity, code)`, in order.
+priv fn summary(document: std.json.Value) -> Vec<(str, str, str)> needs { suite.World } fails { suite.Broken } {
+    let findings = suite.get_list(document, "findings")?
+    let found: Vec<(str, str, str)> = []
+    for i in 0..findings.len() {
+        found.push((suite.get_str(findings, "$i.path")?, suite.get_str(findings, "$i.severity")?, suite.get_str(findings, "$i.code")?))
+    }
+    found
+}
+
+/// `finding` with another path.
+priv fn at_path(finding: std.json.Value, path: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let .Object { keys, values } = finding else { fail suite.broken("no object: $finding") }
+    let object = std.json.object()
+    for i in 0..keys.len() {
+        object.push(keys[i], if keys[i] == "path" { std.json.Value.Str(path.clone()) } else { values[i].clone() })
+    }
+    object.finish()
+}
+
+/// Checks that `check --json` with `args` gives `status` and `document`.
+priv fn assert_check(root: str, args: [str], status: i64, document: std.json.Value) needs { suite.World } fails { suite.Broken } {
+    let (code, printed) = suite.check_json(root, args)?
+    std.test.assert_eq("the findings", printed, document)
+    std.test.assert_eq("the exit status", code, status)
+}
+
+// @mara verifies REQ-CHECK
+test "a_finding_on_a_file_that_fix_moves_is_reported_at_its_new_path" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            // Open but archived, with an unknown key and an unknown blocker.
+            (".zban/archive/zb-aaaaaa.md", "---\ntitle: Reopened\nstatus: todo\ntype: task\nassignee: alice\nblocked_by:\n  - zb-000000\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+            // Closed but not archived, with an unknown key.
+            (".zban/zb-bbbbbb.md", "---\ntitle: Finished\nstatus: done\ntype: task\nestimate: 3\ncreated_at: 2026-11-11T20:00:00Z\nclosed_at: 2026-11-12T08:00:00Z\n---\n"),
+            // In place, with an unknown key: neither moved nor fixed.
+            (".zban/zb-cccccc.md", "---\ntitle: Placed\nstatus: todo\ntype: task\nassignee: bob\ncreated_at: 2026-11-11T20:00:00Z\n---\n"),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let moves = [
+            (".zban/archive/zb-aaaaaa.md", ".zban/zb-aaaaaa.md"),
+            (".zban/zb-bbbbbb.md", ".zban/archive/zb-bbbbbb.md"),
+        ]
+        let (status, before) = suite.check_json(root, [])?
+        assert status == 1
+        let codes: Vec<str> = []
+        for (path, _, code) in summary(before)? { codes.push("$path $code") }
+        codes.sort()
+        let expected_codes: Vec<str> = [
+            "$root/.zban/archive/zb-aaaaaa.md invalid_reference",
+            "$root/.zban/archive/zb-aaaaaa.md misplaced",
+            "$root/.zban/archive/zb-aaaaaa.md unknown_key",
+            "$root/.zban/zb-bbbbbb.md misplaced",
+            "$root/.zban/zb-bbbbbb.md unknown_key",
+            "$root/.zban/zb-cccccc.md unknown_key",
+        ]
+        std.test.assert_eq("the findings before the fix", codes, expected_codes)
+
+        // After the fix every finding but `misplaced` is reported as it was, with the same severity,
+        // code and message, but at the moved file's new path.
+        let findings = suite.get_list(before, "findings")?
+        let left: Vec<(str, std.json.Value)> = []
+        for i in 0..findings.len() {
+            let finding = suite.get(findings, "$i")?
+            let code = suite.get_str(finding, "code")?
+            if code == "misplaced" { continue }
+            let path = suite.get_str(finding, "path")?
+            for (from, to) in moves {
+                if path == "$root/$from" {
+                    path = "$root/$to"
+                    break
+                }
+            }
+            left.push(("$path $code", at_path(finding, path)?))
+        }
+        left.sort_by { a, b => a.0.cmp(b.0) }
+        let moved: Vec<std.json.Value> = []
+        for (_, finding) in left { moved.push(finding.clone()) }
+        let document = std.json.object()
+        document.push("findings", std.json.Value.List(move moved.items))
+        let expected = document.finish()
+        let files_after = suite.snapshot(root, [])?
+        for (from, to) in moves { files_after = suite.entries.moved(files_after, from, to)? }
+
+        assert_check(root, ["--fix"], 1, expected)?
+        assert suite.snapshot(root, [])? == files_after
+        assert_check(root, [], 1, expected)?
+    }
+}
+
+// Interrupted writes, stopped at the pause point of a debug build (`ADR-DEBUG-PAUSE-POINT`) and killed
+// there, which a release build cannot do.
+
+/// Files whose names only resemble a temporary file.
+priv const LOOKALIKES: [str; 2] = [".zban/zban-0123456789abcdef.tmp", ".zban/.zban-0123456789abcdef.txt"]
+
+/// Runs `args` in `root` with a pause directory of its own, kills zban while it waits at the pause
+/// point, so that it neither renames nor removes anything, and returns the temporary file it leaves.
+priv fn interrupt(root: str, args: [str]) -> str needs { suite.World } fails { suite.Broken } {
+    let pauses = suite.temp_dir()?
+    defer pauses.close_quiet()
+    let writer = suite.start(root, .Some(pauses.path()), args)?
+    defer writer.end()
+    let temporary = writer.paused()?
+    writer.interrupt()?
+    std.test.assert_msg(suite.entries.is_file(temporary), temporary)
+    temporary
+}
+
+/// What interrupted writes did to a project.
+priv struct Interrupted {
+    /// The files before them.
+    clean: Vec<suite.Entry>
+    /// The absolute paths of the two temporary files they leave, sorted, which are all that they add.
+    temporary: Vec<str>
+}
+
+/// Builds in `root` a project with one issue and the `LOOKALIKES`, then interrupts a `create` and an
+/// `update` of that issue.
+priv fn interrupted_project(root: str) -> Interrupted needs { suite.World } fails { suite.Broken } {
+    assert suite.zban(root, ["init"])?.code == 0
+    let output = suite.zban(root, ["create", "Kept", "--json"])?
+    std.test.assert_msg(output.code == 0, "$output")
+    let id = suite.get_str(suite.document(output)?, "id")?
+    for lookalike in LOOKALIKES { suite.write_files(root, [(lookalike.clone(), "not zban's\n")])? }
+    let clean = suite.snapshot(root, [])?
+
+    let created = interrupt(root, ["create", "Lost", "--json"])?
+    let updated = interrupt(root, ["update", id, "--append", "Lost.", "--json"])?
+    let left = clean.clone()
+    let temporary: Vec<str> = [created, updated.clone()]
+    temporary.sort()
+    for path in temporary {
+        let relative = path.replace("$root/", "")
+        let text = suite.read(root, relative)?
+        if path == updated { std.test.assert_msg(text.ends_with("Lost.\n"), text) }
+        left.push(suite.Entry { path: relative, bytes: std.bytes.of_str(text) })
+    }
+    left.sort_by { a, b => a.path.cmp(b.path) }
+    std.test.assert_eq("the files that interrupted writes leave", suite.snapshot(root, [])?, left)
+    Interrupted { clean, temporary }
+}
+
+/// What a check reports of `temporary` files and nothing else.
+priv fn reported(temporary: [str]) -> Vec<(str, str, str)> {
+    [(path.clone(), "warning", "temporary_file") for path in temporary]
+}
+
+// @mara verifies REQ-CHECK
+test "check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let Interrupted { clean, temporary } = interrupted_project(root)?
+        let left = suite.snapshot(root, [])?
+
+        let (status, checked) = suite.check_json(root, [])?
+        std.test.assert_eq("the findings", summary(checked)?, reported(temporary))
+        assert status == 0
+        assert suite.snapshot(root, [])? == left
+
+        assert_check(root, ["--fix"], 0, suite.parse(r#"{"findings": []}"#)?)?
+        assert suite.snapshot(root, [])? == clean
+        for lookalike in LOOKALIKES { std.test.assert_msg(suite.entries.is_file("$root/$lookalike"), lookalike) }
+
+        let output = suite.zban(root, ["check"])?
+        assert output.code == 0
+        assert output.stdout == "No problems found.\n"
+    }
+}
+
+// @mara verifies REQ-CHECK
+// @mara verifies REQ-SURFACE-PARITY
+test "check_issues_reports_and_fixes_what_interrupted_writes_leave_like_the_cli" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let Interrupted { clean, temporary } = interrupted_project(root)?
+        let left = suite.snapshot(root, [])?
+        let (_, from_cli) = suite.check_json(root, [])?
+
+        let client = suite.client.connect(root, [])?
+        defer client.end()
+        let checked = client.call("check_issues", "{}")?
+        std.test.assert_msg(!checked.is_error, "$checked")
+        std.test.assert_eq("the documents of both surfaces", checked.document, from_cli)
+        std.test.assert_eq("the findings", summary(checked.document)?, reported(temporary))
+        assert suite.snapshot(root, [])? == left
+
+        let fixed = client.call("check_issues", r#"{"fix": true}"#)?
+        std.test.assert_msg(!fixed.is_error, "$fixed")
+        assert fixed.document == suite.parse(r#"{"findings": []}"#)?
+        assert suite.snapshot(root, [])? == clean
+        assert client.finish()? == 0
+    }
+}
