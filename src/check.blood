@@ -127,7 +127,8 @@ pub fn Graph.problems(graph: Graph) -> Vec<RelationProblem> {
                 found.push(RelationProblem { file, problem: Problem { code: .InvalidReference, message: "`$key` names $target, $fault" } })
             }
         }
-        let chain = chain_above(graph, id, issue, .None)
+        // Only blockers are looked up in the chain. Walking it for every issue is slow in a deep one.
+        let chain = if issue.blocked_by.is_empty() { [] } else { chain_above(graph, id, issue, .None) }
         for blocker in issue.blocked_by {
             if !chain.contains(blocker) { continue }
             let message = "blocked by $blocker, one of its own ancestors, which cannot close before it"
