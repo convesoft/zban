@@ -58,7 +58,7 @@ quote keys, indent the whole header, or spread a value over several lines
 (`|` and `>`). Text below a key that zban does not know may have any indented form.
 zban keeps it as it is and warns about the key.
 
-zban drops comments on rewrite. Leave one blank line before the Markdown body. Use
+zban drops comments on rewrite, except below a key that it does not know. Leave one blank line before the Markdown body. Use
 LF line endings and UTC timestamps with whole seconds as in the example.
 
 Supply `title`, `status`, `type`, and `created_at`. Use a nonempty single-line
