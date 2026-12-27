@@ -231,6 +231,7 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Err
     {
         let lock = lock_project(project, .Shared)?
         defer std.sys.Fs.close_quiet(move lock)
+        refuse_linked_archive(project)?
         let entries = list_directory(project.dir(), false)?
         entries.append_move(list_directory(project.archive_dir(), true)?)
         entries.sort_by { a, b => compare_paths(a.raw.view_of(), b.raw.view_of()) }
@@ -744,6 +745,19 @@ priv fn is_issue_kind(entry: Listed) -> bool needs { std.sys.Fs } {
 priv fn is_temporary_file(entry: Listed) -> bool {
     entry.kind is .File && entry.name.len() >= 10 && entry.name.starts_with(".zban-")
         && entry.name.ends_with(".tmp")
+}
+
+/// Fails if the archive is a symbolic link, because its files could belong to another project.
+/// Asking for the path also finds a link whose name differs only in case where the file system
+/// ignores that. An archive that cannot be examined is refused as well.
+priv fn refuse_linked_archive(project: Project) needs { std.sys.Fs } fails { Error } {
+    let archive = project.archive_dir()
+    match try std.sys.Fs.lstat(archive) {
+        .Ok(stat) => if stat.kind is .Symlink {
+            fail Error.new(.Io, "$archive is a symbolic link, which could lead to the files of another project; replace it with a directory")
+        }
+        .Err(e) => if !(e.kind is .NotFound) { fail Error.io(archive, e.kind) }
+    }
 }
 
 /// The entries of `dir`. A missing archive has none.

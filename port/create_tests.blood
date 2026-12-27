@@ -179,3 +179,25 @@ test "init refuses an invalid prefix before it creates anything" {
         assert init("/i/a/b", .Some("ab1"))?.enclosing == .Some("/i/.zban")
     }
 }
+
+test "a linked archive is refused before anything changes" {
+    provide { std.sys.MemFs, CountingRandom, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
+        put_project()?
+        // The archive of another project, with an issue and a temporary file that `check --fix` would delete.
+        std.sys.Fs.make_dir_all("/other/.zban/archive")?
+        let theirs = raw_issue("archive/zb-eeeeee", "done", "", "")
+        std.sys.Fs.write("/other/.zban/archive/zb-eeeeee.md", theirs.bytes)?
+        put("/other/.zban/archive/.zban-0123456789abcdef.tmp", "")?
+        for name in ["zb-cccccc.md", "zb-gggggg.md"] { std.sys.Fs.remove("/w/.zban/archive/$name")? }
+        std.sys.Fs.remove("/w/.zban/archive")?
+        std.sys.Fs.symlink("/other/.zban/archive", "/w/.zban/archive")?
+        let refused = "io: /w/.zban/archive is a symbolic link, which could lead to the files of another project; replace it with a directory"
+        std.test.assert_eq("delete", deleted("zb-eeeeee"), refused)
+        std.test.assert_eq("create", created(CreateRequest { title: "New" }), refused)
+        std.test.assert_eq("check", try { "${check("/w", true)?.findings.len()}" } catch { e => "${e.code.as_str()}: ${e.message}" }, refused)
+        assert std.sys.Fs.read("/other/.zban/archive/zb-eeeeee.md")? == theirs.bytes
+        assert std.sys.Fs.list("/other/.zban/archive")?.len() == 2
+        // The other project itself has a plain archive.
+        assert Project { root: "/other", prefix: "zb" }.load()?.issues.len() == 1
+    }
+}

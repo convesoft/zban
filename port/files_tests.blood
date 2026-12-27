@@ -14,7 +14,7 @@ priv layer CountingRandom(): std.sys.Random {
 }
 
 @derive(Copy, Eq)
-priv enum Call { Rename, SyncDir, SyncFile, WriteFile, Lock, Link, List, Exists, Remove }
+priv enum Call { Rename, SyncDir, SyncFile, WriteFile, Lock, Link, List, Stat, Exists, Remove }
 
 /// Fails each `call` whose path ends with `path`. File descriptors carry no path.
 priv struct Fault {
@@ -55,6 +55,10 @@ priv layer FaultyFs(move fault: Fault): std.sys.Fs needs { std.sys.Fs } {
     fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
         inject(fault, .Link, to.to_str_lossy())?
         std.sys.Fs.link_os(from, to)?
+    }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        inject(fault, .Stat, path)?
+        std.sys.Fs.stat(path)?
     }
     fn exists(path: str) -> bool fails { std.sys.IoError } {
         inject(fault, .Exists, path)?
@@ -1126,5 +1130,14 @@ test "a directory without write permission refuses a real link as denied, not as
         assert refused is .Err(e) && e.kind == .Denied
         let taken = try link("$dir/a", "$dir/a")
         assert taken is .Err(e) && e.kind == .Exists
+    }
+}
+
+test "an archive that cannot be examined is refused" {
+    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        let project = sample()?
+        provide { FaultyFs(Fault { call: .Stat, path: "archive", kind: .Other { code: 5 } }) } {
+            assert (try project.load()) is .Err(e) && e.code == .Io && e.message == "$HOME/archive: Input/output error (os error 5)"
+        }
     }
 }

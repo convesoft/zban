@@ -28,6 +28,14 @@ const PROJECT = {
   '.zban/archive/zb-ffffff.md': closed('Finished', 6, 'parent: zb-eeeeee\n', '- [x] All\n'),
 };
 const EMPTY = { '.zban/config.toml': CONFIG };
+/** A project whose archive is a link to that of another project. */
+const LINKED = {
+  ...EMPTY,
+  '.zban/archive': { link: '../other/.zban/archive' },
+  'other/.zban/config.toml': CONFIG,
+  'other/.zban/archive/zb-ffffff.md': PROJECT['.zban/archive/zb-ffffff.md'].replace('parent: zb-eeeeee\n', ''),
+  'other/.zban/archive/.zban-0123456789abcdef.tmp': '',
+};
 
 const run = (...args) => ({ args });
 const json = (...args) => ({ args: ['--json', ...args] });
@@ -204,6 +212,8 @@ const update = [
   ...both('delete/free', ['delete', 'zb-dddddd']),
   ...both('delete/referenced', ['delete', 'zb-aaaaaa']),
   test('delete/archived', PROJECT, json('delete', 'zb-ffffff')),
+  ...['delete zb-ffffff', 'check --fix', 'list --all', 'create New'].map((line) =>
+    test(`linked-archive/${line.split(' ')[0]}`, LINKED, json(...line.split(' ')))),
 ];
 
 // Files that people, other tools or merges wrote. An update must keep what it does not change.

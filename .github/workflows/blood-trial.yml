@@ -1,10 +1,18 @@
 # Builds the port in port/ for the four release targets, tests it and compares it with the pinned
-# Rust version. It runs only on the port's branch and publishes nothing. Delete it with the trial.
+# Rust version. It runs for pull requests that change one of them and publishes nothing. Delete it
+# with the trial.
 name: Blood trial
 
 on:
-  push:
-    branches: [t3/trial-port-zban-to-blood]
+  pull_request:
+    paths:
+      - port/**
+      - reference/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/blood-trial.yml
 
 permissions:
   contents: read
