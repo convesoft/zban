@@ -185,20 +185,22 @@ priv fn documents(help: str, option: str) -> bool {
     false
 }
 
-/// Whether `text` starts with a letter. One outside ASCII counts, so that a misspelled option is checked
-/// and fails, but not punctuation or a symbol such as `…`.
-priv fn starts_with_letter(text: str) -> bool {
-    if text.is_empty() { return false }
-    let c = std.text.decode_char(text, 0).c
-    if c < 0x80 { return std.text.is_ascii_alpha(text.byte(0)) }
-    c >= 0xc0 && c != 0xd7 && c != 0xf7 && !(c >= 0x2000 && c < 0x2c00) && !(c >= 0x3000 && c < 0x3040)
+/// The first character of `text`, or "".
+priv fn first_character(text: str) -> str {
+    if text.is_empty() { "" } else { text[..std.text.decode_char(text, 0).len].clone() }
 }
 
-/// Whether `text` starts with a lowercase letter, which has an uppercase form.
+/// Whether `text` starts with a lowercase letter, one that has an uppercase form.
 priv fn starts_with_lowercase(text: str) -> bool {
-    if !starts_with_letter(text) { return false }
-    let first = text[..std.text.decode_char(text, 0).len].clone()
+    let first = first_character(text)
     std.text.upper(first) != first
+}
+
+/// Whether `text` starts with a letter that has a lowercase or an uppercase form. That includes those
+/// outside ASCII, so that a misspelled option is checked and fails, and no symbol such as `…`.
+priv fn starts_with_letter(text: str) -> bool {
+    let first = first_character(text)
+    starts_with_lowercase(text) || std.text.lower(first) != first
 }
 
 /// The options named in a `zban` invocation or synopsis such as
