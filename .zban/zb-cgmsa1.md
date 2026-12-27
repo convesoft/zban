@@ -15,7 +15,7 @@ The user decided on 2026-12-27: tests run on the pull request, and the static bu
 
 - [ ] `targets.yml` runs on a push to `main` with the present path filter, and by hand (`workflow_dispatch`). It no longer runs on pull requests.
 - [ ] Runs on `main` do not cancel each other, so that a failure points to its commit.
-- [ ] AGENTS.md: auto-merge needs no wait for these builds. After a merge that starts the workflow, follow its run, and fix or revert a failure before other work.
+- [ ] AGENTS.md: auto-merge needs no wait for these builds. Nobody waits for the run on `main` either. A failure there stops no other work and needs no revert. It is fixed in a pull request of its own.
 - [ ] AGENTS.md: before the merge of another Blood release or of a change to `scripts/build-release.sh`, run the workflow by hand on the branch, because the tests of the pull request do not cover these.
 - [ ] The comments in `targets.yml` and `ci.yml`, ADR-BLOOD-BINARY and ADR-REFERENCE-CHECK still hold, or are corrected.
 - [ ] After the merge, the run on `main` passes.
@@ -26,3 +26,5 @@ The user decided on 2026-12-27: tests run on the pull request, and the static bu
 - Merge zb-m318kj first. It lints the workflows and also edits AGENTS.md.
 - Rejected: one required check that includes these builds, as Mara has. It makes every pull request wait for builds that seldom fail when the tests pass.
 - The required checks of `main` stay as they are.
+
+- The user plans a webhook that starts work in T3 Code when a run on `main` fails (2026-12-27). It is not part of this issue. Until then, GitHub reports a failure only by its usual notifications.
