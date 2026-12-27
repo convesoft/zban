@@ -31,6 +31,7 @@ Blood ships an `md` package that reads GitHub Flavored Markdown. With it, zban c
 - `md` 0.0.24 misses a task nested in a list item that holds nothing but a link definition (`- [a]: b`). No issue has one.
 - The program grows from 1.78 to 2.20 MB. `list --all` on 618 issues takes 24 instead of 20 ms. Fifteen kinds of hard bodies with up to 300,000 characters cause no delay.
 
-- 220 random sessions match the Rust version. Three bodies in `reference/sessions.mjs` were reworded, because they held a numbered task, a task after a bare carriage return and one in indented code, which count differently on purpose. `src/markdown_tests.blood` pins these.
+- A review found that a note starting with a byte order mark could hide the tasks after it. A note must now read back exactly as given and be the only one. 1,188 accepted notes in random bodies kept all other text and tasks.
+- 260 random sessions match the Rust version. Three bodies in `reference/sessions.mjs` were reworded, because they held a numbered task, a task after a bare carriage return and one in indented code, which count differently on purpose. `src/markdown_tests.blood` pins these.
 
 Ruled out: keeping the test that compared the scanner with a CommonMark parser on 5,000 bodies. It checked the scanner, which is gone.

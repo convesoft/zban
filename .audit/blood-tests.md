@@ -93,20 +93,20 @@ Tests in `tests/suite/` count here when they run with `ZBAN_BIN` set to the port
 | `lifecycle::tests::checklist_counts_task_items_outside_fences` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood` |
 | `markdown::tests::atx_headings` | before | "headings outside lists, quotes and code count" in `src/handoff_tests.blood` |
 | `markdown::tests::blocks_that_end_with_their_item_agree_with_commonmark` | dropped | The scanner is gone. `md` parses CommonMark itself. It was compared once with `mdast-util-from-markdown` on 40,000 random bodies |
-| `markdown::tests::closing_fence_needs_the_same_character_and_enough_length` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::closing_fences_keep_the_margin_of_the_opening_one` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::fenced_code_blocks_are_skipped` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_follow_the_content_of_their_list_item` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_in_list_items_and_line_endings` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_indented_by_four_columns_outside_list_items_open_nothing` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_indented_by_up_to_three_columns_open_blocks` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
+| `markdown::tests::closing_fence_needs_the_same_character_and_enough_length` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::closing_fences_keep_the_margin_of_the_opening_one` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fenced_code_blocks_are_skipped` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_follow_the_content_of_their_list_item` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_in_list_items_and_line_endings` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_indented_by_four_columns_outside_list_items_open_nothing` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_indented_by_up_to_three_columns_open_blocks` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
 | `markdown::tests::joining_leaves_one_blank_line` | **new** | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood`; "appending nothing keeps the body as it ends" in `src/markdown_tests.blood` |
 | `markdown::tests::lines_carry_their_offsets` | before | "headings outside fences carry their offsets" in `src/handoff_tests.blood` |
-| `markdown::tests::short_runs_and_backticks_in_the_info_string_are_not_fences` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
+| `markdown::tests::short_runs_and_backticks_in_the_info_string_are_not_fences` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
 | `markdown::tests::stored_text_ends_with_one_line_feed` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood` |
 | `markdown::tests::task_items` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
 | `markdown::tests::task_lines_leave_out_only_what_both_readings_leave_out` | dropped | A task in doubt no longer counts: Blood's `md` decides what a task is (`ADR-BLOOD-DEPENDENCIES`) |
-| `markdown::tests::unclosed_fence_runs_to_the_end` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
+| `markdown::tests::unclosed_fence_runs_to_the_end` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
 | `markdown::tests::unclosed_fences_are_detected` | before | "blocks that would swallow a heading are detected" in `src/handoff_tests.blood` |
 | `operations::tests::a_multiline_search_shows_where_the_match_starts` | before | "a multiline search shows where the match starts" in `src/list_tests.blood` |
 | `operations::tests::appending_joins_after_one_blank_line` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood`; case `update/append`; case `update/append-to-empty` |

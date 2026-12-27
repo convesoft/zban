@@ -90,6 +90,18 @@ test "a handoff that would not read back is rejected" {
     assert handoff_code(try write_handoff("```\n", text, NOTED)) == "invalid_handoff"
 }
 
+// @mara verifies REQ-HANDOFF
+test "a note that starts with a byte order mark hides nothing after it" {
+    let body = "## Handoff\n\nOld\n\n## Tasks\n\n- [ ] open\n"
+    for text in ["\u{feff}~~~\n## Handoff\n~~~\n", "\u{feff}~~~\n## Fenced\n~~~\n", "\u{feff}```\n"] {
+        for before in [body.clone(), "", "Intro\n"] { assert handoff_code(try write_handoff(before, text, NOTED)) == "invalid_handoff" }
+    }
+    let written = write_handoff("\u{feff}$body", "\n\n\u{feff}Next\n", NOTED)?
+    assert Handoff.of(written) is .Some(note) && note.text == "\u{feff}Next\n"
+    assert written.starts_with("\u{feff}## Handoff ($NOTED)\n") && checklist(written).total == 1
+    assert remove_handoff(written)? == "\u{feff}## Tasks\n\n- [ ] open\n"
+}
+
 test "several handoff sections make both edits fail" {
     let body = "## Handoff\n\nOne\n\n## Handoff (2026-01-01T00:00:00Z)\n\nTwo\n"
     assert handoff_code(try write_handoff(body, "Three", NOTED)) == "invalid_handoff"

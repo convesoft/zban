@@ -99,7 +99,9 @@ pub fn headings(body: str) -> Vec<Heading> {
                 .Heading { level, text } => {
                     if depth > 0 { continue }
                     let start = batch.sources[i].start
-                    while start > 0 && !ends_line(body.byte(start - 1)) { start -= 1 }
+                    // `md` skips a byte order mark at the start, which is no part of the heading.
+                    let first: u64 = if body.starts_with("\u{feff}") { 3 } else { 0 }
+                    while start > first && !ends_line(body.byte(start - 1)) { start -= 1 }
                     let end = batch.sources[i].end
                     while end < body.len() && !ends_line(body.byte(end)) { end += 1 }
                     found.push(Heading { start, end, level, text: std.text.from_utf8_lossy(text.slice(batch.text)) })

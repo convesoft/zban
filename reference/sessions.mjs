@@ -478,11 +478,14 @@ async function executeSide(side, op, started) {
   const cloned = structuredClone(step);
   loosen(cloned);
 
-  const base = makeSessionNormalizer(root, generated, started);
-  // zban also names comments when it refuses a handoff text that leaves a block open.
-  const normalize = (text) => base(text).replace('fenced code block or a comment that', 'fenced code block that');
+  const normalize = makeSessionNormalizer(root, generated, started);
   const files = snapshot(root, normalize);
-  const normalized = normalizeTree({ step: cloned, errorCode, files }, normalize);
+  // zban also names comments when it refuses a note that leaves a block open. Only that message is loosened.
+  const wording = (message) =>
+    errorCode === 'invalid_handoff' || step.stderr?.endsWith('[invalid_handoff]\n')
+      ? message.replace('a block that it does not close, such as a fenced code block or a comment, which', 'a fenced code block that it does not close, which')
+      : message;
+  const normalized = { ...normalizeTree({ errorCode, files }, normalize), step: normalizeTree(cloned, (message) => normalize(wording(message))) };
   const text = JSON.stringify(normalized, null, 1);
   return op.kind === 'mcp-start' ? withoutVersion(executable, text, path.dirname(root)) : text;
 }

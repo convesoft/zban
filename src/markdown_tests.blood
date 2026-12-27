@@ -61,4 +61,29 @@ test "whatever Markdown shows as a task counts" {
     }
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "tasks in a fenced block do not count, wherever the block starts and ends" {
+    let rows: [(str, u64); 16] = [
+        ("a\n```\n- [ ] in\n```\n- [ ] b\n~~~~ rust\n- [ ] in\n~~~\n- [ ] in\n~~~~~\n- [ ] c\n", 2),
+        ("````\n```\n~~~~\n```` info\n- [ ] in\n````\n- [ ] b\n", 1),
+        ("- a\r\n  ```sh\r\n  - [ ] in\r\n  ```\r\n- [ ] b\r\n", 1),
+        ("``\n- [ ] b\n", 1),
+        ("``` a`b\n- [ ] b\n", 1),
+        ("- a\n  - b\n    ```\n    - [ ] in\n    ```\n- [ ] c\n", 1),
+        ("1. a\n   - b\n     ~~~\n     - [ ] in\n     ~~~\n", 0),
+        ("-\ta\n\t   ```\n\t- [ ] in\n\t```\n- [ ] b\n", 1),
+        ("- ```\n  - [ ] in\n  ```\n- [ ] b\n", 1),
+        ("- 1. ```\n     - [ ] in\n     ```\n", 0),
+        ("- a\n      ```\n- [ ] b\n", 1),
+        ("-      ```\n- [ ] b\n", 1),
+        ("- a\n\nb\n    ```\n- [ ] c\n", 1),
+        ("1234567890. a\n    ```\n- [ ] b\n", 1),
+        ("```\n    ```\n- [ ] in\n   ```\n- [ ] b\n", 1),
+        ("a\n2. b\n   ~~~\n~~~\n- [ ] c\n", 1),
+    ]
+    for row in rows { std.test.assert_eq(debug_text(row.0), checklist(row.0).total, row.1) }
+    for indent in ["", " ", "  ", "   "] { assert checklist("a\n${indent}```\n- [ ] in\n${indent}```\n- [ ] b\n").total == 1 }
+    for indent in ["    ", "\t", "  \t", "      "] { assert checklist("Prose\n${indent}```\n- [ ] after\n").total == 1 }
+}
+
 test "appending nothing keeps the body as it ends" { assert joined("a\n\n", "") == "a\n\n" && joined("a", "") == "a" }

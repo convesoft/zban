@@ -1,7 +1,7 @@
 {
   "body/cr": {
     "actual": "3f378da218bd244f",
-    "reason": "GitHub shows other list items as tasks than the Rust version counted, such as numbered and quoted ones, and Blood's `md` package follows GitHub."
+    "reason": "GitHub shows other list items as tasks than the Rust version counted, such as numbered and quoted ones, and Blood's `md` package follows GitHub. A bare carriage return ends a line for it, so it also finds other headings, and a handoff edit writes another place."
   },
   "body/crlf": {
     "actual": "6c96da38a90829a2",
