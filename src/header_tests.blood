@@ -68,24 +68,38 @@ test "lines below an unknown key are kept up to the next key" {
     }
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
+test "an integer of any size is quoted" {
+    for text in ["0xFF", "0xffffffffffffffffff", "0o17", "0o7777777777777777777777777", "18446744073709551616", "1e999"] {
+        std.test.assert_eq(text, scalar(text), "\"$text\"")
+    }
+    for text in ["0x", "0xfg", "0o8", "0b1", "1e", "0xf f"] { std.test.assert_eq(text, scalar(text), text) }
+}
+
 // @mara verifies ADR-BLOOD-DEPENDENCIES
 test "a header that YAML or zban cannot place is refused with its line" {
-    let rows: [(str, str); 21] = [
+    let rows: [(str, str); 27] = [
         ("title: a: b\n", "2: mapping values are not allowed in this context"),
         ("title: a\ntitle: b\n", "3: duplicate mapping key"),
         ("notes: [\n  a,\n]\n", "4: flow continuation line not indented enough"),
         ("title: x\0y\n", "2: forbidden control character"),
-        ("- a\n", "2: expected `key: value`"),
+        ("- a\n", "2: start the first key in the first column of its own line"),
         ("title\n", "2: expected `key: value`"),
         ("title: a\n...\n", "3: expected `key: value`"),
         ("%YAML 1.2\ntitle: a\n", "3: expected '---' after directives"),
         ("? title\n: a\n", "2: expected the key `title` here, in the first column and without quotes"),
         ("{title: a}\n", "2: expected the key `title` here, in the first column and without quotes"),
         ("\"title\": a\n", "2: expected the key `title` here, in the first column and without quotes"),
-        (" title: a\n", "2: start the key `title` in the first column of its own line"),
+        (" title: a\n", "2: start the first key in the first column of its own line"),
+        ("\n# why\n {\ntitle: T, notes: \"important\nnotes: data\"\n }\n", "4: start the first key in the first column of its own line"),
+        (" notes: \"a\nnotes: b\"\n", "2: start the first key in the first column of its own line"),
+        (" !custom\ntitle: a\n", "2: start the first key in the first column of its own line"),
+        (" &anc\ntitle: a\n", "2: start the first key in the first column of its own line"),
+        ("!custom\ntitle: a\n", "2: expected the key `title` here, in the first column and without quotes"),
+        ("title: a\r\"-\\tfoo\":\n-\tfoo:bar\n", "2: remove the carriage return"),
         ("title : a\n", "2: expected the key `title` here, in the first column and without quotes"),
-        ("title: a\rstatus: done\n", "2: start the key `status` in the first column of its own line"),
-        ("notes: |\n  a\rpriority: high\n", "2: start the key `priority` in the first column of its own line"),
+        ("title: a\rstatus: done\n", "2: remove the carriage return"),
+        ("notes: |\n  a\rpriority: high\n", "3: remove the carriage return"),
         ("title: \u{feff}one\n", "2: remove the byte order mark"),
         ("title: &a b\n", "2: remove the anchor, alias or tag from `title`"),
         ("title: ! b\n", "2: remove the anchor, alias or tag from `title`"),

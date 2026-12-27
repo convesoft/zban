@@ -343,7 +343,7 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 <a id="01MASY1QMJQZTWH1RM1D3E9H48"></a>
 
-### Use only Blood's standard library and MCP packages
+### Use only packages that come with Blood
 
 | Type | Decision |
 | --- | --- |
@@ -362,7 +362,7 @@ Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot 
 
 Refuse a project whose path is not valid UTF-8 with a clear error, because Blood resolves only text paths.
 
-Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, so that no text of an unknown key can hide another key. A header with quoted or indented keys is therefore refused. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes.
+Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, and nothing but blank lines and comments may come before the first one, so that no text of an unknown key can hide another key or be lost. A header with quoted or indented keys or in braces is therefore refused, and so is a carriage return within a line, which YAML takes for the end of the line. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes, except that it quotes every hexadecimal and octal integer, because `yaml` takes those beyond 64 bits for text.
 
 Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
 

@@ -41,7 +41,7 @@ priv struct Block { line: u64, text: str }
 // @mara implements REQ-PRESERVE-CONTENT
 // @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
-    let blocks = blocks_of(text, first_line)
+    let blocks = blocks_of(text, first_line)?
     let options = yaml.Options.default()
     options.allow_duplicate_keys = false
     let doc = yaml.parse_with(text, options) catch {
@@ -77,16 +77,27 @@ pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderErro
 
 /// Splits `text` at the lines that start a top-level key: those that are neither blank nor a
 /// comment, are not indented and are no list item, which may stand in the first column.
-priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> {
+///
+/// Refuses anything else before the first key, such as an indented key, a brace, an anchor or a tag.
+/// Without that, a line inside a value could pass for a key and the lines before it would be lost.
+priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> fails { HeaderError } {
     let blocks: Vec<Block> = []
     let number = first_line
     let from: u64 = 0
     while from < text.len() {
         let next = std.num.min((text.find_from("\n", from) ?? text.len()) + 1, text.len())
         let line: view str = text[from..next]
-        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || trim_blanks(line).trim_end() == "-"
+        // YAML ends a line at a carriage return too, which would hide the next key from zban.
+        let end = line.find("\r") ?? line.len()
+        if end + 1 < line.len() && line[end + 1..] != "\n" {
+            fail refusal(number, "remove the carriage return")
+        }
+        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || line.starts_with("-\t") || line.trim_end() == "-"
         if !is_inside { blocks.push(Block { line: number, text: line.to_owned() }) }
         else if !blocks.is_empty() { blocks[blocks.len() - 1].text.push(line) }
+        else if !line.trim().is_empty() && !line.trim().starts_with("#") {
+            fail refusal(number, "start the first key in the first column of its own line")
+        }
         number += 1
         from = next
     }
@@ -154,12 +165,24 @@ priv fn plain_round_trips(value: str) -> bool {
     for c in value.chars() {
         if needs_escape(c) { return false }
     }
+    // `yaml` reads an integer that needs more than 64 bits as a string. Other parsers do not.
+    if (value.starts_with("0x") || value.starts_with("0o")) && value.len() > 2 && are_digits(value[2..], value.starts_with("0x")) {
+        return false
+    }
     let doc = yaml.parse("title: $value\n") catch { yaml.Error { .. } => return false }
     let .Some(root) = doc.root_id() else { return false }
     let .Some(id) = doc.get(root, "title") else { return false }
     doc.pair_count(root) == 1 && doc.kind(id) == .Scalar && doc.scalar_style(id) == .Plain && !has_property(doc, id)
         && doc.as_str(id) == .Some(value.clone()) && !doc.is_null(id) && doc.as_bool(id).is_none() && doc.as_i64(id).is_none()
         && doc.as_f64(id).is_none()
+}
+
+/// Whether `text` has only hexadecimal or octal digits.
+priv fn are_digits(text: str, hexadecimal: bool) -> bool {
+    for i in 0..text.len() {
+        if !is_mark(text.byte(i), if hexadecimal { "0123456789abcdefABCDEF" } else { "01234567" }) { return false }
+    }
+    true
 }
 
 priv fn double_quoted(value: str) -> str {

@@ -40,8 +40,10 @@ Read issue headers with Blood's `yaml` package instead of our strict parser. A d
 
 `yaml` reads the header values and says whether a value can be written without quotes. zban splits the header at the lines that start a top-level key, and refuses it when the keys differ from those that `yaml` finds.
 
-- All 1,257 issues of seven projects give the same `list`, `show` and `check` as with 2.0.0-rc.1.
-- Of about 39,000 generated headers, 14,837 read as the same issue as in the Rust version, 616 are refused only here, 7 below an unknown key are read only here, and none reads as another issue.
+- All 1,259 issues of seven projects give the same `list`, `show` and `check` as with 2.0.0-rc.1, and `update` writes the same files.
+- Only blank lines and comments may come before the first key. A review found that a header in braces could otherwise lose text of an unknown key on `update`. 9,000 random headers, updated and compared with the npm package `yaml`, showed no loss, while the build before the fix failed.
+- A carriage return within a line is refused, and hexadecimal and octal integers of any size are quoted.
+- Of about 39,000 generated headers, 14,779 read as the same issue as in the Rust version, 674 are refused only here, 6 below an unknown key are read only here, and none reads as another issue.
 - Anchors, aliases, tags and byte order marks are refused in the whole header, as in 1.0.0. 2.0.0-rc.1 kept them below unknown keys.
 - The program grows from 1.61 to 1.77 MB. `list --all` on 618 issues takes 19.3 instead of 23.3 ms.
 

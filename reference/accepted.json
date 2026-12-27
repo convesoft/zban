@@ -28,7 +28,7 @@
     "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/sequence-header": {
-    "actual": "6ec48cbd6798eb5d",
+    "actual": "259cad7674bab9c4",
     "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "file/tab-indent": {
@@ -148,7 +148,7 @@
     "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/sequence-header": {
-    "actual": "6ec48cbd6798eb5d",
+    "actual": "259cad7674bab9c4",
     "reason": "Blood's `yaml` package words what is wrong with a header differently."
   },
   "wording/file/tab-indent": {
