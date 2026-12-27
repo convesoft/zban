@@ -91,7 +91,7 @@ pub struct Shown {
 
 /// Lists issues in the order of `REQ-READY`, with a warning for each skipped file.
 // @mara implements REQ-LIST-FILTERS
-pub fn list(project: Project, request: ListRequest) -> Listing needs { std.sys.Fs } fails { Error } {
+pub fn list(project: Project, request: ListRequest) -> Listing needs { std.sys.Fs, std.sys.Clock } fails { Error } {
     let wanted = request.check(project.prefix)?
     let Loaded { issues, .. } = project.load()?
     list_issues(read_graph(project.prefix, issues), wanted)?
@@ -171,7 +171,7 @@ priv fn ValidList.matches(wanted: ValidList, issue: Issue) -> bool {
 
 /// Shows the named issues in the order requested.
 // @mara implements REQ-JSON-OUTPUT
-pub fn show(project: Project, ids: Vec<str>) -> Shown needs { std.sys.Fs } fails { Error } {
+pub fn show(project: Project, ids: Vec<str>) -> Shown needs { std.sys.Fs, std.sys.Clock } fails { Error } {
     if ids.is_empty() { fail Error.new(.Usage, "name at least one issue to show") }
     let wanted: Vec<str> = []
     for id in ids { wanted.push(wanted_issue(project.prefix, id)?) }

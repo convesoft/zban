@@ -23,7 +23,7 @@ test "discovery walks up to the nearest configuration" {
 
 // @mara verifies REQ-ONE-FILE
 test "only Markdown files in the two directories are issues" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let project = Project { root: "/w", prefix: "zb" }
         for dir in ["archive/old", "drafts", "zb-hhhhhh.md"] { std.sys.Fs.make_dir_all("/w/.zban/$dir")? }
         let names = [
@@ -43,7 +43,7 @@ test "only Markdown files in the two directories are issues" {
 
 // @mara verifies REQ-CHECK
 test "findings carry severity, code, absolute path and message in order" {
-    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/w/.zban")?
         put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
         put("/w/.zban/.zban-0123456789abcdef.tmp", "")?
@@ -61,7 +61,7 @@ test "findings carry severity, code, absolute path and message in order" {
 }
 
 test "fix moves an open issue out of the archive" {
-    provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/w/.zban/archive")?
         put("/w/.zban/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
         let open = raw_issue("zb-bbbbbb", "todo", "", "")

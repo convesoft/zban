@@ -233,6 +233,28 @@ priv layer TraceFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs n
     ..
 }
 
+/// Logs what a load opens ahead of its turn, reads and closes. The open of `b.md` fails, and
+/// another program removes `d.md` right after its open.
+priv layer AheadFs(move log: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Fs needs { std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let name = leaf(path.to_str_lossy())
+        trace(log, "ahead $name")
+        if name == "b.md" { fail std.sys.io(.Denied, name) }
+        let fd = std.sys.Fs.open_mode_os(path, how, mode)?
+        if name == "d.md" { let _ = try std.sys.Fs.remove_os(path) }
+        fd
+    }
+    fn read_into_os(path: std.path.OsPath, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        trace(log, "read ${leaf(path.to_str_lossy())}")
+        std.sys.Fs.read_into_os(path, mut into)?
+    }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        trace(log, "close")
+        std.sys.Fs.close(move fd)?
+    }
+    ..
+}
+
 priv fn trace(log: std.sync.Shared<std.sync.Mutex<str>>, call: str) {
     std.sync.Shared.with_mutex(log) { mut text => text.push("$call\n") }
 }
@@ -348,7 +370,7 @@ test "discover finds the nearest project above a directory" {
 }
 
 test "load reads issues in path order and lists temporary files" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let project = sample()?
         put("$HOME/archive-note.md", "x")?
         put("$HOME/.zban-0123456789abcdef.tmp", "")?
@@ -368,6 +390,47 @@ test "load reads issues in path order and lists temporary files" {
             let refused = try project.load()
             assert refused is .Err(e) && e.message == "$HOME: Permission denied (os error 13)"
         }
+    }
+}
+
+// @mara verifies ADR-READ-AHEAD
+test "slow reads open the next files early, one at a time, and change no other result" {
+    let timed = ""
+    for i in 1..9 { timed.push("read $i.md\n") }
+    let rest = "read b.md\nread d.md\nclose\n"
+    for is_slow in [false, true] {
+        provide { std.sys.MemFs, std.sys.Clock.Test } {
+            std.sys.Clock.Test.set_step(std.time.millis(if is_slow { 1 } else { 0 }))
+            std.sys.Fs.make_dir_all("$HOME/dir.md")?
+            put("$HOME/config.toml", "")?
+            for i in 1..9 { put("$HOME/$i.md", "old $i")? }
+            for name in ["b", "d"] { put("$HOME/$name.md", "old $name")? }
+            let log = std.sync.Shared.new_mutex<str>("")
+            defer std.sync.Shared.release_mutex(move log)
+            provide { AheadFs(log.share()) } {
+                let issues = Project { root: "/p", prefix: "zb" }.load()?.issues
+                assert issues.len() == 10 && issues[8] == file_of("b", false)
+                assert issues[9].unreadable == (if is_slow { .Some("No such file or directory (os error 2)") } else { .None })
+            }
+            let ahead = if is_slow { "ahead b.md\nahead d.md\nclose\n" } else { "" }
+            std.test.assert_eq("calls", trace_text(log), "$timed$ahead$rest")
+        }
+    }
+}
+
+// @mara verifies ADR-READ-AHEAD
+test "a load with only slow reads returns every real file" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.SystemEnv, std.sys.Random.Live } {
+        std.sys.Clock.Test.set_step(std.time.millis(1))
+        let temp = std.r#test.TempDir.with_prefix("zban")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = temp.join(".zban")?
+        std.sys.Fs.make_dir_all(dir)?
+        put("$dir/config.toml", "format_version = 1\nprefix = \"zb\"\n")?
+        for i in 0..150 { put("$dir/$i.md", "text $i")? }
+        let issues = Project.discover(dir)?.load()?.issues
+        assert issues.len() == 150
+        for file in issues { assert text_at(file.path) == std.bytes.to_str(file.bytes)? && !file.bytes.is_empty() }
     }
 }
 
@@ -468,7 +531,7 @@ test "a taken destination is refused before anything is written" {
 }
 
 test "a taken name that cannot be checked is never replaced" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?
         put("$HOME/archive/a.md", "other")?
         let before = "a.md=old a, b.md=old b, archive/a.md=other, archive/c.md=old c"
@@ -671,7 +734,7 @@ test "a failed write or file sync replaces nothing and leaves no temporary file"
 test "a file system without locks still compares bytes" {
     let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
     for kind in kinds {
-        provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+        provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
             let project = sample()?
             provide { FaultyFs(Fault { call: .Lock, kind }) } {
                 assert project.load()?.issues.len() == 3
@@ -686,7 +749,7 @@ test "a file system without locks still compares bytes" {
 
 // @mara verifies ADR-WRITE-LOCK
 test "any other lock error stops the read or write" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?
         provide { FaultyFs(Fault { call: .Lock, kind: .Other(std.os.EIO) }) } {
             assert update_result(project, batch()) == "io: $HOME: $EIO_TEXT"
@@ -700,7 +763,7 @@ test "any other lock error stops the read or write" {
 
 // @mara verifies ADR-WRITE-LOCK
 test "comparisons and renames hold the exclusive lock, reads the shared one, syncs none" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?
         provide { LockWitnessFs(HOME.clone()) } {
             for file in project.load()?.issues { assert file.unreadable is .None }
@@ -712,7 +775,7 @@ test "comparisons and renames hold the exclusive lock, reads the shared one, syn
 // @mara verifies REQ-MERGE-SAFE-IDS
 // @mara verifies REQ-NO-LOST-UPDATES
 test "create links a complete file into place and never takes a used name" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?
         assert create_result(project, false, ["a", "c", "n"]) == "$HOME/n.md"
         assert create_result(project, true, ["a", "c", "m"]) == "$HOME/archive/m.md"
@@ -1114,7 +1177,7 @@ test "a removal takes only the kind of entry that it names" {
 
 // @mara verifies REQ-PRESERVE-CONTENT
 test "a real update takes real locks and keeps the file's permissions" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, Pause.Off } {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.SystemEnv, std.sys.Random.Live, Pause.Off } {
         let temp = std.r#test.TempDir.with_prefix("zban")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let dir = temp.join(".zban")?
@@ -1162,7 +1225,7 @@ test "a directory without write permission refuses a real link as denied, not as
 
 // @mara verifies ADR-REFUSE-LINKED-ARCHIVE
 test "an archive that cannot be examined is refused" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?
         provide { FaultyFs(Fault { call: .Stat, path: "archive", kind: .Other { code: 5 } }) } {
             assert (try project.load()) is .Err(e) && e.code == .Io && e.message == "$HOME/archive: Input/output error (os error 5)"
