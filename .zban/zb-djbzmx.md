@@ -24,3 +24,5 @@ The Blood program is on `main` since #130, still as 1.0.0. The user chose a rele
 - The user's machine runs 2.0.0-rc.1. `check` and `list --all` gave the same output as 1.0.0 on all seven projects there. The last task stays open until the user has worked with it for a while.
 
 - 2.0.0-rc.2 replaced it on this machine on the same day (zb-a3j67s). The trial goes on with rc.2, and 2.0.0 can follow after about a week without problems.
+
+- 2.0.0-rc.3 is on npm under `next` since 2026-12-27 (zb-d6za8y). It has the features of rc.2 and is built with Blood 0.0.25.

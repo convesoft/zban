@@ -1,6 +1,6 @@
 ---
 title: Delete the comparison with the Rust version and the Rust toolchain
-status: in-progress
+status: done
 type: task
 parent: zb-exzx6g
 blocked_by:
@@ -10,6 +10,7 @@ blocked_by:
   - zb-jpa0gf
   - zb-cgmsa1
 created_at: 2026-12-27T11:12:29Z
+closed_at: 2026-12-27T13:54:07Z
 ---
 
 With all outside tests in Blood, delete the comparison with the Rust version, as ADR-REFERENCE-CHECK says, and what is left of Rust.
@@ -22,7 +23,7 @@ With all outside tests in Blood, delete the comparison with the Rust version, as
 - [x] Remove Rust from `ci.yml`, `targets.yml`, `release.yml`, `dev.toml`, `.berth.toml`, `package.json`, `.mara/config.toml`, AGENTS.md and the README. `main` requires the CI check "Format and clippy" by name, so ask the user before renaming it.
 - [x] Retire ADR-REFERENCE-CHECK or reduce it to `guards.mjs`.
 - [x] `dev checks` passes without `cargo` on `PATH`.
-- [ ] A dry run of `release.yml` passes after the merge.
+- [x] A dry run of `release.yml` passes after the merge.
 
 ## Notes
 
@@ -94,3 +95,13 @@ Two gaps, both fixed:
 
 1. A search in titles that ignores the case of letters outside ASCII had no test. `list_prints_a_row_for_each_issue` searches for `üNÏCODE` now, and fails for a build that folds only ASCII in titles.
 2. Nothing tested a failing command on the optimized program any more, because the comparison did that. `targets.yml` and `release.yml` now run the outside tests against the release program too, 118 of 127. The other 9 need the pause of a debug build and have the tag `pause`. A release build that always exits with 0 fails 52 of them.
+
+## Summary of Changes
+
+Rust is gone from the repository (#157). `reference/`, the Rust helpers, the Cargo files and the Rust steps in CI are deleted, `scripts/verify-guards.mjs` stays, and 11 new tests cover what only the comparison checked.
+
+- The last comparison found no unexpected difference. `dev checks` passed without `cargo` on `PATH`.
+- `targets.yml` passed on the branch before the merge: https://github.com/convesoft/zban/actions/runs/52116405930
+- The dry run of `release.yml` after the merge passed on all four systems, macOS included: https://github.com/convesoft/zban/actions/runs/52116917497
+
+This replaces "Not run" under Checks above. The approaches ruled out are listed above.
