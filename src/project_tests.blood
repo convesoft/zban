@@ -68,6 +68,8 @@ test "fix moves an open issue out of the archive" {
     }
 }
 
+// @mara verifies ADR-WRITE-LOCK
+// @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
 test "only errors for a missing feature allow a write without a lock or a hard link" {
     let on_linux = std.os.target() is .Linux
     let missing: Vec<i32> = if on_linux { [38, 95] } else { [78, 45, 102] }
@@ -117,6 +119,7 @@ test "a move blocked by a file named archive reports the saved contents" {
 /// `REQ-NO-GIT`. The package does not declare `.Process`, so the compiler refuses `std.sys.Process`
 /// and everything that needs it. It accepts `std.sys.ProcSys`, which starts programs directly, and
 /// declared C symbols, so the sources must hold neither.
+// @mara enforces REQ-NO-GIT
 test "no source of the port can start a program" {
     provide { std.sys.SystemFs } {
         // `scripts/blood` runs the tests in `src/`.

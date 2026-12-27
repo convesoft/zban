@@ -69,6 +69,7 @@ pub struct ValidUpdate {
 }
 
 /// The JSON document of one issue (`REQ-JSON-OUTPUT`). The field order is the key order.
+// @mara implements REQ-JSON-OUTPUT
 @derive(Eq, std.Json)
 pub struct IssueView {
     pub id: str
@@ -93,6 +94,8 @@ pub struct IssueView {
 
 /// Updates one issue. The whole request is validated before anything is written, and an issue the
 /// request leaves unchanged is not rewritten.
+// @mara implements REQ-BODY-EDITS
+// @mara implements REQ-SURFACE-PARITY
 pub fn update(project: Project, request: UpdateRequest, surface: Surface) -> IssueView
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { Error } {
     let wanted = request.check(project.prefix, surface)?
@@ -271,6 +274,12 @@ priv fn refuse_both(what: str, add: Vec<str>, remove: Vec<str>) fails { Error } 
 /// The changes to write for `wanted` at the time `now`: the named issue first, unless it stays as
 /// it is, then the issues that lose a `related` link. Reports faults in a fixed order: the issue,
 /// the body edits, the relations, then the closing rules.
+// @mara implements REQ-RELATIONS
+// @mara implements REQ-DAMAGED-DATA
+// @mara implements REQ-AUTO-ARCHIVE
+// @mara implements ADR-AUTO-ARCHIVE
+// @mara implements ADR-NO-CASCADE
+// @mara implements ADR-PURE-CORE
 pub fn plan_update(prefix: str, graph: Graph, wanted: ValidUpdate, now: str) -> Vec<Change> fails { Error } {
     let at = graph.resolve(wanted.id)?
     let .Some(before) = graph.issue(wanted.id) else { return [] }
@@ -331,6 +340,7 @@ priv fn edit_list(mut list: Vec<str>, add: Vec<str>, remove: Vec<str>) {
 
 /// Applies the body edits in order: the new body, the replacements, the appended text, then the
 /// handoff change (`REQ-BODY-EDITS`).
+// @mara implements REQ-BODY-EDITS
 priv fn edited_body(old: str, wanted: ValidUpdate, now: str) -> str fails { Error } {
     let body = if wanted.body is .Some(text) { stored(text) } else { old.clone() }
     for i in 0..wanted.replace_old.len() { body = replace_once(body, wanted.replace_old[i], wanted.replace_new[i])? }
@@ -362,6 +372,8 @@ priv fn replace_once(body: str, old: str, new: str) -> str fails { Error } {
 /// The change that turns `file` from `before` into `issue`. Sets `closed_at` when the status
 /// changes from open to closed and removes it when it changes back. Only such a change moves the
 /// file, so one that a hand edit misplaced stays where it is (`REQ-AUTO-ARCHIVE`).
+// @mara implements REQ-CLOSE-CHECKLIST
+// @mara implements REQ-AUTO-ARCHIVE
 priv fn change_to(prefix: str, file: RawFile, before: Issue, issue: Issue, now: str) -> Change fails { Error } {
     let after = issue.clone()
     let was_closed = before.status.is_closed()
@@ -379,6 +391,8 @@ priv fn change_to(prefix: str, file: RawFile, before: Issue, issue: Issue, now: 
 
 /// Refuses closing `issue` while its work is unfinished: `done` with unchecked task items, or
 /// `done` or `cancelled` with open children (`REQ-CLOSE-CHECKLIST`).
+// @mara implements REQ-CLOSE-CHECKLIST
+// @mara implements ADR-NO-CASCADE
 priv fn refuse_unfinished(graph: Graph, id: str, issue: Issue) fails { Error } {
     refuse_unchecked(issue, id, "force setting done")?
     if !issue.status.is_closed() { return }

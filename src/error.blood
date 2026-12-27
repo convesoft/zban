@@ -2,6 +2,7 @@
 namespace zban
 
 /// A stable error code that agents can branch on.
+// @mara implements REQ-JSON-OUTPUT
 @derive(Copy, Eq, Show)
 pub enum ErrorCode {
     Usage

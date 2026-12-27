@@ -17,6 +17,8 @@ priv struct CheckRequest { fix: bool = false }
 
 /// Serves MCP until the client disconnects. Without a `directory` argument, tools search for the
 /// project from `start`.
+// @mara implements REQ-MCP-STDIO
+// @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn serve_mcp(start: str)
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } fails { Error } {
     let instructions = if has_project(start)? { MCP_GUIDE } else { MCP_NOTE }
@@ -63,6 +65,8 @@ priv fn call_tool(start: str, name: str, raw: str) -> mcp.Tool.Result
 }
 
 /// Runs the operation of tool `name` and returns its document.
+// @mara implements REQ-SURFACE-PARITY
+// @mara implements ADR-PURE-CORE
 priv fn run_tool(start: str, name: str, raw: str) -> str
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause, Removal } fails { Error } {
     match name {

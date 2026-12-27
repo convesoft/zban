@@ -63,6 +63,7 @@ test "a fence opens a block at up to three columns of indentation" {
     }
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "fences follow the content of their list item" {
     expect_outside([
         ("- a\n  - b\n    ```\n    in\n    ```\nout\n", ["- a", "  - b", "out"])
@@ -101,6 +102,7 @@ test "closing fences keep the margin of the opening one" {
     ])
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "a doubtful fence never hides a task item" {
     let rows: [(str, u64); 7] = [
         // The block ends with its list item, or at the dedented closing fence.

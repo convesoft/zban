@@ -35,6 +35,7 @@ pub fn Checked.has_errors(checked: Checked) -> bool {
 /// With `fix`, each misplaced file first moves into the directory that its status requires, unless
 /// that name is taken, and each leftover temporary file is deleted. The findings are those that
 /// remain.
+// @mara implements REQ-CHECK
 pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, Pause, Removal } fails { Error } {
     let root = find_root(start)?
     match move Project.try_open(root)? {
@@ -113,6 +114,7 @@ pub struct RelationProblem { pub file: u64, pub problem: Problem }
 /// itself, blockers on an ancestor, cycles through `parent` and `blocked_by`, `related` links
 /// stored on both issues, and open issues under a closed parent. A reference to an unreadable or
 /// duplicated issue is not among them, because that file has its own finding.
+// @mara implements REQ-CHECK
 pub fn Graph.problems(graph: Graph) -> Vec<RelationProblem> {
     let found: Vec<RelationProblem> = []
     for file in 0..graph.files.len() {

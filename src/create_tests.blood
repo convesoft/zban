@@ -98,6 +98,7 @@ test "delete refuses an issue that another one names" {
     }
 }
 
+// @mara verifies REQ-CHECK
 test "fix moves misplaced files and deletes temporary ones" {
     provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
         put_project()?
@@ -180,6 +181,7 @@ test "init refuses an invalid prefix before it creates anything" {
     }
 }
 
+// @mara verifies ADR-REFUSE-LINKED-ARCHIVE
 test "a linked archive is refused before anything changes" {
     provide { std.sys.MemFs, CountingRandom, std.sys.Clock.Fixed, Pause.Off, RemovalInFs } {
         put_project()?

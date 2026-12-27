@@ -10,7 +10,7 @@
     "verify:cli": "node reference/cli.mjs"
   },
   "devDependencies": {
-    "@convesoft/mara": "0.4.1-rc.3",
+    "@convesoft/mara": "0.4.1-rc.4",
     "@convesoft/nx-rust": "1.0.0-rc.3",
     "nx": "24.0.6"
   },

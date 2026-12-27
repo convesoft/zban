@@ -12,6 +12,7 @@ pub struct Handoff {
 }
 
 /// The note in `body`: its first handoff section, if it has one.
+// @mara implements REQ-HANDOFF
 pub fn Handoff.of(body: str) -> Option<Handoff> {
     let sections = handoff_sections(body)
     if sections.is_empty() { return .None }
@@ -23,6 +24,8 @@ pub fn Handoff.of(body: str) -> Option<Handoff> {
 
 /// `body` with its handoff section replaced in place by a note holding `text`, written at `now`,
 /// or with the note appended after a blank line.
+// @mara implements ADR-HANDOFF-ON-ISSUE
+// @mara implements REQ-HANDOFF
 pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
     let kept = stored(text)
     if kept.is_empty() {
@@ -58,6 +61,7 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
 
 /// `body` without its handoff section. When the section ends the body, the blank lines before it
 /// go too, so the body ends as it did before the note was appended.
+// @mara implements REQ-HANDOFF
 pub fn remove_handoff(body: str) -> str fails { Error } {
     let sections = handoff_sections(body)
     refuse_several(sections)?

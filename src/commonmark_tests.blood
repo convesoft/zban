@@ -105,6 +105,7 @@ priv fn generated_body(mut state: u64) -> str {
     body
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "a task item counts wherever CommonMark finds it outside a fenced block" {
     let masks = COUNTED.replace("\n", "")
     assert masks.len() == 5000

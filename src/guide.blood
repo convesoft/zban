@@ -4,6 +4,7 @@ namespace zban
 
 /// The guide that `zban prime` prints: the workflow with commands, where `MCP_GUIDE` names tools.
 /// A change to one usually needs the same change in the other.
+// @mara implements REQ-AGENT-GUIDE
 pub const CLI_GUIDE: str = r###"# zban workflow
 
 zban stores Markdown issues in `.zban/` and closed ones in `.zban/archive/`.
@@ -110,6 +111,8 @@ and every command takes `-C DIR` to act as if started in `DIR`.
 "###
 
 /// The server instructions inside a project: the workflow guide as the Rust version renders it.
+// @mara implements REQ-AGENT-GUIDE
+// @mara implements REQ-MCP-STDIO
 pub const MCP_GUIDE: str = r###"# zban workflow
 
 zban stores Markdown issues in `.zban/` and closed ones in `.zban/archive/`.
@@ -196,6 +199,7 @@ The reasons in `not_ready` are `status`, `epic`, `blocked_by:<id>`, `ancestor_cl
 "###
 
 /// The server instructions when no project is found where the server starts.
+// @mara implements REQ-AGENT-GUIDE
 pub const MCP_NOTE: str = r###"zban tracks issues as Markdown files in `.zban/` directories. No zban project
 was found where this server started, so pass `directory`, the absolute path
 of a directory inside the project, to every tool. Run `zban prime -C <dir>`

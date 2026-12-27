@@ -3,6 +3,7 @@
 namespace zban
 
 /// A project: the directory that holds `.zban/`.
+// @mara implements REQ-ONE-FILE
 @derive(Eq)
 pub struct Project {
     pub root: str
@@ -40,6 +41,7 @@ pub service Pause {
     fn at(path: str) fails { Error };
 }
 
+// @mara enforces ADR-DEBUG-PAUSE-POINT
 pub layer Pause.Off: Pause {
     fn at(_path: str) fails { Error } {}
 }
@@ -52,6 +54,7 @@ pub service Removal {
     fn empty_dir(path: str) fails { std.sys.IoError };
 }
 
+// @mara implements ADR-BLOOD-DEPENDENCIES
 pub layer Removal.Live: Removal needs { std.os.Libc } {
     fn file(path: std.path.OsPath) fails { std.sys.IoError } {
         try { std.os.unlink_bytes(path.view_of())? } catch {
@@ -102,6 +105,7 @@ priv struct Listed {
 }
 
 /// Finds the project whose `.zban/config.toml` is nearest above `start`.
+// @mara implements REQ-NO-GIT
 pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Error } {
     Project.open(find_root(start)?)?
 }
@@ -225,6 +229,7 @@ pub fn Project.archive_dir(project: Project) -> str { std.path.join(project.dir(
 /// Reads every issue file under one shared lock on `.zban/`, held from listing the directories
 /// to the last read, so that it never overlaps a rename (`ADR-WRITE-LOCK`). `unreadable` holds
 /// the operating system's error, without the path.
+// @mara implements ADR-WRITE-LOCK
 pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs } fails { Error } {
     let issues: Vec<RawFile> = []
     let temporary: Vec<std.path.OsPath> = []
@@ -267,6 +272,9 @@ pub fn Project.destination(project: Project, file: RawFile, archive: bool) -> Op
 /// then covers the comparison of all files and the renames, so a file that changed fails the whole
 /// batch with `conflict` (`ADR-WRITE-LOCK`). The changed directories are synced after the lock is
 /// released (`ADR-DIRECTORY-SYNC`). Returns the written files in the same order.
+// @mara implements REQ-NO-LOST-UPDATES
+// @mara implements REQ-PRESERVE-CONTENT
+// @mara implements REQ-AUTO-ARCHIVE
 pub fn Project.replace_and_place(project: Project, changes: Vec<Change>) -> Vec<RawFile>
     needs { std.sys.Fs, std.sys.Random, Pause } fails { Error } {
     let moves: Vec<u64> = []
@@ -304,6 +312,7 @@ pub fn Project.replace_and_place(project: Project, changes: Vec<Change>) -> Vec<
 
 /// Moves a file into the archive or out of it, unless it is there already. Fails with
 /// `ambiguous_id` when the target name is taken, or `conflict` if the file changed or vanished.
+// @mara implements REQ-AUTO-ARCHIVE
 pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
     needs { std.sys.Fs, Pause } fails { Error } {
     place_after_write(project, file, archive, [], [])?
@@ -312,6 +321,7 @@ pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
 /// Creates an issue file, drawing IDs from `next_id` until one is unused in both `.zban/` and
 /// `.zban/archive/`. The complete file is hard linked into place, which fails rather than
 /// replacing a file (`ADR-CREATE-WITHOUT-HARD-LINKS`).
+// @mara implements REQ-MERGE-SAFE-IDS
 pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, next_id: () -> str fails E)
     -> RawFile needs { std.sys.Fs, std.sys.Random, Pause } fails { Error, E } {
     let dir = if archive { project.archive_dir() } else { project.dir() }
@@ -341,6 +351,7 @@ pub fn Project.create_file<E>(project: Project, bytes: Vec<u8>, archive: bool, n
 }
 
 /// Deletes `file`. Fails with `conflict` if it changed or vanished since it was read.
+// @mara implements REQ-NO-LOST-UPDATES
 pub fn Project.delete_file(project: Project, file: RawFile) needs { std.sys.Fs, Removal } fails { Error } {
     {
         let lock = lock_project(project, .Exclusive)?
@@ -391,6 +402,7 @@ priv fn replace_files(project: Project, changes: Vec<Change>, moves: Vec<u64>) -
 }
 
 /// Syncs every directory that a replacement changed, even if a later rename failed.
+// @mara implements ADR-WRITE-LOCK
 priv fn finish_replacements(replaced: Vec<str>, failed: Option<PathFailure>, moves: Vec<u64>)
     needs { std.sys.Fs } fails { Error } {
     let dirs: Vec<str> = []
@@ -416,6 +428,9 @@ priv fn finish_replacements(replaced: Vec<str>, failed: Option<PathFailure>, mov
 
 /// Only a standalone move can report a retryable conflict. An update has already saved the
 /// contents of every file in `written`, and `later` lists the moves still to come.
+// @mara implements REQ-AUTO-ARCHIVE
+// @mara implements REQ-NO-LOST-UPDATES
+// @mara implements ADR-WRITE-LOCK
 priv fn place_after_write(project: Project, file: RawFile, archive: bool, written: Vec<str>, later: Vec<u64>)
     -> RawFile needs { std.sys.Fs, Pause } fails { Error } {
     let placed = try {
@@ -471,6 +486,7 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
 /// `twin`, if there is one, is taken. Where the file system has no hard links, it checks both
 /// names and renames under the exclusive lock, so that no other zban process takes the name in
 /// between.
+// @mara implements ADR-CREATE-WITHOUT-HARD-LINKS
 priv fn add_file(project: Project, mut staged: Staged, target: str, twin: Option<str>) -> bool
     needs { std.sys.Fs } fails { Error } {
     if twin is .Some(path) && is_taken(path)? { return false }
@@ -556,6 +572,7 @@ priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
 /// Closing the descriptor releases it. Where the file system has no advisory locks, the step runs
 /// unlocked, which leaves the byte comparison as the only guard (`ADR-WRITE-LOCK`). Locks on
 /// separate descriptors conflict within one process, so a holder must not lock again.
+// @mara implements ADR-WRITE-LOCK
 priv fn lock_project(project: Project, how: std.os.FlockMode) -> std.os.Fd
     needs { std.sys.Fs } fails { Error } {
     let dir = project.dir()
@@ -573,6 +590,7 @@ priv fn lock_project(project: Project, how: std.os.FlockMode) -> std.os.Fd
 }
 
 /// Syncs each directory, up to the first failure other than a missing directory sync.
+// @mara implements ADR-DIRECTORY-SYNC
 priv fn sync_dirs(dirs: Vec<str>) -> Option<PathFailure> needs { std.sys.Fs } {
     for dir in dirs {
         let synced = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))
@@ -750,6 +768,7 @@ priv fn is_temporary_file(entry: Listed) -> bool {
 /// Fails if the archive is a symbolic link, because its files could belong to another project.
 /// Asking for the path also finds a link whose name differs only in case where the file system
 /// ignores that. An archive that cannot be examined is refused as well.
+// @mara implements ADR-REFUSE-LINKED-ARCHIVE
 priv fn refuse_linked_archive(project: Project) needs { std.sys.Fs } fails { Error } {
     let archive = project.archive_dir()
     match try std.sys.Fs.lstat(archive) {

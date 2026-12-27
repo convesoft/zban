@@ -43,6 +43,9 @@ priv fn refusal(line: u64, what: str) -> HeaderError {
 }
 
 /// Parses the lines between the two `---`. `first_line` is the file line on which `text` starts.
+// @mara implements REQ-ONE-FILE
+// @mara implements REQ-PRESERVE-CONTENT
+// @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
     let entries: Vec<Entry> = []
     let number = first_line
@@ -247,6 +250,7 @@ priv fn end_of_value(rest: str, line: u64) fails { HeaderError } {
 
 /// Formats a string as a YAML scalar: plain when a YAML 1.2 parser reads it back as the same
 /// string, double-quoted otherwise.
+// @mara implements REQ-ONE-FILE
 pub fn scalar(value: str) -> str {
     if plain_round_trips(value) { value.clone() } else { double_quoted(value) }
 }

@@ -3,6 +3,7 @@ namespace zban
 
 /// A `list` request, with values as given. Repeated values of one filter match any of them, and
 /// every given filter must match. The JSON keys are the arguments of the MCP tool.
+// @mara implements REQ-LIST-FILTERS
 @derive(std.Json)
 pub struct ListRequest {
     @std.Json(rename: "status")
@@ -24,6 +25,7 @@ pub struct ListRequest {
 }
 
 /// A file that `list` or `show` skipped, with a code from `REQ-CHECK`.
+// @mara implements REQ-DAMAGED-DATA
 @derive(Eq, std.Json)
 pub struct Warning {
     pub code: str
@@ -41,6 +43,7 @@ pub struct MatchExcerpt {
 }
 
 /// An issue with the time of its handoff note (`REQ-HANDOFF`) and any match in its body.
+// @mara implements REQ-JSON-OUTPUT
 @derive(Eq, std.Json)
 pub struct ListedIssue {
     @std.Json(flatten: true)
@@ -78,6 +81,7 @@ pub struct Shown {
 }
 
 /// Lists issues in the order of `REQ-READY`, with a warning for each skipped file.
+// @mara implements REQ-LIST-FILTERS
 pub fn list(project: Project, request: ListRequest) -> Listing needs { std.sys.Fs } fails { Error } {
     let wanted = request.check(project.prefix)?
     let Loaded { issues, .. } = project.load()?
@@ -122,6 +126,8 @@ pub fn ListRequest.check(request: ListRequest, prefix: str) -> ValidList fails {
 }
 
 /// Lists the issues of `graph` that match.
+// @mara implements REQ-LIST-FILTERS
+// @mara implements ADR-PURE-CORE
 pub fn list_issues(graph: Graph, wanted: ValidList) -> Listing fails { Error } {
     // Fails for an unknown or unreadable parent, as `show` does.
     if wanted.parent is .Some(parent) { let _ = graph.resolve(parent)? }
@@ -155,6 +161,7 @@ priv fn ValidList.matches(wanted: ValidList, issue: Issue) -> bool {
 }
 
 /// Shows the named issues in the order requested.
+// @mara implements REQ-JSON-OUTPUT
 pub fn show(project: Project, ids: Vec<str>) -> Shown needs { std.sys.Fs } fails { Error } {
     if ids.is_empty() { fail Error.new(.Usage, "name at least one issue to show") }
     let wanted: Vec<str> = []
@@ -186,6 +193,7 @@ pub fn IssueDetail.of(graph: Graph, order: Vec<str>, id: str) -> IssueDetail fai
 
 /// A warning for each file that listings skip: unreadable files, and both files of an ID that
 /// `.zban/` and `.zban/archive/` share (`REQ-DAMAGED-DATA`).
+// @mara implements REQ-DAMAGED-DATA
 pub fn warnings(graph: Graph) -> Vec<Warning> {
     let found: Vec<Warning> = []
     for file in graph.files {
@@ -208,6 +216,7 @@ priv const EXCERPT_LIMIT: u64 = 140
 
 /// Where `search`, a text in lower case, first occurs in `body`. A search over several lines gives
 /// the line on which the match starts. The text is empty when that line is blank.
+// @mara implements REQ-LIST-FILTERS
 pub fn body_excerpt(body: str, search: str) -> Option<MatchExcerpt> {
     // Changing the case keeps every line break, so lines and characters can be counted here.
     let lower = lower_case(body)
@@ -274,6 +283,8 @@ priv const DOTTED_I: u32 = 0x130
 
 /// `text` for comparisons that ignore case. Both forms of a small sigma become one, so that a
 /// search finds a Greek word in either case. The Rust version tells them apart.
+// @mara implements REQ-LIST-FILTERS
+// @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn lower_case(text: str) -> str {
     let lower = ""
     for c in text.chars() {

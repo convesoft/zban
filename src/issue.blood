@@ -2,16 +2,23 @@
 /// text and returns values, so its tests need no file system.
 namespace zban
 
+// @mara enforces REQ-FIXED-VOCABULARY
+// @mara enforces ADR-FIXED-VOCABULARY
 @derive(Copy, Eq, Ord, Show)
 pub enum Status { Draft, Todo, InProgress, Done, Cancelled }
 
+// @mara enforces REQ-FIXED-VOCABULARY
+// @mara enforces ADR-FIXED-VOCABULARY
 @derive(Copy, Eq, Ord, Show)
 pub enum IssueType { Epic, Feature, Bug, Task }
 
 /// Ordered highest first.
+// @mara enforces REQ-FIXED-VOCABULARY
+// @mara enforces ADR-FIXED-VOCABULARY
 @derive(Copy, Eq, Ord, Show)
 pub enum Priority { Critical, High, Normal, Low, Deferred }
 
+// @mara implements REQ-CHECK
 @derive(Copy, Eq, Show)
 pub enum ProblemCode {
     InvalidFilename
@@ -38,6 +45,7 @@ pub struct Problem {
 
 /// An issue's header fields and body. IDs and timestamps are canonical text that a parser checked.
 /// The issue's own ID is only in its filename.
+// @mara implements REQ-ONE-FILE
 @derive(Eq)
 pub struct Issue {
     pub title: str
@@ -151,6 +159,7 @@ pub fn ProblemCode.is_error(code: ProblemCode) -> bool {
 }
 
 /// Reads the text of an issue file in a project with ID prefix `prefix`.
+// @mara implements REQ-ONE-FILE
 pub fn Issue.parse(prefix: str, text: str) -> Parsed {
     let .Some(split) = split_file(text) else {
         return unparseable("no frontmatter: the file must start with a `---` line and close the header with another")
@@ -237,6 +246,8 @@ pub fn Issue.validate(issue: Issue) fails { Error } {
 }
 
 /// The issue file in canonical form.
+// @mara implements REQ-PRESERVE-CONTENT
+// @mara implements ADR-MERGE-FRIENDLY-FORMAT
 pub fn Issue.render(issue: Issue) -> str {
     let text = "---\n"
     push_field(mut text, "title", issue.title)
@@ -273,6 +284,7 @@ pub fn Issue.encode(issue: Issue, prefix: str) -> str fails { Error } {
 }
 
 /// Fails with `invalid_value` for a title that is empty or spans several lines.
+// @mara implements REQ-ONE-FILE
 pub fn check_title(title: str) fails { Error } {
     if title.is_empty() || title.contains("\n") || title.contains("\r") {
         fail Error.new(.InvalidValue, "`title` must be a non-empty single line")
@@ -280,6 +292,7 @@ pub fn check_title(title: str) fails { Error } {
 }
 
 /// Fails with `invalid_value` for a malformed tag.
+// @mara implements REQ-ONE-FILE
 pub fn check_tag(tag: str) fails { Error } {
     let valid = !tag.is_empty() && std.text.is_ascii_lower(tag.byte(0)) && !tag.ends_with("-")
         && !tag.contains("--")

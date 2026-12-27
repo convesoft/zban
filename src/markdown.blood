@@ -4,6 +4,7 @@ namespace zban
 
 /// Checklist progress: the task items in a body and how many are checked. Items inside fenced
 /// code blocks do not count (`REQ-CLOSE-CHECKLIST`).
+// @mara implements REQ-CLOSE-CHECKLIST
 @derive(Copy, Eq, std.Json)
 pub struct Checklist {
     pub checked: u64
@@ -14,6 +15,7 @@ pub struct Checklist {
 /// misjudged without parsing all of Markdown. So that no real task is missed, a line is left out
 /// only if it lies in a fenced code block both when blocks end with their list item and when they
 /// run on to a closing fence.
+// @mara implements REQ-CLOSE-CHECKLIST
 pub fn checklist(body: str) -> Checklist {
     let progress = Checklist { checked: 0, total: 0 }
     let running_on = Fences { end_with_item: false }
@@ -88,6 +90,8 @@ priv struct Fence { marker: u8, len: u64, margin: u64 }
 /// nonblank line indented less than its margin. Lines inside a block neither start nor end list
 /// items, and list items end at the first line that is neither blank nor indented to their
 /// content, lazy continuation lines included.
+// @mara implements REQ-CLOSE-CHECKLIST
+// @mara implements REQ-HANDOFF
 priv struct Fences {
     /// The content columns of the list items holding the current line, in increasing order.
     items: Vec<u64> = []

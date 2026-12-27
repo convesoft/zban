@@ -1,6 +1,7 @@
 /// The parts of the output for humans that depend on the clock and the working directory.
 namespace zban
 
+// @mara verifies REQ-HANDOFF
 test "an age counts whole units" {
     let now: u64 = 1_800_000_000
     let rows: [(u64, str); 9] = [

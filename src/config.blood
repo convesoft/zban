@@ -8,6 +8,7 @@ pub const FORMAT_VERSION: i64 = 1
 priv const PREFIX_MAX_LEN: u64 = 8
 
 /// The parsed project configuration.
+// @mara implements REQ-ONE-FILE
 @derive(Eq)
 pub struct Config {
     pub prefix: str

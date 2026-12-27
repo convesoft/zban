@@ -9,6 +9,7 @@ priv const ID_RANDOM_LEN: u64 = 6
 
 /// Whether `value` is a project prefix: 1-8 lowercase ASCII letters or digits, starting with a
 /// letter.
+// @mara implements REQ-MERGE-SAFE-IDS
 pub fn is_prefix(value: str) -> bool {
     if value.is_empty() || value.len() > 8 || !std.text.is_ascii_lower(value.byte(0)) { return false }
     for i in 0..value.len() {
@@ -18,6 +19,7 @@ pub fn is_prefix(value: str) -> bool {
 }
 
 /// Parses an ID exactly as it must appear in a filename.
+// @mara implements REQ-MERGE-SAFE-IDS
 pub fn parse_id(prefix: str, value: str) -> Option<str> {
     let start = prefix.len() + 1
     if value.len() != start + ID_RANDOM_LEN || !value.starts_with(prefix) { return .None }
@@ -44,6 +46,7 @@ pub fn id_from_bits(prefix: str, bits: u32) -> str {
 }
 
 /// A new random ID. Whether it is unused is for the caller to check.
+// @mara implements ADR-RANDOM-IDS
 pub fn generate_id(prefix: str) -> str needs { std.sys.Random } fails { Error } {
     let bits: u32 = 0
     for byte in random_bytes(4)? { bits = (bits << 8) | byte.to_u32() }

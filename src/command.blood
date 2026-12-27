@@ -112,6 +112,7 @@ priv fn update_options() -> Vec<OptionSpec> {
 pub struct Given { name: str, value: str, before_command: bool }
 
 /// Parsed arguments: the options by their long names, and the command with its operands.
+// @mara implements REQ-SURFACE-PARITY
 pub struct Arguments {
     command: str = ""
     given: Vec<Given> = []
@@ -296,6 +297,7 @@ pub fn Arguments.create_request(arguments: Arguments) -> CreateRequest {
 }
 
 /// The request of a `list` command.
+// @mara implements REQ-LIST-FILTERS
 pub fn Arguments.list_request(arguments: Arguments) -> ListRequest {
     ListRequest {
         statuses: arguments.all("--status")
@@ -377,6 +379,7 @@ priv struct Reply {
 priv struct Guide { guide: Option<str> }
 
 /// Runs the command in `words` and returns the exit status.
+// @mara implements REQ-JSON-OUTPUT
 pub fn run_command(words: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } {
     if words.is_empty() {
@@ -400,6 +403,7 @@ pub fn run_command(words: Vec<str>) -> u8
 
 /// Runs one command. Sets `json` once the arguments are valid, because from then on `--json`
 /// counts only as an option, not as another option's value.
+// @mara implements ADR-PURE-CORE
 priv fn execute(arguments: Arguments, mut json: bool) -> Reply
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio, Pause, Removal } fails { Error } {
     if arguments.command == "--version" { return Reply { text: "zban $VERSION" } }
@@ -495,6 +499,7 @@ pub fn error_json(error: Error) -> str {
 }
 
 /// Prints `error` and returns its exit status: 2 for invalid usage, 1 otherwise.
+// @mara implements REQ-JSON-OUTPUT
 priv fn report_error(json: bool, error: Error) -> u8 needs { std.sys.Stdio } {
     if json {
         write_out("${error_json(error)}\n")

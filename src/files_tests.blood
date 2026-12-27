@@ -497,6 +497,7 @@ test "a taken name that cannot be checked is never replaced" {
     }
 }
 
+// @mara verifies REQ-NO-LOST-UPDATES
 test "a batch that names one file twice writes nothing" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -506,6 +507,7 @@ test "a batch that names one file twice writes nothing" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a move that fails after the write names the written files" {
     provide { std.sys.MemFs, CountingRandom } {
         let project = sample()?
@@ -535,6 +537,7 @@ test "a move that fails after the write names the written files" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a stale standalone move is a conflict" {
     provide { std.sys.MemFs } {
         let project = sample()?
@@ -577,6 +580,9 @@ test "a rename that fails midway lists the replaced files and syncs them" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
+// @mara verifies ADR-WRITE-LOCK
 test "a failed rename and a failed directory sync are reported together" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -653,6 +659,7 @@ test "a failed write or file sync replaces nothing and leaves no temporary file"
     }
 }
 
+// @mara verifies ADR-WRITE-LOCK
 test "a file system without locks still compares bytes" {
     let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
     for kind in kinds {
@@ -669,6 +676,7 @@ test "a file system without locks still compares bytes" {
     }
 }
 
+// @mara verifies ADR-WRITE-LOCK
 test "any other lock error stops the read or write" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -682,6 +690,7 @@ test "any other lock error stops the read or write" {
     }
 }
 
+// @mara verifies ADR-WRITE-LOCK
 test "comparisons and renames hold the exclusive lock, reads the shared one, syncs none" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -705,6 +714,7 @@ test "create links a complete file into place and never takes a used name" {
     }
 }
 
+// @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
 test "create renames under the lock only where hard links are unsupported" {
     let kinds: Vec<std.sys.IoKind> = [.Other(std.os.ENOTSUP), .Other(std.os.ENOSYS)]
     if std.os.target() is .Linux { kinds.push(.NotPermitted) }
@@ -764,6 +774,7 @@ priv fn init_entries() -> str needs { std.sys.Fs } {
     std.text.join([entry.name.clone() for entry in entries], " ")
 }
 
+// @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
 test "init creates a project with and without hard links" {
     for link_fault in ["none", "unsupported"] {
         provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
@@ -782,6 +793,7 @@ test "init creates a project with and without hard links" {
     }
 }
 
+// @mara verifies REQ-ONE-FILE
 test "a failed init removes only the empty directory it created" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/i")?
@@ -878,6 +890,7 @@ test "errors that std does not name have the text of the system" {
     assert os_error(.Other(std.os.ENOSPC)) == "No space left on device (os error ${std.os.ENOSPC})"
 }
 
+// @mara verifies REQ-NO-LOST-UPDATES
 test "delete removes a file only as it was read" {
     provide { std.sys.MemFs, RemovalInFs } {
         let project = sample()?
@@ -906,6 +919,7 @@ test "delete removes a file only as it was read" {
     }
 }
 
+// @mara verifies ADR-CREATE-WITHOUT-HARD-LINKS
 test "create reports a refused hard link" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -1029,6 +1043,7 @@ priv fn crash_everywhere(scenario: Scenario) -> (str, u64)
     ("", crashes)
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
 test "a power loss at any step of a batch leaves each issue old or new in full" {
     provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         let (fault, crashes) = crash_everywhere(.Batch)?
@@ -1045,6 +1060,7 @@ test "a power loss while the first issue is archived never loses it" {
     }
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
 test "a power loss during create leaves no partial issue" {
     provide { std.sim.SimDisk, std.sys.SimFs, CountingRandom, Pause.Off, RemovalInFs } {
         let (linked, _) = crash_everywhere(.Create)?
@@ -1133,6 +1149,7 @@ test "a directory without write permission refuses a real link as denied, not as
     }
 }
 
+// @mara verifies ADR-REFUSE-LINKED-ARCHIVE
 test "an archive that cannot be examined is refused" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?

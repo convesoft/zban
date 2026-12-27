@@ -12,6 +12,7 @@ priv fn excerpt_of(body: str, search: str) -> str {
     if body_excerpt(body, search) is .Some(hit) { hit.text.clone() } else { "none" }
 }
 
+// @mara verifies REQ-LIST-FILTERS
 test "excerpts center the match in the original line" {
     let tail = repeated("🦀", 200)
     let head = repeated("İ", 200)
@@ -22,6 +23,7 @@ test "excerpts center the match in the original line" {
     assert excerpt_of(exact, "café") == exact
 }
 
+// @mara verifies REQ-LIST-FILTERS
 test "a multiline search shows where the match starts" {
     let excerpt = body_excerpt("first\nnot here\nİstanbul first\nsecond\n", "first\nsecond")
     assert excerpt == .Some(MatchExcerpt { field: "body", line: 3, text: "İstanbul first" })
@@ -36,6 +38,7 @@ test "a match in a blank line lists the issue without an excerpt" {
     assert found.issues[0].issue.id == "zb-aaaaaa" && found.issues[0].excerpt.is_none()
 }
 
+// @mara verifies REQ-LIST-FILTERS
 test "a search ignores case in every script" {
     assert lower_case("ÀÉ İ ΟΔΟΣ ДОМ ẞ") == "àé i\u{307} οδοσ дом ß"
     assert lower_case("Οδος") == lower_case("ΟΔΟΣ")

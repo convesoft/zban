@@ -6,6 +6,7 @@ namespace zban
 priv const DEFAULT_PREFIX: str = "zb"
 
 /// The result of `init`. The field order is the key order.
+// @mara implements REQ-JSON-OUTPUT
 @derive(Eq, std.Json)
 pub struct Initialized {
     /// The absolute path of the created `.zban/`.
@@ -40,6 +41,7 @@ pub fn init(directory: str, prefix: Option<str>) -> Initialized
 
 /// Creates one issue. Reports faults in a fixed order: the values, the relations, then the closing
 /// rules, which a creation cannot force.
+// @mara implements REQ-SURFACE-PARITY
 pub fn create(project: Project, request: CreateRequest) -> IssueView
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock, Pause } fails { Error } {
     let issue = request.issue(project.prefix, timestamp_from_unix(now()))?
@@ -55,6 +57,7 @@ pub fn create(project: Project, request: CreateRequest) -> IssueView
 }
 
 /// The issue that the request describes, created at the time `now`.
+// @mara implements REQ-CLOSE-CHECKLIST
 pub fn CreateRequest.issue(request: CreateRequest, prefix: str, now: str) -> Issue fails { Error } {
     check_title(request.title)?
     let status = if request.status is .Some(word) { Status.parse(word)? } else { Status.Todo }
@@ -94,6 +97,7 @@ priv fn optional_issue(prefix: str, key: str, value: Option<str>) -> Option<str>
 
 /// Deletes an issue and returns it as it was. Fails with `referenced` while another issue names it
 /// in a relation.
+// @mara implements REQ-RELATIONS
 pub fn delete(project: Project, value: str) -> IssueView needs { std.sys.Fs, Removal } fails { Error } {
     let id = wanted_issue(project.prefix, value)?
     let Loaded { issues, .. } = project.load()?

@@ -9,6 +9,8 @@ pub struct ToolSpec {
     pub is_read_only: bool = false
 }
 
+// @mara implements REQ-MCP-STDIO
+// @mara implements REQ-SURFACE-PARITY
 pub fn tool_specs() -> Vec<ToolSpec> {
     [
         ToolSpec {
@@ -46,6 +48,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
     ]
 }
 
+// @mara implements REQ-LIST-FILTERS
 priv const LIST_SCHEMA: str = r###"{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,

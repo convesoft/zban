@@ -54,6 +54,7 @@ priv enum Named {
 }
 
 /// The files of one project load, indexed by ID.
+// @mara implements REQ-RELATIONS
 pub struct Graph {
     pub files: Vec<IssueFile>
     priv entries: Map<str, Named>
@@ -62,6 +63,7 @@ pub struct Graph {
 }
 
 /// Progress of an issue's direct children.
+// @mara implements REQ-JSON-OUTPUT
 @derive(Copy, Eq, std.Json)
 pub struct ChildCounts {
     pub closed: u64 = 0
@@ -112,6 +114,7 @@ priv fn child_progress(graph: Graph) -> Map<str, ChildCounts> {
 /// The index in `files` of the readable issue `id`. Fails with `not_found`, `ambiguous_id` or
 /// `unreadable` otherwise. The `not_found` message hints that the issue may exist on another
 /// branch or worktree, without looking there.
+// @mara implements REQ-DAMAGED-DATA
 pub fn Graph.resolve(graph: Graph, id: str) -> u64 fails { Error } {
     match graph.entries.lookup(id) {
         .Some(.Readable(at)) => at
@@ -146,6 +149,7 @@ priv fn is_closed_issue(graph: Graph, id: str) -> bool {
 }
 
 /// The progress of the direct children of issue `id`.
+// @mara implements REQ-JSON-OUTPUT
 pub fn Graph.child_counts(graph: Graph, id: str) -> ChildCounts { graph.progress.lookup(id) ?? ChildCounts {} }
 
 /// Whether `id` names a file in both `.zban/` and `.zban/archive/`.
@@ -173,6 +177,8 @@ priv fn listing_order(graph: Graph, a: str, b: str) -> Ordering {
 /// Every reason why issue `id`, in the state `issue`, is not ready. The issue is ready when there
 /// is none. Reasons come grouped by kind: blockers in `blocked_by` order, ancestors nearest
 /// first.
+// @mara implements REQ-READY
+// @mara implements ADR-DRAFT-HOLDS-DESCENDANTS
 pub fn Graph.not_ready(graph: Graph, id: str, issue: Issue) -> Vec<str> {
     let reasons: Vec<str> = []
     if issue.status != Status.Todo { reasons.push("status") }
@@ -261,6 +267,7 @@ priv fn edges_of(issue: Issue) -> Vec<Reference> {
 
 /// The other issues that name `id` in any relation, sorted by ID. An issue whose ID names two
 /// files counts too.
+// @mara implements REQ-RELATIONS
 pub fn Graph.referrers(graph: Graph, id: str) -> Vec<str> {
     let referrers: Vec<str> = []
     for file in graph.files {
@@ -275,6 +282,7 @@ pub fn Graph.referrers(graph: Graph, id: str) -> Vec<str> {
 }
 
 /// Checks the relations of a new `issue`, which has no ID yet, as `Graph.check` does.
+// @mara implements REQ-RELATIONS
 pub fn Graph.check_new(graph: Graph, issue: Issue) fails { Error } {
     for reference in references_of(issue) { graph.check_target(reference)? }
     // Nothing refers to a new issue, so it cannot close a cycle.
@@ -291,6 +299,7 @@ pub fn Graph.check_new(graph: Graph, issue: Issue) fails { Error } {
 /// Fails with `invalid_reference` for a reference to an unknown issue or to the issue itself,
 /// `unreadable` or `ambiguous_id` for a reference to such an issue, and `cycle` for a cycle
 /// through `parent` and `blocked_by` or a `blocked_by` on an ancestor.
+// @mara implements REQ-RELATIONS
 pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { Error } {
     let known: Set<str> = Set.new()
     for reference in references_of(before) { known.insert(reference.name()) }
