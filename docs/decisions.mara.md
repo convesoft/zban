@@ -163,14 +163,19 @@ notes would expose unrelated work.
 Ship a main package with the command and versioned docs, and exact optional dependencies
 on four platform packages, which hold the program and its notices. `[extension.npm]` in
 `dev.toml` declares them, and `dev npm` packs, publishes and checks them, so zban has no npm
-scripts of its own. The Linux programs are static, so their platforms name no C library.
+scripts of its own. It publishes and checks with pnpm, which does Trusted Publishing itself, so
+the workflow sets up neither Node nor npm. Only packing uses npm, and the one of the runner is
+enough. The Linux programs are static, so their platforms name no C library.
 
 The launcher is `direct`: an install script of the main package puts the program in the place
-of the command. So nothing runs before the program, and it is the process that the caller
+of the command. So no Node process stands around it, and it is the process that the caller
 started, which matters for a command that agents call often and for an MCP server that a client
-stops. The price is that users must allow the script. If it is blocked, the command
-prints how to allow it and exits with 127, and does not start the program in another way,
-because then nobody would notice. The script only copies the program of the installed platform
+stops. With npm, nothing runs before it. pnpm puts a shell script of its own before every
+command, which then becomes the program.
+
+The price is that users must allow the script. If it is blocked, the command prints how to
+allow it and exits with 127, and does not start the program in another way, because then
+nobody would notice. The script only copies the program of the installed platform
 package and downloads nothing. The operator decided this on 2026-12-27, for 2.0.0.
 
 Rejected: the launcher `node`, as up to 2.0.0-rc.4, which starts a Node process for each call
@@ -193,8 +198,8 @@ needed a version plugin of our own, and the npm part was a script in the workflo
 Pack only in the manually dispatched release workflow, because `dev npm pack` needs the
 programs of all four platforms. It refuses a program for another platform or version, and a
 package that lacks a declared file. One job packs once. Every later job uses these files: one
-installs them and runs zban on Linux and macOS, one previews them, and one publishes
-them, only after the installation worked. After that, `dev npm verify` installs the
+installs them with npm and with pnpm and runs zban on Linux and macOS, one previews them, and
+one publishes them, only after the installation worked. After that, `dev npm verify` installs the
 version from npm. On pull requests and pushes to `main`, `dev npm check` reads the
 declaration and checks that npm has each package. So a mistake in the content of a package shows
 only in the dry run. A dry run checks the release commit before publication. It is a job

@@ -208,9 +208,9 @@ To cut a release:
 
 The workflow builds the four targets and runs the tests. It packs the npm packages once with
 `dev npm pack`, as `[extension.npm]` in [`dev.toml`](dev.toml) declares, and installs these
-files on Linux and macOS. A real release then runs `dev release publish`, which reads
+files with npm and pnpm on Linux and macOS. A real release then runs `dev release publish`, which reads
 `[release]` in the same file. It pushes the `vX.Y.Z` tag and publishes the four
-platform packages and then `@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it
+platform packages and then `@convesoft/zban` to npm, with pnpm and OIDC Trusted Publishing. Last, it
 creates the GitHub Release with its notes, the archives and `SHA256SUMS`. A prerelease gets
 the npm dist-tag `next`, and a stable version gets `latest`. If that tag is already on a
 higher version, the new one gets `old`. After that, `dev npm verify` installs the version from

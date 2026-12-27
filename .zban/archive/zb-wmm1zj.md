@@ -29,7 +29,7 @@ Read `ADR-NPM-DISTRIBUTION`, `ADR-BLOOD-BINARY`, and `docs/npm.mara.md` in https
 Checks:
 
 - `dev checks` and `scripts/lint-workflows.sh`.
-- The dry run of `release.yml`, run 52170191869, on `release/npm-direct-dry-run`. That branch is commit be7e75e with the version 2.0.0-rc.5, because npm refuses other content for rc.4. Later commits change only the README and this issue.
+- The dry run of `release.yml` on throwaway branches `release/npm-direct-dry-run` and `release/npm-pnpm-dry-run`, with the version raised to 2.0.0-rc.5, because npm refuses other content for rc.4. The second one releases with pnpm. The pull request links it.
 - The commands in the README and in `docs/mcp.mara.md` against a registry on one Linux machine: npm 10.9, 11.21 and 12.2, pnpm 12.30 and mise 2026.12. The MCP server answered through `npx` with each npm.
 - The packages compared with the published 2.0.0-rc.4. The programs are the same bytes.
 
@@ -40,3 +40,5 @@ Tried and ruled out:
 - Packing in CI on pull requests: `dev npm pack` needs the programs of all four platforms. CI runs `dev npm check` instead.
 - `npx` without `--allow-scripts`: npm 12 blocks the script and keeps the blocked copy in its cache.
 - Only repeating `mise use` to update: mise keeps the installed version until `mise upgrade`.
+
+Extended by the operator on the same day: `dev npm` publishes, checks and verifies with pnpm, so no release job sets up Node. Only the CI job that runs Mara still does. The install test covers npm and pnpm. Trusted Publishing with pnpm is unproven until the next prerelease. To go back, remove `client` from `dev.toml` and set up npm 11.5.1 or later in the jobs that publish and verify.

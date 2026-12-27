@@ -61,8 +61,10 @@ assets = [
 ]
 
 # `dev npm pack` makes these packages from the four release programs, which only release.yml has.
+# pnpm publishes and checks them, but `dev npm pack` always uses npm.
 # The Linux programs are static, so their platforms name no C library.
 [extension.npm]
+client = "pnpm"
 license = "MIT OR Apache-2.0"
 workflow = "release.yml"
 environment = "npm"
