@@ -19,7 +19,7 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 ## Steps, in order
 
-- [ ] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
+- [x] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
 - [x] **Blood version.** 0.0.24 is the newest release on 2026-12-27. The trial runs on 0.0.24, without the direct C call and the workaround for Intel Macs. Move to the newest release if there is one, and run the macOS checks again.
 - [x] **Parallel worktrees.** `port/blood` starts each new worktree from a copy of a warm Blood store, so that its first test run takes about 2 s instead of 14 s. At most 3 agents on the 8 GB laptop.
 - [x] **Loading.** The strict header format, which the user accepted, with all problems of a file with their codes and warnings, and a project whose configuration is damaged.
@@ -29,7 +29,8 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 - [x] **Safety check.** `reference/guards.mjs` breaks 44 guards one at a time, and a test fails for each. Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
 - [x] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it. The second is the search for Greek words in capitals, recorded in `ADR-BLOOD-DEPENDENCIES`.
 - [x] **Releases.** `port/release.sh` builds each target, and `blood-trial.yml` runs all cases on it. Describe the strict header format in the user guide. Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
-- [ ] **Trial use.** Use the port on disposable copies next to the Rust version, then publish it. Keep the last Rust release available.
+- [x] **Trial use.** Use the port on disposable copies next to the Rust version.
+- [ ] **Publishing.** Publish the port once the user agrees, and keep the last Rust release available. Then let the three Blood decisions supersede ADR-RUST-BINARY, ADR-DEPENDENCIES and ADR-CLI-AND-MCP, and retire those.
 
 ## Stop conditions
 
@@ -49,3 +50,11 @@ Static Linux release at 623bb28 against Rust, `pnpm run benchmark:cli`, 10,000 i
 | `update --append` | 266 ms | 192 ms |
 
 Memory is about equal, 51 to 55 MB. The program has 1.3 MB instead of 5.8 MB.
+
+## Trial use on 2026-12-27
+
+Copies of the seven projects with a `.zban/` on this machine, 1,245 issues in all. The installed Rust version and the port ran the same 3,170 commands: every issue shown, lists, searches and checks, and for up to 60 issues of each project appending, editing, closing, reopening, cancelling and deleting. Output, exit status and files were the same after normalising new IDs and times. The MCP servers gave the same answers on a copy of one project. The originals did not change through the trial.
+
+Three differences in a first run came from issues created in the same second, which both versions list by their random ID.
+
+The user accepted the decisions in `docs/blood-port.mara.md`. Saved and reported times were equal in 3,900 comparisons.

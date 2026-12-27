@@ -1,6 +1,6 @@
 # Port to Blood
 
-Draft decisions of the trial port. They take effect only if the user accepts them, and then replace the Rust decisions they name. `.audit/blood-port.tsv` holds the evidence.
+Decisions of the port to Blood, which the user accepted on 2026-12-27. The Rust version stays the released `zban` until the port ships. Until then ADR-RUST-BINARY, ADR-DEPENDENCIES and ADR-CLI-AND-MCP still hold for the Rust version. When the port ships, ADR-BLOOD-BINARY, ADR-BLOOD-DEPENDENCIES and ADR-PURE-CORE supersede them, in this order. `.audit/blood-port.tsv` holds the evidence.
 
 ---
 
@@ -11,9 +11,8 @@ Draft decisions of the trial port. They take effect only if the user accepts the
 | Type | Decision |
 | --- | --- |
 | ID | ADR-BLOOD-BINARY |
-| Status | Draft |
+| Status | Accepted |
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
-| Supersedes | [ADR-RUST-BINARY](decisions.mara.md#01M764FJ3ZRYT7TB8RKNHPFM8K) |
 
 Ship one MIT or Apache-2.0 Blood binary per target for the four targets of ADR-RUST-BINARY. Pin the compiler to one exact release in `package.blood`, because Blood is pre-alpha and each release can break the code. Linux stays static with musl. Set `BLOOD_CPU` to `x86-64` and `generic` for the Linux builds, and to `x86-64` for Intel Macs: by default Blood compiles for newer processors, and the binary crashes on older ones that the Rust version supports, such as the Raspberry Pi 4.
 
@@ -32,9 +31,8 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 | Type | Decision |
 | --- | --- |
 | ID | ADR-BLOOD-DEPENDENCIES |
-| Status | Draft |
+| Status | Accepted |
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
-| Supersedes | [ADR-DEPENDENCIES](decisions.mara.md#01M779N7PPXZEFMF6M942DMS6H) |
 
 Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the argument parser, the issue graph and the configuration reader in zban.
 
@@ -59,10 +57,9 @@ Rejected: the `yaml` package. It also reads all existing headers, but gives no p
 | Type | Decision |
 | --- | --- |
 | ID | ADR-PURE-CORE |
-| Status | Draft |
+| Status | Accepted |
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 | Justifies | [REQ-SURFACE-PARITY](cli.mara.md#01M764FJ3ZGF33SBBZTSCZ1FTM) |
-| Supersedes | [ADR-CLI-AND-MCP](decisions.mara.md#01M764FJ3Z27M3C4E700KAKEE6) |
 
 Each operation loads the files, calls a pure function with the files, the request and the current time, and writes the changes that it returns. The command line and MCP adapters stay thin over the same operations.
 
@@ -81,7 +78,7 @@ Rejected: testing every operation on the in-memory file system, because each run
 | Type | Decision |
 | --- | --- |
 | ID | ADR-REFERENCE-CHECK |
-| Status | Draft |
+| Status | Accepted |
 | Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
 | Justifies | [REQ-PRESERVE-CONTENT](issues.mara.md#01M764FJ3Z0CDR7D6WGHMJYWXK) |
 | Justifies | [REQ-JSON-OUTPUT](cli.mara.md#01M764FJ3ZR331SYJPBK6THY9V) |
@@ -122,7 +119,7 @@ Rejected: refusing only the operations that write, because `list` and `show` wou
 | Type | Risk |
 | --- | --- |
 | ID | RISK-PRE-ALPHA-LANGUAGE |
-| Status | Draft |
+| Status | Accepted |
 | Kind | operational |
 | Threatens | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
 | Threatens | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
