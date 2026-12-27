@@ -1,8 +1,9 @@
 ---
 title: Pack, publish and check the npm packages with dev npm and start zban directly
-status: in-progress
+status: done
 type: task
 created_at: 2026-12-27T20:50:49Z
+closed_at: 2026-12-27T21:22:29Z
 ---
 
 zban makes its npm packages with scripts of its own, and its npm command is a Node process around the program. `dev npm` 0.4.1 packs, publishes and checks packages from `dev.toml`. The operator agreed on 2026-12-27 to use it, with the launcher `direct`: an install script puts the program in the place of the command, so nothing runs before it. Users must allow that script, so this is a breaking change for 2.0.0.
@@ -18,7 +19,7 @@ Read `ADR-NPM-DISTRIBUTION`, `ADR-BLOOD-BINARY`, and `docs/npm.mara.md` in https
 - [x] README and `docs/mcp.mara.md` show how to allow the script, and each command was tried.
 - [x] `ADR-NPM-DISTRIBUTION` describes the new way and says why the launcher is `direct`.
 - [x] The old and new tarballs are compared, and the pull request explains each difference.
-- [ ] The dry run of the release passes, with the install test on Linux and macOS.
+- [x] The dry run of the release passes, with the install test on Linux and macOS.
 - [x] `dev checks` passes.
 
 ## Summary of Changes
@@ -54,3 +55,5 @@ Missing in `dev npm`: ask for the dist-tags so that only they are on the standar
 Not taken: `loglevel: error` in `pnpm-workspace.yaml`. `dev npm check` then works, but pnpm also hides its warnings while it publishes, which say why Trusted Publishing failed.
 
 The operator then chose npm for now. The jobs that preview and publish set up Node 26 for its npm, and every other release job uses the npm of the runner. zb-nc888q switches to pnpm when `dev` has the fix.
+
+Final checks: the dry run 52172907884 passed on commit a5a1a42 with the version raised to 2.0.0-rc.5, with the install test with npm and pnpm on Linux x64, Linux arm64 and macOS arm64. An independent review approved that commit. Later commits change only this issue.
