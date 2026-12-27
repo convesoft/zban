@@ -14,6 +14,11 @@ The Blood program is on `main` since #130, still as 1.0.0. The user chose a rele
 
 - [x] Set the version to 2.0.0-rc.1.
 - [x] The dry run of `release.yml` passes with the tag `next`.
-- [ ] The user agrees to publish.
-- [ ] Publish from `main` with the tag `next`, and check that `latest` is still 1.0.0.
+- [x] The user agrees to publish.
+- [x] Publish from `main` with the tag `next`, and check that `latest` is still 1.0.0.
 - [ ] The user switches the installed zban to the release candidate and uses it for daily work.
+
+## Notes
+
+- Published on 2026-12-27 from dfb88b3 (https://github.com/convesoft/zban/actions/runs/52081016620). npm has `next` at 2.0.0-rc.1 and `latest` at 1.0.0. The GitHub release is marked as a prerelease.
+- The user's machine runs 2.0.0-rc.1. `check` and `list --all` gave the same output as 1.0.0 on all seven projects there. The last task stays open until the user has worked with it for a while.
