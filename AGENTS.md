@@ -115,6 +115,11 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `npm/`, report that they have not run. They run in the dry
   run before the next release, which needs no approval and skips publishing and the smoke
   test of the public registry.
+- `targets.yml` builds and tests the static Linux programs after a merge to `main`, not on a
+  pull request. Before the merge of another Blood release or of a change to
+  `scripts/build-release.sh`, run it by hand on the branch and wait for it to pass, because
+  the tests of the pull request do not cover these:
+  `gh workflow run targets.yml --ref <branch>`.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
 - After changing a guard in `src/files.blood` against lost or partial writes, add its broken
   form to `reference/guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
@@ -220,6 +225,8 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 - You may push your issue branch and open its pull request without asking.
 - Enable squash auto-merge, also without asking, only when the review has cleared
   the current head. GitHub then merges it once the required checks pass.
+  Do not wait for the static builds of `targets.yml`, neither before the merge nor after it.
+  A failure there stops no other work and needs no revert. Fix it in a pull request of its own.
 - Disable auto-merge before you push another commit. The new head needs its own
   review.
 
