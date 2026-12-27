@@ -37,8 +37,15 @@ The two that need a word:
 - Allowing a level 2 heading in a note, with the read-back check left in place, fails no test in either language: that check refuses it too. Without both checks, `rejects_headings_that_would_end_the_note` fails in both.
 - Invalid UTF-8 at the end of the output fails 29 tests in Rust and the same 29 and two more in Blood (`each_error_code_is_produced` and the MCP test of `tags`), because the Blood helpers check every output.
 
-The Blood tests are stricter in one more point: comparing JSON values also compares the order of the keys and the text of numbers.
+The Blood tests are stricter in one more point: comparing JSON values also compares the text of numbers.
 
 Checks: `dev checks` (164 tests in `src/`, 50 in Blood and 67 in Rust in `tests/`, 32 contracts). `verification-changes` reports nothing lost, and `test-changes` 281 tests before and after, 38 of them moved. The counts in AGENTS.md stay as they were until the last step of zb-exzx6g.
 
 Tried and ruled out: passing the command line and the MCP client to the shared `tags` steps without naming the failure of the callback. Blood cannot infer it, so the calls name `suite.Broken`.
+
+The review of the first head found four gaps, all fixed:
+
+1. A list of issues that became an object with the keys `0`, `1` passed three tests. `suite.get` finds a position only in a list now (zb-hskh3m).
+2. The Rust tests sent the arguments of MCP tools with sorted keys, so `tags` came before `title`. The Blood test sent them the other way round, and a server that drops tags before the title passed. `suite.parse` sorts the keys of each object now, also in the arguments that the client sends.
+3. A zban that a signal ended after it printed its error passed one test. `finish` fails for it now (zb-hskh3m).
+4. Another order of keys in an answer failed a test, although no requirement promises one. The sorting of 2 fixes this too.
