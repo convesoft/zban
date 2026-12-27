@@ -1,0 +1,46 @@
+/// Relation errors through the CLI and MCP.
+namespace suite.relation_errors
+
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const C: str = "zb-cccccc"
+priv const D: str = "zb-dddddd"
+priv const E: str = "zb-eeeeee"
+
+// @mara verifies REQ-RELATIONS
+// @mara verifies REQ-SURFACE-PARITY
+test "updates_name_the_same_cycle_and_descendant_on_every_run" {
+    provide { std.sys.Host } {
+        // Both children of D block A and wait for E. B comes first in A's blockers, but C comes first
+        // in listing order.
+        let child = "parent: $D\nblocked_by:\n  - $E\n"
+        let dir = suite.project([
+            (suite.open(A), suite.file_text("todo", "blocked_by:\n  - $B\n  - $C\n", "")),
+            (suite.open(B), suite.file_text("todo", child, "")),
+            (suite.open(C), suite.file_text("todo", "priority: high\n$child", "")),
+            (suite.open(D), suite.file_text("todo", "", "")),
+            (suite.open(E), suite.file_text("todo", "", "")),
+        ])?
+        defer dir.close_quiet()
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        let cases: Vec<(Vec<str>, str, str)> = [
+            (["update", D, "--add-blocked-by", A], "{\"id\":\"$D\",\"add_blocked_by\":[\"$A\"]}", "$D -> $A -> $B -> $D"),
+            (["update", D, "--parent", E], "{\"id\":\"$D\",\"parent\":\"$E\"}", "$C would be blocked by $E"),
+        ]
+        for (args, request, expected) in cases {
+            let (code, document) = suite.run_json(dir.path(), args)?
+            assert suite.error_of(code, document)? == "cycle"
+            let message = suite.get_str(document, "error.message")?
+            std.test.assert_msg(message.contains(expected), message)
+
+            // Each update loads a fresh graph with a different hash seed.
+            for _ in 0..32 {
+                let called = client.call("update_issue", request)?
+                std.test.assert_msg(called.is_error, "$called")
+                std.test.assert_eq("$request over MCP", called.document, document)
+            }
+        }
+        assert client.finish()? == 0
+    }
+}

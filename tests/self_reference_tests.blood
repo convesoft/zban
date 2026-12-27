@@ -1,0 +1,220 @@
+/// An issue whose hand-written file names itself as parent is not its own child in `child_counts`
+/// (`REQ-JSON-OUTPUT`), and the result of a `create` or `update` describes the project as written: it
+/// matches the fields it shares with the issue in a `show` that follows, for ordinary issues and for
+/// self-references alike. Every request goes through the real binary and the MCP server. The tools
+/// refuse to write a self-reference, so the fixture files are hand-written.
+namespace suite.self_reference
+
+/// An open task that names itself as parent.
+priv const SELF_PARENTED: str = "zb-ssssss"
+/// A closed child of `SELF_PARENTED`, in the archive.
+priv const CHILD: str = "zb-cccccc"
+/// A closed task that names itself as blocker, in the archive.
+priv const SELF_BLOCKED: str = "zb-bbbbbb"
+/// An ordinary open task under `PARENT`, with a closed child and a tag.
+priv const TASK: str = "zb-kkkkkk"
+/// An open epic, the first parent of `TASK`.
+priv const PARENT: str = "zb-pppppp"
+/// Another open epic.
+priv const OTHER_PARENT: str = "zb-qqqqqq"
+/// An open task that can block `TASK`.
+priv const BLOCKER: str = "zb-mmmmmm"
+/// An open task that stores a `related` link to `TASK`.
+priv const RELATED: str = "zb-rrrrrr"
+
+/// A temporary directory with a project of the issues above.
+priv fn fixture() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    suite.project([
+        (suite.open(SELF_PARENTED), "---\ntitle: Own parent\nstatus: todo\ntype: task\nparent: $SELF_PARENTED\ncreated_at: 2026-01-01T00:00:01Z\n---\n"),
+        (suite.archived(CHILD), "---\ntitle: Closed child\nstatus: done\ntype: task\nparent: $SELF_PARENTED\ncreated_at: 2026-01-01T00:00:02Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"),
+        (suite.archived(SELF_BLOCKED), "---\ntitle: Own blocker\nstatus: done\ntype: task\nblocked_by:\n  - $SELF_BLOCKED\ncreated_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"),
+        (suite.open(TASK), "---\ntitle: Ordinary task\nstatus: todo\ntype: task\ntags:\n  - old\nparent: $PARENT\ncreated_at: 2026-01-01T00:00:04Z\n---\n\n- [x] Step\n"),
+        (suite.archived("zb-jjjjjj"), "---\ntitle: Closed child of the task\nstatus: done\ntype: task\nparent: $TASK\ncreated_at: 2026-01-01T00:00:05Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"),
+        (suite.open(PARENT), "---\ntitle: Parent\nstatus: todo\ntype: epic\ncreated_at: 2026-01-01T00:00:06Z\n---\n"),
+        (suite.open(OTHER_PARENT), "---\ntitle: Other parent\nstatus: todo\ntype: epic\ncreated_at: 2026-01-01T00:00:07Z\n---\n"),
+        (suite.open(BLOCKER), "---\ntitle: Blocker\nstatus: todo\ntype: task\ncreated_at: 2026-01-01T00:00:08Z\n---\n"),
+        (suite.open(RELATED), "---\ntitle: Related\nstatus: todo\ntype: task\nrelated:\n  - $TASK\ncreated_at: 2026-01-01T00:00:09Z\n---\n"),
+    ])?
+}
+
+/// One of the two ways to send a request, with a project of its own. Write `defer surface.end()` after
+/// `cli()` or `mcp()`.
+priv linear struct Surface {
+    dir: std.r#test.TempDir
+    /// The MCP session, or none for the command line.
+    clients: Vec<suite.client.Client>
+}
+
+/// The command line, or an MCP server if `is_mcp`.
+priv fn surface(is_mcp: bool) -> Surface needs { suite.World } fails { suite.Broken } {
+    let dir = fixture()?
+    errdefer dir.close_quiet()
+    let clients = Vec.new_linear<suite.client.Client>()
+    errdefer clients.drain_with { move client => client.end() }
+    if is_mcp { clients.push_linear(suite.client.connect(dir.path(), [])?) }
+    Surface { dir, clients }
+}
+
+/// Runs a successful request, given as command-line arguments and as the equivalent MCP tool call with
+/// `arguments`, a JSON text, and returns its document.
+priv fn Surface.run(mut s: Surface, args: [str], tool: str, arguments: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    if s.clients.is_empty() { return suite.ok(s.dir.path(), args)? }
+    let called = s.clients[0].call(tool, arguments)?
+    std.test.assert_msg(!called.is_error, "$tool $arguments: $called")
+    called.document.clone()
+}
+
+/// The issue `id` as `show` returns it.
+priv fn Surface.show(mut s: Surface, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    suite.get(s.run(["show", id.clone()], "show_issues", "{\"ids\":[\"$id\"]}")?, "issues.0")?
+}
+
+/// The issue `id` as `list --all` returns it.
+priv fn Surface.listed(mut s: Surface, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let listed = s.run(["list", "--all"], "list_issues", r#"{"all":true}"#)?
+    let ids = suite.ids(listed)?
+    for i in 0..ids.len() {
+        if ids[i] == id { return suite.get(listed, "issues.$i")? }
+    }
+    fail suite.broken("$id is not listed: $listed")
+}
+
+/// Runs a mutation and checks that its result matches the fields it shares with the issue in a `show`
+/// that follows. Returns the result.
+priv fn Surface.mutate(mut s: Surface, args: [str], tool: str, arguments: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let result = s.run(args, tool, arguments)?
+    let shown = s.show(suite.get_str(result, "id")?)?
+    let .Object { keys, values } = shown else { fail suite.broken("no object: $shown") }
+    let shared = std.json.object()
+    for i in 0..keys.len() {
+        let key = keys[i]
+        let is_only_shown = key == "body" || key == "handoff" || key == "children" || key == "blocks"
+            || key == "related_from" || key == "discovered"
+        if !is_only_shown { shared.push(key, values[i]) }
+    }
+    let written = shared.finish()
+    std.test.assert_msg(result == written, "$tool $arguments: the result is not the written state: $result, but show has $written")
+    result
+}
+
+/// Ends the MCP session, if any, whose server must succeed.
+priv fn Surface.finish(mut s: Surface) needs { suite.World } fails { suite.Broken } {
+    for i in 0..s.clients.len() { std.test.assert_msg(s.clients[i].finish()? == 0, "the server failed") }
+}
+
+priv fn Surface.end(move s: Surface) needs { suite.World } {
+    let Surface { dir, clients } = move s
+    clients.drain_with { move client => client.end() }
+    dir.close_quiet()
+}
+
+/// `list` and `show` count the closed child but not the issue itself.
+// @mara verifies REQ-JSON-OUTPUT
+test "a_self_parented_issue_is_not_its_own_child" {
+    provide { std.sys.Host } {
+        let counts = suite.parse(r#"{"closed":1,"total":1}"#)?
+        for is_mcp in [false, true] {
+            let surface = surface(is_mcp)?
+            defer surface.end()
+            let shown = surface.show(SELF_PARENTED)?
+            std.test.assert_msg(suite.get(shown, "child_counts")? == counts, "$shown")
+            // `show` still lists what the files say, in listing order.
+            std.test.assert_msg(suite.get(shown, "children")? == suite.parse("[\"$SELF_PARENTED\",\"$CHILD\"]")?, "$shown")
+            let listed = surface.listed(SELF_PARENTED)?
+            std.test.assert_msg(suite.get(listed, "child_counts")? == counts, "$listed")
+            surface.finish()?
+        }
+    }
+}
+
+/// Closing, reopening and detaching a self-parented issue, and creating a child under it, each return
+/// the written state.
+// @mara verifies REQ-JSON-OUTPUT
+test "mutations_of_a_self_parented_issue_return_the_written_state" {
+    provide { std.sys.Host } {
+        for is_mcp in [false, true] {
+            let surface = surface(is_mcp)?
+            defer surface.end()
+            let closed = surface.mutate(
+                ["update", SELF_PARENTED, "--status", "done"], "update_issue", "{\"id\":\"$SELF_PARENTED\",\"status\":\"done\"}",
+            )?
+            std.test.assert_msg(suite.get(closed, "child_counts")? == suite.parse(r#"{"closed":1,"total":1}"#)?, "$closed")
+            let _ = surface.mutate(
+                ["update", SELF_PARENTED, "--status", "todo"], "update_issue", "{\"id\":\"$SELF_PARENTED\",\"status\":\"todo\"}",
+            )?
+            let created = surface.mutate(
+                ["create", "New child", "--parent", SELF_PARENTED], "create_issue", "{\"title\":\"New child\",\"parent\":\"$SELF_PARENTED\"}",
+            )?
+            std.test.assert_msg(suite.get(created, "ready")? == std.json.Value.Bool(true), "$created")
+            let detached = surface.mutate(
+                ["update", SELF_PARENTED, "--no-parent"], "update_issue", "{\"id\":\"$SELF_PARENTED\",\"no_parent\":true}",
+            )?
+            std.test.assert_msg(suite.get(detached, "parent")? == .Null, "$detached")
+            std.test.assert_msg(suite.get(detached, "child_counts")? == suite.parse(r#"{"closed":1,"total":2}"#)?, "$detached")
+            surface.finish()?
+        }
+    }
+}
+
+/// Reopening an issue that names itself as blocker makes it blocked by itself, and closing it again
+/// lifts that, in the result as in `show`.
+// @mara verifies REQ-JSON-OUTPUT
+test "mutations_of_a_self_blocked_issue_return_the_written_state" {
+    provide { std.sys.Host } {
+        for is_mcp in [false, true] {
+            let surface = surface(is_mcp)?
+            defer surface.end()
+            let reopened = surface.mutate(
+                ["update", SELF_BLOCKED, "--status", "todo"], "update_issue", "{\"id\":\"$SELF_BLOCKED\",\"status\":\"todo\"}",
+            )?
+            std.test.assert_msg(suite.get(reopened, "ready")? == std.json.Value.Bool(false), "$reopened")
+            std.test.assert_msg(suite.get(reopened, "not_ready")? == suite.parse("[\"blocked_by:$SELF_BLOCKED\"]")?, "$reopened")
+            let closed = surface.mutate(
+                ["update", SELF_BLOCKED, "--status", "done"], "update_issue", "{\"id\":\"$SELF_BLOCKED\",\"status\":\"done\"}",
+            )?
+            std.test.assert_msg(suite.get(closed, "not_ready")? == suite.parse(r#"["status"]"#)?, "$closed")
+            surface.finish()?
+        }
+    }
+}
+
+/// Each ordinary update, run in turn on both surfaces, returns the written state: the result's fields
+/// equal those of a following `show`.
+// @mara verifies REQ-JSON-OUTPUT
+test "ordinary_updates_return_the_written_state" {
+    provide { std.sys.Host } {
+        // The options, and the same as members of the JSON arguments after `id`.
+        let cases: Vec<(Vec<str>, str)> = [
+            (["--status", "done"], r#","status":"done""#),
+            (["--status", "todo"], r#","status":"todo""#),
+            (["--status", "cancelled"], r#","status":"cancelled""#),
+            (["--status", "todo"], r#","status":"todo""#),
+            (["--parent", OTHER_PARENT], ",\"parent\":\"$OTHER_PARENT\""),
+            (["--add-blocked-by", BLOCKER], ",\"add_blocked_by\":[\"$BLOCKER\"]"),
+            (["--remove-related", RELATED, "--append", "Unlinked."], ",\"remove_related\":[\"$RELATED\"],\"append\":\"Unlinked.\""),
+            (["--add-tag", "new", "--remove-tag", "old"], r#","add_tag":["new"],"remove_tag":["old"]"#),
+            (["--title", "Renamed"], r#","title":"Renamed""#),
+            (["--priority", "high"], r#","priority":"high""#),
+            (["--body", "- [x] Rewritten"], r#","body":"- [x] Rewritten""#),
+            ([], ""),
+        ]
+        let counts = suite.parse(r#"{"closed":1,"total":1}"#)?
+        for is_mcp in [false, true] {
+            let surface = surface(is_mcp)?
+            defer surface.end()
+            let first = surface.show(TASK)?
+            std.test.assert_msg(suite.get_str(first, "parent")? == PARENT, "$first")
+            std.test.assert_msg(suite.get(first, "related_from")? == suite.parse("[\"$RELATED\"]")?, "$first")
+            for (options, members) in cases {
+                let args: Vec<str> = ["update", TASK]
+                for option in options { args.push(option.clone()) }
+                let result = surface.mutate(args, "update_issue", "{\"id\":\"$TASK\"$members}")?
+                std.test.assert_msg(suite.get(result, "child_counts")? == counts, "$args: $result")
+            }
+            let last = surface.show(TASK)?
+            std.test.assert_msg(suite.get(last, "related_from")? == suite.parse("[]")?, "$last")
+            std.test.assert_msg(suite.get(last, "not_ready")? == suite.parse("[\"blocked_by:$BLOCKER\"]")?, "$last")
+            surface.finish()?
+        }
+    }
+}

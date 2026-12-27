@@ -1,0 +1,308 @@
+/// An update that replaces two issue files, through the real binary: the issue it names, and another
+/// issue that stores a `related` link the update removes (`REQ-RELATIONS`). Both files are compared
+/// before either is replaced, so a change to the second file between the load and the save fails the
+/// update with `conflict` and leaves the first file unwritten (`ADR-WRITE-LOCK`). The pause point of a
+/// debug build (`ADR-DEBUG-PAUSE-POINT`) holds the process after each temporary file is written.
+namespace suite.two_file_update
+
+/// The document of a run with `args`, which include `--json`, that must succeed.
+priv fn succeed(root: str, args: [str]) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let output = suite.zban(root, args)?
+    if output.code != 0 { fail suite.broken("$output") }
+    suite.document(output)?
+}
+
+/// An issue and the path of its file.
+priv struct Issue {
+    id: str
+    path: str
+}
+
+/// Creates an issue titled `title` in `root`.
+priv fn create(root: str, title: str) -> Issue needs { suite.World } fails { suite.Broken } {
+    let created = succeed(root, ["create", title.clone(), "--json"])?
+    Issue { id: suite.get_str(created, "id")?, path: suite.get_str(created, "path")? }
+}
+
+/// A project with issues A and B, where B stores a `related` link to A. Write `defer pair.end()` after
+/// `linked_pair`.
+priv linear struct Pair {
+    dir: std.r#test.TempDir
+    a: Issue
+    b: Issue
+}
+
+priv fn Pair.end(move p: Pair) needs { std.sys.Fs } {
+    let Pair { dir, a: _, b: _ } = move p
+    dir.close_quiet()
+}
+
+/// B is closed, and so archived, when `close_b`.
+priv fn linked_pair(close_b: bool) -> Pair needs { suite.World } fails { suite.Broken } {
+    let dir = suite.temp_dir()?
+    errdefer dir.close_quiet()
+    let root = dir.path()
+    let _ = succeed(root, ["init", "--json"])?
+    let a = create(root, "A")?
+    let b = create(root, "B")?
+    let _ = succeed(root, ["update", b.id.clone(), "--add-related", a.id.clone(), "--json"])?
+    let stored = suite.writes.read_path(b.path)?
+    std.test.assert_msg(stored.contains("related:\n  - ${a.id}\n"), stored)
+    if close_b {
+        let closed = succeed(root, ["update", b.id.clone(), "--status", "done", "--json"])?
+        b.path = suite.get_str(closed, "path")?
+        std.test.assert_eq_str("the directory of B", std.path.parent(b.path) ?? "", "$root/.zban/archive")
+    }
+    Pair { dir, a, b }
+}
+
+/// Starts `update A <change> --remove-related B` on the issues of `pair`, which pauses in `pauses`. Write
+/// `defer update.end()` after it.
+priv fn start_update(pair: Pair, pauses: str, change: [str]) -> suite.Running needs { suite.World } fails { suite.Broken } {
+    let args: Vec<str> = ["update", pair.a.id.clone()]
+    for arg in change { args.push(arg.clone()) }
+    args.push("--remove-related")
+    args.push(pair.b.id.clone())
+    args.push("--json")
+    suite.start(pair.dir.path(), .Some(pauses.clone()), args)?
+}
+
+/// Takes the update to its second pause, after both temporary files are written, and checks that neither
+/// file is replaced yet. `before` holds the texts of A and B from before the update.
+priv fn stage_both(pair: Pair, mut update: suite.Running, before: (str, str)) needs { suite.World } fails { suite.Broken } {
+    // The named issue is staged first, then B.
+    let first = update.paused()?
+    std.test.assert_eq_str("the directory of the first file", std.path.parent(first) ?? "", std.path.parent(pair.a.path) ?? "-")
+    update.resume()?
+    let second = update.paused()?
+    std.test.assert_eq_str("the directory of the second file", std.path.parent(second) ?? "", std.path.parent(pair.b.path) ?? "-")
+    let staged = suite.writes.read_path(second)?
+    std.test.assert_msg(staged.contains("title: B\n"), staged)
+    std.test.assert_msg(suite.writes.is_file(first) && suite.writes.is_file(second), "$first or $second is gone")
+    let (a, b) = texts(pair)?
+    std.test.assert_eq_str("A before the save", a, before.0)
+    std.test.assert_eq_str("B before the save", b, before.1)
+}
+
+/// The texts of A and B.
+priv fn texts(pair: Pair) -> (str, str) needs { suite.World } fails { suite.Broken } {
+    (suite.writes.read_path(pair.a.path)?, suite.writes.read_path(pair.b.path)?)
+}
+
+/// Lets the update go on to its end, and returns what it printed.
+priv fn finish(mut update: suite.Running) -> suite.Output needs { suite.World } fails { suite.Broken } {
+    update.resume()?
+    update.finish()?
+}
+
+// @mara verifies REQ-NO-LOST-UPDATES
+test "an_update_replaces_both_files_only_after_staging_both" {
+    provide { std.sys.Host } {
+        let pair = linked_pair(false)?
+        defer pair.end()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let before = texts(pair)?
+        let update = start_update(pair, pauses.path(), ["--append", "Unlinked."])?
+        defer update.end()
+        stage_both(pair, mut update, before)?
+        let output = finish(mut update)?
+        assert suite.writes.names(pauses.path())?.is_empty()
+        std.test.assert_msg(output.code == 0, "$output")
+        let a = suite.writes.read_path(pair.a.path)?
+        std.test.assert_msg(a.ends_with("Unlinked.\n"), a)
+        let b = suite.writes.read_path(pair.b.path)?
+        std.test.assert_msg(!b.contains("related:"), b)
+    }
+}
+
+// @mara verifies REQ-NO-LOST-UPDATES
+test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
+    provide { std.sys.Host } {
+        let edited = "---\ntitle: B edited meanwhile\nstatus: todo\ntype: task\ncreated_at: 2026-11-30T00:00:00Z\n---\n"
+        // An append to A, and a close of A, which would also move its file.
+        let changes: Vec<Vec<str>> = [["--append", "Unlinked."], ["--status", "done"]]
+        for change in changes {
+            let pair = linked_pair(false)?
+            defer pair.end()
+            let pauses = suite.temp_dir()?
+            defer pauses.close_quiet()
+            let before = texts(pair)?
+            let update = start_update(pair, pauses.path(), change)?
+            defer update.end()
+            stage_both(pair, mut update, before)?
+            std.sys.write_text(pair.b.path, edited)?
+            let output = finish(mut update)?
+            assert suite.writes.names(pauses.path())?.is_empty()
+
+            // The update failed with `conflict` naming B, A keeps its bytes and its directory, B holds
+            // `edited`, and no temporary file is left.
+            std.test.assert_msg(output.code != 0, "$output")
+            let printed = suite.document(output)?
+            std.test.assert_msg(suite.get_str(printed, "error.code")? == "conflict", "$printed")
+            let message = suite.get_str(printed, "error.message")?
+            std.test.assert_msg(message.starts_with(pair.b.path), message)
+            std.test.assert_eq_str("$change: A", suite.writes.read_path(pair.a.path)?, before.0)
+            std.test.assert_eq_str("$change: B", suite.writes.read_path(pair.b.path)?, edited)
+            let dir = "${pair.dir.path()}/.zban"
+            let expected: Vec<str> = [pair.a.path.replace("$dir/", ""), pair.b.path.replace("$dir/", ""), "config.toml"]
+            expected.sort()
+            let found = suite.writes.names(dir)?
+            std.test.assert_msg(found == expected, "$change: $found")
+            assert !std.sys.Fs.exists("$dir/archive")?
+        }
+    }
+}
+
+/// A hand-edited issue that stores a `related` link to itself, which the tools refuse to write.
+priv fn self_linked(root: str) -> Issue needs { suite.World } fails { suite.Broken } {
+    let _ = succeed(root, ["init", "--json"])?
+    let issue = create(root, "A")?
+    let text = suite.writes.read_path(issue.path)?
+    std.test.assert_msg(text.split("created_at:").len() == 2, text)
+    suite.write_files(root, [(suite.open(issue.id), text.replace("created_at:", "related:\n  - ${issue.id}\ncreated_at:"))])?
+    let linked = suite.writes.read_path(issue.path)?
+    std.test.assert_msg(linked.contains("related:\n  - ${issue.id}\n"), linked)
+    issue
+}
+
+/// Removing a link from an issue to itself writes the issue once, with the request's other edits,
+/// instead of a second copy of it that drops them.
+// @mara verifies REQ-RELATIONS
+test "removing_a_self_link_writes_the_issue_once_with_the_other_edits" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let issue = self_linked(dir.path())?
+        let updated = succeed(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone(), "--append", "Repair note.", "--json"])?
+        std.test.assert_msg(suite.get(updated, "related")? == suite.parse("[]")?, "$updated")
+        let text = suite.writes.read_path(issue.path)?
+        std.test.assert_msg(!text.contains("related:"), text)
+        std.test.assert_msg(text.ends_with("Repair note.\n"), text)
+
+        // The removal alone succeeds too.
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let issue = self_linked(dir.path())?
+        let updated = succeed(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone(), "--json"])?
+        std.test.assert_msg(suite.get(updated, "related")? == suite.parse("[]")?, "$updated")
+        let text = suite.writes.read_path(issue.path)?
+        std.test.assert_msg(!text.contains("related:"), text)
+    }
+}
+
+/// Runs `chmod`, which Blood's file system service does not offer.
+priv fn chmod(dir: str, mode: str) needs { suite.World } fails { suite.Broken } {
+    let command = std.sys.command("chmod")
+    command.args = [mode.clone(), dir.clone()]
+    try { let _ = std.sys.Process.run(command)? } catch {
+        std.sys.IoError { kind, .. } => fail suite.broken("chmod $mode $dir: $kind")
+        std.sys.Nonzero { .. } => fail suite.broken("chmod $mode $dir failed")
+    }
+}
+
+/// A directory that is read-only until `end`, so that the test directory can be deleted. Write
+/// `defer read_only.end()` after `read_only`, and `end` it before the first `assert`, which would skip
+/// that `defer`.
+priv struct ReadOnly {
+    dir: str
+    /// Whether this process can still replace an entry there, as root can, which would let a write
+    /// succeed that the test expects to fail.
+    replaceable: bool
+}
+
+/// Makes `dir` read-only. The probe renames one file over another: replacing an entry is what zban's
+/// writes do, and what the test needs to know about, rather than creating one.
+priv fn read_only(dir: str) -> ReadOnly needs { suite.World } fails { suite.Broken } {
+    suite.write_files(dir, [("probe", ""), ("probe-new", "")])?
+    chmod(dir, "555")?
+    let renamed = try std.sys.Fs.rename("$dir/probe-new", "$dir/probe")
+    ReadOnly { dir: dir.clone(), replaceable: renamed.is_ok() }
+}
+
+/// Makes the directory writable again and removes the probe. A second call changes nothing.
+priv fn ReadOnly.end(r: ReadOnly) needs { suite.World } {
+    let _ = try chmod(r.dir, "755")
+    for name in ["probe", "probe-new"] { let _ = try std.sys.Fs.remove("${r.dir}/$name") }
+}
+
+/// What remains possible without machinery to undo a replacement: when a rename fails after an earlier
+/// file of the update was replaced, the update fails with `io` naming the replaced file and saying not
+/// to repeat it. Here B is archived, and the archive becomes read-only once both temporary files are
+/// written.
+// @mara verifies ADR-WRITE-LOCK
+@target(os: "linux", os: "macos")
+test "a_rename_that_fails_after_the_first_names_what_was_replaced" {
+    provide { std.sys.Host } {
+        let pair = linked_pair(true)?
+        defer pair.end()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let before = texts(pair)?
+        let update = start_update(pair, pauses.path(), ["--append", "Unlinked."])?
+        defer update.end()
+        stage_both(pair, mut update, before)?
+        let archive = read_only("${pair.dir.path()}/.zban/archive")?
+        defer archive.end()
+        let output = finish(mut update)?
+        // B's temporary file may be left in the archive, because the read-only directory can keep zban
+        // from removing it; nothing here checks for it.
+        archive.end()
+        assert suite.writes.names(pauses.path())?.is_empty()
+        let a = suite.writes.read_path(pair.a.path)?
+        std.test.assert_msg(a.ends_with("Unlinked.\n"), a)
+        if archive.replaceable {
+            std.test.assert_msg(output.code == 0, "$output")
+            std.sys.Stdio.eprintln("skipped the failed rename: this process can write to a read-only directory")
+            return
+        }
+        std.test.assert_msg(output.code != 0, "$output")
+        let printed = suite.document(output)?
+        std.test.assert_msg(suite.get_str(printed, "error.code")? == "io", "$printed")
+        let message = suite.get_str(printed, "error.message")?
+        std.test.assert_msg(message.starts_with("replaced ${pair.a.path}, but cannot replace ${pair.b.path}: "), message)
+        std.test.assert_msg(message.ends_with("do not repeat the command"), message)
+        let b = suite.writes.read_path(pair.b.path)?
+        std.test.assert_msg(b.contains("related:"), b)
+    }
+}
+
+/// A close whose move fails after both files were written says that the contents are written and how to
+/// repair the misplaced file, instead of advising a retry (`ADR-WRITE-LOCK`). Here the archive is
+/// read-only.
+// @mara verifies REQ-AUTO-ARCHIVE
+@target(os: "linux", os: "macos")
+test "a_move_that_fails_after_both_files_were_written_says_so" {
+    provide { std.sys.Host } {
+        let pair = linked_pair(false)?
+        defer pair.end()
+        let root = pair.dir.path()
+        std.sys.Fs.create_dir("$root/.zban/archive")?
+        let archive = read_only("$root/.zban/archive")?
+        defer archive.end()
+        let output = suite.zban(root, ["update", pair.a.id.clone(), "--status", "done", "--remove-related", pair.b.id.clone(), "--json"])?
+        archive.end()
+        let b = suite.writes.read_path(pair.b.path)?
+        std.test.assert_msg(!b.contains("related:"), b)
+        if archive.replaceable {
+            std.test.assert_msg(output.code == 0, "$output")
+            std.sys.Stdio.eprintln("skipped the failed move: this process can write to a read-only directory")
+            return
+        }
+        std.test.assert_msg(output.code != 0, "$output")
+        let printed = suite.document(output)?
+        std.test.assert_msg(suite.get_str(printed, "error.code")? == "io", "$printed")
+        let message = suite.get_str(printed, "error.message")?
+        std.test.assert_msg(message.starts_with("wrote ${pair.a.path}, ${pair.b.path}, but then "), message)
+        std.test.assert_msg(message.contains("do not repeat the command"), message)
+        std.test.assert_msg(!message.contains("retry"), message)
+        // A is closed and still in `.zban/`, which `check` reports and `check --fix` repairs.
+        let a = suite.writes.read_path(pair.a.path)?
+        std.test.assert_msg(a.contains("status: done\n"), a)
+        let checked = suite.zban(root, ["check", "--json"])?
+        std.test.assert_msg(checked.code != 0, "$checked")
+        assert suite.get_str(suite.document(checked)?, "findings.0.code")? == "misplaced"
+        let _ = succeed(root, ["check", "--fix", "--json"])?
+        assert std.sys.Fs.exists("$root/${suite.archived(pair.a.id)}")?
+    }
+}

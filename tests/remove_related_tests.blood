@@ -1,0 +1,235 @@
+/// Removing a `related` link that a damaged issue may store fails with `unreadable` or `ambiguous_id`
+/// (`REQ-DAMAGED-DATA`), while a link stored on the readable side is removed, and a link to an unknown
+/// issue is a no-op. For hand-written self-links, this file covers MCP and
+/// `tests/two_file_update_tests.blood` covers the CLI.
+namespace suite.remove_related
+
+/// In `fixture`, a readable task with no links and an unchecked task item, which `done` refuses.
+priv const A: str = "zb-aaaaaa"
+/// An unreadable file, with merge conflict markers, that stores a link to A.
+priv const B: str = "zb-bbbbbb"
+/// A readable issue that stores links to B, D and `UNKNOWN`.
+priv const C: str = "zb-cccccc"
+/// An ID that names a file in both `.zban/` and `.zban/archive/`, each storing a link to A.
+priv const D: str = "zb-dddddd"
+/// A well-formed ID that names no issue.
+priv const UNKNOWN: str = "zb-000000"
+
+/// A temporary directory with a project of the issues above.
+priv fn fixture() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    suite.project([
+        (suite.open(A), "---\ntitle: Unfinished\nstatus: todo\ntype: task\ncreated_at: 2026-01-01T00:00:01Z\n---\n\n- [ ] Step\n"),
+        (suite.open(B), "---\ntitle: Conflicted\nstatus: todo\ntype: task\n<<<<<<< HEAD\nrelated:\n  - $A\n=======\n>>>>>>> other\ncreated_at: 2026-01-01T00:00:02Z\n---\n"),
+        (suite.open(C), "---\ntitle: Links to broken issues\nstatus: todo\ntype: task\nrelated:\n  - $B\n  - $D\n  - $UNKNOWN\ncreated_at: 2026-01-01T00:00:03Z\n---\n"),
+        (suite.open(D), "---\ntitle: Open copy\nstatus: todo\ntype: task\nrelated:\n  - $A\ncreated_at: 2026-01-01T00:00:04Z\n---\n"),
+        (suite.archived(D), "---\ntitle: Closed copy\nstatus: done\ntype: task\nrelated:\n  - $A\ncreated_at: 2026-01-01T00:00:04Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"),
+    ])?
+}
+
+/// Each request that may leave a link on a damaged issue fails, the same on both surfaces, and writes
+/// nothing. Its fault comes with the relations: after the body edits and before the closing rules. The
+/// same requests without the removal fail with the closing rules or succeed.
+// @mara verifies REQ-DAMAGED-DATA
+test "removing_a_link_that_a_damaged_issue_may_store_fails_on_both_surfaces" {
+    provide { std.sys.Host } {
+        let dir = fixture()?
+        defer dir.close_quiet()
+        let before = suite.writes.snapshot(dir.path(), [])?
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        let cases: Vec<(Vec<str>, str, str)> = [
+            (["update", A, "--remove-related", B], "{\"id\":\"$A\",\"remove_related\":[\"$B\"]}", "unreadable"),
+            (["update", A, "--remove-related", D], "{\"id\":\"$A\",\"remove_related\":[\"$D\"]}", "ambiguous_id"),
+            // A later removal fails although an earlier one would succeed.
+            (
+                ["update", A, "--remove-related", UNKNOWN, "--remove-related", D],
+                "{\"id\":\"$A\",\"remove_related\":[\"$UNKNOWN\",\"$D\"]}", "ambiguous_id",
+            ),
+            // The body edits come before the relations.
+            (
+                ["update", A, "--replace-old", "absent", "--replace-new", "x", "--remove-related", B],
+                "{\"id\":\"$A\",\"replace_old\":[\"absent\"],\"replace_new\":[\"x\"],\"remove_related\":[\"$B\"]}", "text_not_found",
+            ),
+            // The relations come before the closing rules.
+            (
+                ["update", A, "--status", "done", "--remove-related", B],
+                "{\"id\":\"$A\",\"status\":\"done\",\"remove_related\":[\"$B\"]}", "unreadable",
+            ),
+            (["update", A, "--status", "done"], "{\"id\":\"$A\",\"status\":\"done\"}", "unchecked_items"),
+        ]
+        for (args, arguments, expected) in cases {
+            let (code, from_cli) = suite.run_json(dir.path(), args)?
+            std.test.assert_msg(code == 1, "$args: exit status $code: $from_cli")
+            std.test.assert_eq_str("$args", suite.get_str(from_cli, "error.code")?, expected)
+            let called = client.call("update_issue", arguments)?
+            std.test.assert_msg(called.is_error, "$args: $called")
+            std.test.assert_msg(called.document == from_cli, "$args: $called, but the CLI printed $from_cli")
+        }
+        assert client.finish()? == 0
+        std.test.assert_eq("a refused request wrote", suite.writes.snapshot(dir.path(), [])?, before)
+    }
+}
+
+/// The files of a fresh fixture, by path relative to the project root, after `update id` removed the
+/// links to `removed` on the command line, which leaves those to `kept`.
+priv fn after_cli(id: str, removed: [str], kept: [str]) -> Vec<suite.Entry> needs { suite.World } fails { suite.Broken } {
+    let dir = fixture()?
+    defer dir.close_quiet()
+    let args: Vec<str> = ["update", id.clone()]
+    for one in removed {
+        args.push("--remove-related")
+        args.push(one.clone())
+    }
+    let (code, document) = suite.run_json(dir.path(), args)?
+    std.test.assert_msg(code == 0, "$args: exit status $code: $document")
+    std.test.assert_msg(suite.get(document, "related")? == suite.parse(list_of(kept))?, "$args: $document")
+    suite.writes.snapshot(dir.path(), [])?
+}
+
+/// The same through MCP, without a check of the links that are left.
+priv fn after_mcp(id: str, removed: [str]) -> Vec<suite.Entry> needs { suite.World } fails { suite.Broken } {
+    let dir = fixture()?
+    defer dir.close_quiet()
+    let client = suite.client.connect(dir.path(), [])?
+    defer client.end()
+    let called = client.call("update_issue", "{\"id\":\"$id\",\"remove_related\":${list_of(removed)}}")?
+    std.test.assert_msg(!called.is_error, "$called")
+    std.test.assert_msg(client.finish()? == 0, "the server failed")
+    suite.writes.snapshot(dir.path(), [])?
+}
+
+/// `items` as a JSON list.
+priv fn list_of(items: [str]) -> str {
+    let list: Vec<str> = []
+    for item in items { list.push(item.clone()) }
+    std.json.encode(list)
+}
+
+/// A link that the issue being updated stores is removed even when the other issue is damaged, and
+/// only that issue is written. A link to an unknown issue is removed where it is stored, and otherwise
+/// changes nothing. Both surfaces leave the same files.
+// @mara verifies REQ-RELATIONS
+test "a_link_stored_on_the_readable_side_is_removed_and_an_unknown_one_is_ignored" {
+    provide { std.sys.Host } {
+        // A stores no link to the unknown issue, so nothing is written.
+        let dir = fixture()?
+        defer dir.close_quiet()
+        let before = suite.writes.snapshot(dir.path(), [])?
+        let (code, document) = suite.run_json(dir.path(), ["update", A, "--remove-related", UNKNOWN])?
+        std.test.assert_msg(code == 0, "exit status $code: $document")
+        std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$document")
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        let called = client.call("update_issue", "{\"id\":\"$A\",\"remove_related\":[\"$UNKNOWN\"]}")?
+        std.test.assert_msg(!called.is_error, "$called")
+        std.test.assert_msg(called.document == document, "$called, but the CLI printed $document")
+        assert client.finish()? == 0
+        std.test.assert_eq("the files after removing a link that is not there", suite.writes.snapshot(dir.path(), [])?, before)
+
+        // Each removal on its own edits only C.
+        let removals: Vec<str> = [B, D, UNKNOWN]
+        for removed in removals {
+            let from_cli = after_cli(C, [removed.clone()], removals.filter { id => id != removed })?
+            std.test.assert_msg(from_cli.len() == before.len(), "$removed: $from_cli")
+            let changed: Vec<str> = []
+            for i in 0..before.len() {
+                if from_cli[i] != before[i] { changed.push(from_cli[i].path.clone()) }
+            }
+            std.test.assert_msg(changed == [suite.open(C)], "$removed: $changed")
+            std.test.assert_eq("$removed on both surfaces", after_mcp(C, [removed.clone()])?, from_cli)
+        }
+
+        // All three at once leave C without links.
+        let from_cli = after_cli(C, removals, [])?
+        std.test.assert_eq("all three on both surfaces", after_mcp(C, removals)?, from_cli)
+        let found = false
+        for entry in from_cli {
+            if entry.path == suite.open(C) {
+                found = true
+                std.test.assert_msg(!std.text.from_utf8_lossy(entry.bytes).contains("related"), "$entry")
+            }
+        }
+        std.test.assert_msg(found, "$from_cli")
+    }
+}
+
+/// A fresh CLI read catches a lost append even if MCP reports a successful repair.
+// @mara verifies REQ-RELATIONS
+// @mara verifies REQ-DAMAGED-DATA
+// @mara verifies REQ-SURFACE-PARITY
+test "mcp_removes_a_self_link_with_or_without_an_append" {
+    provide { std.sys.Host } {
+        let cases: Vec<(str, str)> = [
+            ("{\"id\":\"$A\",\"remove_related\":[\"$A\"]}", "Notes\n"),
+            ("{\"id\":\"$A\",\"remove_related\":[\"$A\"],\"append\":\"Repair note.\"}", "Notes\n\nRepair note.\n"),
+        ]
+        for (arguments, expected_body) in cases {
+            let dir = suite.project([(
+                suite.open(A),
+                "---\ntitle: Self-link\nstatus: todo\ntype: task\nrelated:\n  - $A\ncreated_at: 2026-01-01T00:00:01Z\n---\n\nNotes\n",
+            )])?
+            defer dir.close_quiet()
+            assert suite.get(suite.shown(dir.path(), A)?, "related")? == suite.parse(list_of([A]))?
+
+            let client = suite.client.connect(dir.path(), [])?
+            defer client.end()
+            let updated = client.call("update_issue", arguments)?
+            std.test.assert_msg(!updated.is_error, "$updated")
+            std.test.assert_msg(suite.get(updated.document, "related")? == suite.parse("[]")?, "$updated")
+            assert client.finish()? == 0
+
+            let saved = suite.shown(dir.path(), A)?
+            std.test.assert_msg(suite.get(saved, "related")? == suite.parse("[]")?, "$saved")
+            std.test.assert_eq_str(arguments, suite.get_str(saved, "body")?, expected_body)
+        }
+    }
+}
+
+/// Stores a link to `A`, which the request of the next test removes.
+priv const E: str = "zb-eeeeee"
+/// The damaged issue of the next test, which may store a link to `E`.
+priv const T: str = "zb-tttttt"
+
+/// A request that would otherwise change the issue it updates, by an append and the removal of a link
+/// that issue stores, still fails when it also removes a link that a damaged issue may store, and
+/// writes nothing: in one fixture the damaged issue is unreadable, in another its ID names two files of
+/// which only one stores the link.
+// @mara verifies REQ-BODY-EDITS
+test "a_failed_removal_writes_none_of_the_other_changes" {
+    provide { std.sys.Host } {
+        let unreadable: Vec<(str, str)> = [
+            (suite.open(T), "---\ntitle: Conflicted\nstatus: todo\ntype: task\n<<<<<<< HEAD\nrelated:\n  - $E\n=======\n>>>>>>> other\ncreated_at: 2026-01-01T00:00:03Z\n---\n"),
+        ]
+        let duplicated: Vec<(str, str)> = [
+            (suite.open(T), "---\ntitle: Open copy\nstatus: todo\ntype: task\nrelated:\n  - $E\ncreated_at: 2026-01-01T00:00:03Z\n---\n"),
+            (suite.archived(T), "---\ntitle: Closed copy\nstatus: done\ntype: task\ncreated_at: 2026-01-01T00:00:03Z\nclosed_at: 2026-01-02T00:00:00Z\n---\n"),
+        ]
+        let cases: Vec<(Vec<(str, str)>, str)> = [(unreadable, "unreadable"), (duplicated, "ambiguous_id")]
+        for (damage, expected) in cases {
+            let dir = suite.project([
+                (suite.open(A), "---\ntitle: Linked\nstatus: todo\ntype: task\ncreated_at: 2026-01-01T00:00:01Z\n---\n"),
+                (suite.open(E), "---\ntitle: Updated\nstatus: todo\ntype: task\nrelated:\n  - $A\ncreated_at: 2026-01-01T00:00:02Z\n---\n\nNotes\n"),
+            ])?
+            defer dir.close_quiet()
+            suite.write_files(dir.path(), damage)?
+            let before = suite.writes.snapshot(dir.path(), [])?
+            let client = suite.client.connect(dir.path(), [])?
+            defer client.end()
+            let (code, from_cli) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A, "--remove-related", T])?
+            std.test.assert_msg(code == 1, "$expected: exit status $code: $from_cli")
+            std.test.assert_msg(suite.get_str(from_cli, "error.code")? == expected, "$from_cli")
+            std.test.assert_eq("$expected: the CLI wrote", suite.writes.snapshot(dir.path(), [])?, before)
+            let called = client.call("update_issue", "{\"id\":\"$E\",\"append\":\"More\",\"remove_related\":[\"$A\",\"$T\"]}")?
+            std.test.assert_msg(called.is_error, "$expected: $called")
+            std.test.assert_msg(called.document == from_cli, "$expected: $called, but the CLI printed $from_cli")
+            assert client.finish()? == 0
+            std.test.assert_eq("$expected: MCP wrote", suite.writes.snapshot(dir.path(), [])?, before)
+
+            // Without the damaged target, the same request writes both changes.
+            let (code, document) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A])?
+            std.test.assert_msg(code == 0, "$expected: exit status $code: $document")
+            std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$expected: $document")
+            std.test.assert_msg(suite.writes.snapshot(dir.path(), [])? != before, "$expected: nothing was written")
+        }
+    }
+}
