@@ -185,9 +185,23 @@ priv fn documents(help: str, option: str) -> bool {
     false
 }
 
-/// Whether a word that starts with the byte `b` starts with a letter, for which `is_ascii` answers. A
-/// letter outside ASCII counts, so that a misspelled one is checked and fails.
-priv fn is_letter(b: u8, is_ascii: bool) -> bool { is_ascii || b >= 128 }
+/// The first character of `text`, or "".
+priv fn first_character(text: str) -> str {
+    if text.is_empty() { "" } else { text[..std.text.decode_char(text, 0).len].clone() }
+}
+
+/// Whether `text` starts with a lowercase letter, one that has an uppercase form.
+priv fn starts_with_lowercase(text: str) -> bool {
+    let first = first_character(text)
+    std.text.upper(first) != first
+}
+
+/// Whether `text` starts with a letter that has a lowercase or an uppercase form. That includes those
+/// outside ASCII, so that a misspelled option is checked and fails, and no symbol such as `…`.
+priv fn starts_with_letter(text: str) -> bool {
+    let first = first_character(text)
+    starts_with_lowercase(text) || std.text.lower(first) != first
+}
 
 /// The options named in a `zban` invocation or synopsis such as
 /// `zban list [--status S]... [--parent ID|--no-parent]`, each with the word that follows it or "".
@@ -198,7 +212,7 @@ priv fn options(invocation: str) -> Vec<(str, str)> {
     for i in 0..words.len() {
         let word = words[i].clone()
         let start = std.text.skip_bytes(word, 0, { b => b == '-' })
-        if start > 0 && start < word.len() && is_letter(word.byte(start), std.text.is_ascii_alpha(word.byte(start))) {
+        if start > 0 && starts_with_letter(word[start..]) {
             found.push((word, words.get_cloned(i + 1) ?? ""))
         }
     }
@@ -308,7 +322,7 @@ test "guide_names_only_commands_and_options_that_exist" {
                 // Example values must be valid words, and placeholders are uppercase. `list` takes the
                 // same words and refuses any other.
                 let is_word = option == "--status" || option == "--type" || option == "--priority"
-                if is_word && !value.is_empty() && is_letter(value.byte(0), std.text.is_ascii_lower(value.byte(0))) {
+                if is_word && starts_with_lowercase(value) {
                     let listed = suite.zban(dir.path(), ["list", option.clone(), value.clone()])?
                     std.test.assert_msg(listed.code == 0, "`$invocation` gives $option the invalid $value")
                 }
