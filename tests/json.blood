@@ -80,9 +80,10 @@ pub fn keys(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } 
 
 /// The IDs of the issues in a `list` or `show` document.
 pub fn ids(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } {
-    let issues = get(value, "issues")?
+    // Not `len()` alone, which is 0 for `null`.
+    let .List { items } = get(value, "issues")? else { fail broken("`issues` is no list in $value") }
     let found: Vec<str> = []
-    for i in 0..issues.len() { found.push(get_str(issues, "$i.id")?) }
+    for i in 0..items.len() { found.push(get_str(items[i], "id")?) }
     found
 }
 
