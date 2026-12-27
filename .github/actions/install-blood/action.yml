@@ -1,0 +1,29 @@
+# Installs the Blood release that src/package.blood pins, and musl on Linux, which release builds
+# need (ADR-BLOOD-BINARY). To move to another release, change package.blood and the checksums here.
+name: Install Blood
+description: Installs the pinned Blood compiler and fetches the packages of src/
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PLATFORM: ${{ runner.os }}-${{ runner.arch }}
+      run: |
+        case $PLATFORM in
+          Linux-X64) name=linux-x86_64 sha256=e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94 ;;
+          Linux-ARM64) name=linux-arm64 sha256=668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9 ;;
+          macOS-ARM64) name=macos-arm64 sha256=092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7 ;;
+          *) echo "no Blood for $PLATFORM" >&2; exit 1 ;;
+        esac
+        version=$(sed -n 's/^ *toolchain: "\(.*\)".*/\1/p' src/package.blood)
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" \
+          "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-$name.tar.gz"
+        echo "$sha256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+        mkdir "$RUNNER_TEMP/blood"
+        tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+        dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood | head -1)" >> "$GITHUB_PATH"
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update -q && sudo apt-get install -yq musl-dev clang lld
+    - shell: bash
+      run: scripts/blood pkg fetch
