@@ -39,6 +39,7 @@ const GUARDS = [
   ['update: one file twice in a batch is refused', 'if changes[j].file.path == file.path {', 'if false {'],
   ['update: temporary files go after a failure', 'defer discard_all(staged)', ''],
   ['update: the directory is synced', 'let unsynced = sync_dirs(dirs)', 'let unsynced: Option<PathFailure> = .None'],
+  ['update: only a replaced file has a pending move', 'for i in moves { if i < replaced.len() { pending.push(i) } }', 'for i in moves { pending.push(i) }'],
   ['move: the lock', LOCK_IN_MOVE, unlocked(LOCK_IN_MOVE)],
   ['move: the comparison with the bytes read', 'check_unchanged(file, is_written)?', ''],
   ['move: a taken name is refused', '    if is_taken(target)? {\n        fail Error.new(\n            .AmbiguousId', '    if false {\n        fail Error.new(\n            .AmbiguousId'],

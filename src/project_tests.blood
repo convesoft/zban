@@ -128,15 +128,20 @@ test "a move blocked by a file named archive reports the saved contents" {
 // @mara enforces REQ-NO-GIT
 test "no source of zban can start a program" {
     provide { std.sys.SystemFs } {
-        // `scripts/blood` runs the tests in `src/`.
+        // `scripts/blood` runs the tests in `src/`. Blood compiles the files of every directory below.
         let read: u64 = 0
-        for entry in std.sys.Fs.list(".")? {
-            if !entry.name.ends_with(".blood") || entry.name.ends_with("_tests.blood") { continue }
-            let source = std.bytes.to_str(std.sys.Fs.read(entry.name)?)?
-            for way in ["ProcSys", "sys.Process", ".Process", "sys.Host", "sys.run", "sys.spawn", "execve", "fork(", "extern ", "dlsym"] {
-                std.test.assert_eq("${entry.name} names $way", source.contains(way), false)
+        let dirs: Vec<str> = ["."]
+        while (try dirs.pop()) is .Ok(dir) {
+            for entry in std.sys.Fs.list(dir)? {
+                let path = "$dir/${entry.name}"
+                if entry.kind is .Dir { dirs.push(path.clone()) }
+                if !path.ends_with(".blood") || path.ends_with("_tests.blood") { continue }
+                let source = std.bytes.to_str(std.sys.Fs.read(path)?)?
+                for way in ["ProcSys", "sys.Process", ".Process", "sys.Host", "sys.run", "sys.spawn", "execve", "fork(", "extern ", "dlsym"] {
+                    std.test.assert_eq("$path names $way", source.contains(way), false)
+                }
+                read += 1
             }
-            read += 1
         }
         assert read > 15
         let package = std.bytes.to_str(std.sys.Fs.read("package.blood")?)?

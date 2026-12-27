@@ -594,7 +594,9 @@ test "a failed rename and a failed directory sync are reported together" {
             FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) })
         } {
             provide { FaultyFs(Fault { call: .SyncDir, path: ".zban", kind: .Other(std.os.ENOSPC) }) } {
-                assert update_result(project, [change_of("a", false, false), change_of("b", false, false)])
+                // The issue that should move was not replaced, so no move is pending and there is nothing
+                // for `zban check --fix` to repair.
+                assert update_result(project, [change_of("a", false, false), change_of("b", false, true)])
                     == "io: replaced $HOME/a.md, but cannot replace $HOME/b.md: $EIO_TEXT and cannot sync $HOME: No space left on device (os error 28). A power loss may undo the change. $ADVICE"
             }
         }

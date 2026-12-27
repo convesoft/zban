@@ -160,13 +160,21 @@ test "fix stops at a file that it cannot delete or move" {
 // @mara verifies REQ-MERGE-SAFE-IDS
 test "new IDs use every character of the alphabet" {
     provide { CountingRandom } {
-        let seen: Set<u8> = Set.new()
-        for _ in 0..400 {
-            let id = generate_id("ab")?
-            assert parse_id("ab", id).is_some()
-            for i in 3..id.len() { seen.insert(id.byte(i)) }
+        // Written out from the guide, so that a wrong letter in `ID_ALPHABET` fails.
+        let alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+        for prefix in ["zb", "web", "a1b2c3d4"] {
+            let seen: Set<u8> = Set.new()
+            for _ in 0..400 {
+                let id = generate_id(prefix)?
+                assert id.starts_with("$prefix-") && id.len() == prefix.len() + 7
+                assert parse_id(prefix, id).is_some()
+                for i in prefix.len() + 1..id.len() {
+                    assert alphabet.contains(id[i..i + 1])
+                    seen.insert(id.byte(i))
+                }
+            }
+            assert seen.len() == 32
         }
-        assert seen.len() == 32
     }
 }
 

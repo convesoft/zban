@@ -12,17 +12,19 @@ created_at: 2026-12-27T00:30:45Z
 
 ## Tasks
 
-- [ ] `src/` holds the Blood package. The Rust program is gone.
-- [ ] `tests/` drives the Blood program from outside. It stays in Rust as an independent check and uses nothing of the program's code.
-- [ ] CI builds, tests and compares the program on the four targets.
-- [ ] `release.yml`, the npm packages, the licence notices and the version come from the Blood package.
-- [ ] Mara 0.4.1-rc.4 indexes the Blood sources. Every accepted requirement and decision keeps its links and checks, compared with `verification-changes` and `test-changes`.
-- [ ] The Blood decisions supersede ADR-RUST-BINARY, ADR-DEPENDENCIES and ADR-CLI-AND-MCP.
-- [ ] README, user guide, AGENTS.md and t3.json describe the Blood version.
+- [x] `src/` holds the Blood package. The Rust program is gone.
+- [x] `tests/` drives the Blood program from outside. It stays in Rust as an independent check and uses nothing of the program's code.
+- [x] CI builds, tests and compares the program on the two Linux targets. The macOS jobs are off by the user's order until a Mac is available.
+- [x] `release.yml`, the npm packages, the licence notices and the version come from the Blood package.
+- [x] Mara 0.4.1-rc.4 indexes the Blood sources. Every accepted requirement and decision keeps its links and checks, compared with `verification-changes` and `test-changes`.
+- [x] The Blood decisions supersede ADR-RUST-BINARY, ADR-DEPENDENCIES and ADR-CLI-AND-MCP.
+- [x] README, user guide, AGENTS.md and t3.json describe the Blood version.
 
 ## Done when
 
-- [ ] All registered commands pass, and CI is green on every target, apart from the required check that the user removes.
+- [ ] All registered commands pass, and CI is green on Linux, apart from the required check that the user removes.
+- [ ] The tests and the comparison pass on a Mac.
+- [ ] The dry run of `release.yml` passes.
 
 ## Notes
 

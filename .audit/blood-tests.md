@@ -19,7 +19,7 @@ Tests in `tests/suite/` count here when they run with `ZBAN_BIN` set to the port
 | --- | --- | --- |
 | `check::each_broken_project_reports_its_code_severity_and_path` | **new** | `check::each_broken_project_reports_its_code_severity_and_path` in `tests/suite/check.rs`; "the problem codes and their severities are those of the Rust version" in `src/vocabulary_tests.blood` |
 | `cli_errors::each_error_code_is_produced` | **new** | `cli_errors::each_error_code_is_produced` in `tests/suite/cli_errors.rs`; "the error codes are those of the Rust version" in `src/vocabulary_tests.blood` |
-| `issue_files::unknown_block_scalars_survive_an_update_in_indented_headers` | **new** | "an update keeps block scalars below unknown keys and refuses an indented header" in `src/lifecycle_tests.blood`. Dropped half: the port refuses indented headers (`ADR-BLOOD-DEPENDENCIES`), so the suite test fails there. The new test requires the refusal |
+| `issue_files::unknown_block_scalars_survive_an_update_in_indented_headers` | **new** | "an update keeps block scalars below unknown keys and refuses an indented header" in `src/lifecycle_tests.blood`. Dropped half: the port refuses indented headers (`ADR-BLOOD-DEPENDENCIES`), so the suite test is now `issue_files::unknown_block_scalars_survive_an_update_and_indented_headers_are_refused`. Both tests require the refusal |
 | `prime::guide_vocabulary_equals_the_code` | **new** | `prime::guide_vocabulary_equals_the_code` in `tests/suite/prime.rs`; "the guides name exactly the words of the code" in `src/vocabulary_tests.blood` |
 | `check::findings_carry_severity_code_absolute_path_and_message` | **new** | "findings carry severity, code, absolute path and message in order" in `src/project_tests.blood` |
 | `ids::collision_analysis_holds_for_the_alphabet_and_length` | **new** | "the ID alphabet and length give 2^30 IDs" in `src/vocabulary_tests.blood` |
@@ -71,7 +71,7 @@ Tests in `tests/suite/` count here when they run with `ZBAN_BIN` set to the port
 | `relations::related_links_are_stored_once` | **new** | "related links are stored once" in `src/relations_tests.blood` |
 | `relations::show_lists_reverse_relations` | **new** | "show lists the relations from the other side" in `src/relations_tests.blood` |
 | `relations::unknown_and_self_references_fail_with_invalid_reference` | **new** | "every relation refuses an unknown, an unreadable and the same issue" in `src/relations_tests.blood`; "a new issue may name only readable issues and no ancestor as blocker" in `src/relations_tests.blood` |
-| `write_pause::library_writes_ignore_an_inherited_pause` | dropped | Dropped: The port has no library. Its release program provides `Pause.Off`, and `src/release.sh` refuses a build that contains `ZBAN_TEST_` |
+| `write_pause::library_writes_ignore_an_inherited_pause` | dropped | Dropped: The port has no library. Its release program provides `Pause.Off`, and `scripts/build-release.sh` refuses a build that contains `ZBAN_TEST_` |
 | `config::tests::accepts_hand_written_toml` | before | "Config accepts hand-written TOML" in `src/config_tests.blood` |
 | `config::tests::rejects_anything_else` | before | "Config rejects anything else" in `src/config_tests.blood` |
 | `config::tests::renders_and_parses_the_default` | before | "Config renders and parses the default" in `src/config_tests.blood` |
@@ -142,8 +142,8 @@ Tests in `tests/suite/` count here when they run with `ZBAN_BIN` set to the port
 ## Accepted differences from Rust
 
 - The port refuses indented headers, quoted items in `[a, b]` and other YAML outside its strict
-  subset (`ADR-BLOOD-DEPENDENCIES`). With `ZBAN_BIN` set to the port, the suite test
-  `issue_files::unknown_block_scalars_survive_an_update_in_indented_headers` therefore fails.
+  subset (`ADR-BLOOD-DEPENDENCIES`).
+- A comment directly below an unknown key stays. Rust drops it.
 - The message for a header that neither version can read differs. For conflict markers, Rust reports
   `invalid YAML on line 3: mapping values are not allowed in this context` and the port
   ``unsupported header on line 2: expected `key: value` ``.
@@ -160,8 +160,8 @@ issue out of the archive" and "Config refuses two underscores between digits".
 
 ## Expected values of `src/commonmark_tests.blood`
 
-This script, run as `python3 oracle.py DIR` in the repository root, writes `DIR/main.rs` from
-`src/markdown.rs`. As the main file of a crate with `pulldown-cmark` 0.13 it prints the hash of the bodies
+This script, run as `python3 oracle.py DIR` in a checkout of the last Rust version
+(`REFERENCE` in `reference/cli.mjs`), writes `DIR/main.rs` from `src/markdown.rs`. As the main file of a crate with `pulldown-cmark` 0.13 it prints the hash of the bodies
 and then the digits in `COUNTED`. It stops if the Rust version counts a task item
 otherwise than `pulldown-cmark` requires.
 

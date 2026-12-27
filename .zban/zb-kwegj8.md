@@ -19,6 +19,8 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 ## Steps, in order
 
+The trial kept the port in `port/`. zb-ebkff4 moved it: `port/blood` is `scripts/blood`, `port/release.sh` is `scripts/build-release.sh`, and `targets.yml` replaced `blood-trial.yml`.
+
 - [x] **Decisions.** Accept or change the drafts. List each accepted difference in `verify:cli`, so that a new difference fails and an accepted one does not. Compare the saved times with the reported ones, because `verify:cli` accepts any time during its run.
 - [x] **Blood version.** 0.0.24 is the newest release on 2026-12-27. The trial runs on 0.0.24, without the direct C call and the workaround for Intel Macs. Move to the newest release if there is one, and run the macOS checks again.
 - [x] **Parallel worktrees.** `port/blood` starts each new worktree from a copy of a warm Blood store, so that its first test run takes about 2 s instead of 14 s. At most 3 agents on the 8 GB laptop.
@@ -26,11 +28,11 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 - [x] **Reading commands.** `list`, `show`, `check`, `prime` and `--help`.
 - [x] **Writing commands.** `init`, `create`, `delete` and `check --fix`. Test the system errors that `verify:cli` cannot cause, and use the text of the system for errors that Blood does not know, such as a full quota.
 - [x] **MCP.** The five other tools.
-- [x] **Safety check.** `reference/guards.mjs` breaks 44 guards one at a time, and a test fails for each. Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
+- [x] **Safety check.** `reference/guards.mjs` breaks each guard, 47 by now, one at a time, and a test fails for each. Break the Blood version on purpose, once per guard against lost or partial writes, and confirm that a test fails each time. Confirm that release binaries have no test pause and start no program.
 - [x] **Bugs of the Rust version.** Fix them in the port, not in Rust, as the user decided. List each difference in `verify:cli`, so that it is not taken for a mistake. The first is zb-gjm8z6, which is fixed; no case of `verify:cli` reaches it. The second is the search for Greek words in capitals, recorded in `ADR-BLOOD-DEPENDENCIES`.
 - [x] **Releases.** `port/release.sh` builds each target, and `blood-trial.yml` runs all cases on it. Describe the strict header format in the user guide. Build Linux for `x86-64` and `generic` processors and keep the ARM sysroot reproducible. Add the licence notices. Run all cases on each target.
 - [x] **Trial use.** Use the port on disposable copies next to the Rust version.
-- [ ] **Publishing.** Publish the port once the user agrees, and keep the last Rust release available. Then let the three Blood decisions supersede ADR-RUST-BINARY, ADR-DEPENDENCIES and ADR-CLI-AND-MCP, and retire those.
+- [ ] **Publishing.** zb-ebkff4 replaces the Rust program on `main` and retires its decisions. Publish the Blood version once the user agrees, and keep the last Rust release available.
 
 ## Stop conditions
 
@@ -39,7 +41,7 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 ## Speed
 
-Static Linux release at 623bb28 against Rust, `pnpm run benchmark:cli`, 10,000 issues, median. The log `.audit/blood-port.tsv` ends before this measurement.
+Static Linux release at 623bb28 against Rust, `pnpm run benchmark:cli`, 10,000 issues, median.
 
 | Command | Rust | Port |
 | --- | --- | --- |
@@ -57,4 +59,4 @@ Copies of the seven projects with a `.zban/` on this machine, 1,245 issues in al
 
 Three differences in a first run came from issues created in the same second, which both versions list by their random ID.
 
-The user accepted the decisions in `docs/blood-port.mara.md`. Saved and reported times were equal in 3,900 comparisons.
+The user accepted the decisions, which are now in `docs/decisions.mara.md`. Saved and reported times were equal in 3,900 comparisons.

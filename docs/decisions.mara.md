@@ -388,7 +388,7 @@ Each operation loads the files, calls a pure function with the files, the reques
 
 Blood caches a test's result until code that it uses changes, but never for a test that reaches an atomic operation. That excludes the in-memory file system and every layer that owns text. So test rules on pure functions, pass time as an argument, and use the in-memory file system only to test files. `tests/suite` drives the real binary. It stays in Rust, because it is older than the Blood sources and so judges them independently.
 
-The cached results belong to one directory. A new worktree or CI runner runs every test once.
+The cached results belong to one directory. `scripts/blood` starts a new worktree from a copy of a warm store, so only tests whose code differs run again. A CI runner runs every test.
 
 Rejected: testing every operation on the in-memory file system, because each run would repeat all of it.
 

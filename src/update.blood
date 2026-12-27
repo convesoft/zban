@@ -372,7 +372,6 @@ priv fn replace_once(body: str, old: str, new: str) -> str fails { Error } {
 /// The change that turns `file` from `before` into `issue`. Sets `closed_at` when the status
 /// changes from open to closed and removes it when it changes back. Only such a change moves the
 /// file, so one that a hand edit misplaced stays where it is (`REQ-AUTO-ARCHIVE`).
-// @mara implements REQ-CLOSE-CHECKLIST
 // @mara implements REQ-AUTO-ARCHIVE
 priv fn change_to(prefix: str, file: RawFile, before: Issue, issue: Issue, now: str) -> Change fails { Error } {
     let after = issue.clone()
