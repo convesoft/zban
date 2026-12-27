@@ -12,6 +12,14 @@ pub fn get(value: std.json.Value, path: str) -> std.json.Value needs { World } f
     found
 }
 
+/// The list at `path` in `value`, as `get` finds it. `get` with `len()` is not enough, because that is
+/// 0 for `null` and counts the keys of an object.
+pub fn get_list(value: std.json.Value, path: str) -> std.json.Value needs { World } fails { Broken } {
+    let found = get(value, path)?
+    if !found.is_array() { fail broken("`$path` is no list in $value") }
+    found
+}
+
 /// The text at `path` in `value`, as `get` finds it.
 pub fn get_str(value: std.json.Value, path: str) -> str needs { World } fails { Broken } {
     let .Some(text) = get(value, path)?.as_str() else { fail broken("`$path` is no text in $value") }
@@ -80,10 +88,9 @@ pub fn keys(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } 
 
 /// The IDs of the issues in a `list` or `show` document.
 pub fn ids(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } {
-    // Not `len()` alone, which is 0 for `null`.
-    let .List { items } = get(value, "issues")? else { fail broken("`issues` is no list in $value") }
+    let issues = get_list(value, "issues")?
     let found: Vec<str> = []
-    for i in 0..items.len() { found.push(get_str(items[i], "id")?) }
+    for i in 0..issues.len() { found.push(get_str(issues, "$i.id")?) }
     found
 }
 

@@ -27,29 +27,39 @@ log=$(mktemp -d "$root/target/test.XXXXXXXX")
 trap 'rm -rf "$log"' EXIT
 # Runs a command, shows its output and keeps it with the exit status under the name $1.
 logged() {
-  name=$1
+  part=$1
   shift
   {
     status=0
     "$@" 2>&1 || status=$?
-    echo "$status" > "$log/$name.status"
-  } | tee "$log/$name"
+    echo "$status" > "$log/$part.status"
+  } | tee "$log/$part"
 }
 case ${1:-} in
-  '' | -*) logged blood scripts/blood --tests test ;;
-  # Rust separates the parts of a name with `::` and Blood with a dot.
-  *) logged blood scripts/blood --tests test -k "$(printf %s "$1" | sed 's/::/./g')" ;;
+  '' | -*)
+    name=
+    logged blood scripts/blood --tests test
+    ;;
+  *)
+    name=$1
+    # Rust separates the parts of a name with `::` and Blood with a dot.
+    logged blood scripts/blood --tests test -k "$(printf %s "$name" | sed 's/::/./g')"
+    ;;
 esac
 logged cargo cargo test --locked "$@"
 
-# NAME may select tests of one language only. With a typing error it selects none, which must not
-# look like a pass.
-if grep -q 'no matching tests' "$log/blood"; then
-  if grep -q '^running 0 tests' "$log/cargo"; then failed="$failed no-test-selected"; fi
-elif [ "$(cat "$log/blood.status")" != 0 ]; then
+# A part that ran no test must not look like a pass. Only NAME may leave one language without a test,
+# but not both, as a typing error does.
+blood=$(sed -n 's/^\(ok \)\{0,1\}listed=[0-9]* picked=\([0-9]*\) .*/\2/p' "$log/blood" | tail -n 1)
+cargo=$(sed -n 's/^running \([0-9]*\) tests\{0,1\}$/\1/p' "$log/cargo" | tail -n 1)
+if [ -n "$name" ] && [ "$blood" = 0 ] && grep -q '^refused .*: no matching tests$' "$log/blood"; then
+  if [ "$cargo" = 0 ]; then failed="$failed no-test-selected"; fi
+elif [ "$(cat "$log/blood.status")" != 0 ] || [ "${blood:-0}" = 0 ]; then
   failed="$failed blood-suite"
 fi
-[ "$(cat "$log/cargo.status")" = 0 ] || failed="$failed cargo-test"
+if [ "$(cat "$log/cargo.status")" != 0 ] || { [ -z "$name" ] && [ "${cargo:-0}" = 0 ]; }; then
+  failed="$failed cargo-test"
+fi
 
 if [ -n "$failed" ]; then
   echo "scripts/test.sh: failed:$failed" >&2

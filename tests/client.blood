@@ -43,11 +43,12 @@ pub fn Client.instructions(c: Client) -> str needs { suite.World } fails { suite
 
 priv fn Client.line(mut c: Client) -> str needs { suite.World } fails { suite.Broken } {
     loop {
-        let text = std.text.from_utf8_lossy(c.unread.view_of())
-        if (try text.find("\n")) is .Ok(end) {
-            c.unread.clear()
-            c.unread.push_str(text[end + 1..])
-            return text[..end].clone()
+        let size = c.unread.len()
+        let end = std.bytes.find_byte(c.unread.view_of(), 0, size, '\n')
+        if end < size {
+            let line = try { c.unread.to_str_range(0, end)? } catch { _ => fail suite.broken("the server printed invalid UTF-8") }
+            c.unread.consume(end + 1)
+            return line
         }
         if !c.server.read_more(mut c.unread)? { fail suite.broken("the server closed its output") }
     }
@@ -78,14 +79,14 @@ pub fn Client.request(mut c: Client, method: str, params: str) -> std.json.Value
 pub fn Client.tools(mut c: Client) -> std.json.Value needs { suite.World } fails { suite.Broken } {
     let listed = c.request("tools/list", "{}")?
     if listed.get_view("nextCursor").is_some() { fail suite.broken("$listed") }
-    suite.get(listed, "tools")?
+    suite.get_list(listed, "tools")?
 }
 
 /// Calls a tool with `arguments`, a JSON text, and checks that the text content is the same JSON
 /// document as the structured content.
 pub fn Client.call(mut c: Client, tool: str, arguments: str) -> Called needs { suite.World } fails { suite.Broken } {
     let result = c.request("tools/call", "{\"name\":\"$tool\",\"arguments\":$arguments}")?
-    std.test.assert_msg(suite.get(result, "content")?.len() == 1, "$result")
+    std.test.assert_msg(suite.get_list(result, "content")?.len() == 1, "$result")
     std.test.assert_msg(suite.get_str(result, "content.0.type")? == "text", "$result")
     let text = suite.get_str(result, "content.0.text")?
     let document = suite.get(result, "structuredContent")?

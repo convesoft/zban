@@ -44,3 +44,9 @@ Tried and ruled out:
 - One store for both packages: Blood binds a store to one package directory.
 - `errdefer child.abort()` before `finish`: the compiler refuses the later move, so `finish` borrows and `end` consumes.
 - Reporting a broken helper with a failed `assert`: it skips every `defer` and could leave a hung zban behind. Helpers print the reason and fail instead.
+
+Review of the first head found gaps, all fixed and shown with a fault in a scratch copy:
+
+- `scripts/test.sh` without a name passed when one language ran no test, and took a failure whose message held `no matching tests` for an empty selection. It now reads the count of selected tests.
+- The MCP client accepted invalid UTF-8, and `null` or an object where a list belongs. It now fails, as the Rust client does. `get_list` is the helper for lists.
+- Removing the Rust files of one group would have failed Clippy with unused helpers in `common/`. That module allows them until the last step, and `main.rs` lists the files by group so that the three removals do not collide.
