@@ -1,10 +1,11 @@
 ---
 title: Build the static Linux programs after each merge, not on pull requests
-status: in-progress
+status: done
 type: task
 blocked_by:
   - zb-m318kj
 created_at: 2026-12-27T11:28:03Z
+closed_at: 2026-12-27T11:45:15Z
 ---
 
 `targets.yml` builds and tests the static Linux programs on pull requests, but auto-merge does not wait for it, so agents hold back auto-merge by hand. It also does not run on `main`, so two changes that break the build only together stay unnoticed until the next release.
@@ -18,7 +19,7 @@ The user decided on 2026-12-27: tests run on the pull request, and the static bu
 - [x] AGENTS.md: auto-merge needs no wait for these builds. Nobody waits for the run on `main` either. A failure there stops no other work and needs no revert. It is fixed in a pull request of its own.
 - [x] AGENTS.md: before the merge of another Blood release or of a change to `scripts/build-release.sh`, run the workflow by hand on the branch, because the tests of the pull request do not cover these.
 - [x] The comments in `targets.yml` and `ci.yml`, ADR-BLOOD-BINARY and ADR-REFERENCE-CHECK still hold, or are corrected.
-- [ ] After the merge, the run on `main` passes.
+- [x] After the merge, the run on `main` passes.
 
 ## Notes
 
@@ -37,3 +38,10 @@ The user decided on 2026-12-27: tests run on the pull request, and the static bu
 - The comments in `ci.yml`, ADR-BLOOD-BINARY and ADR-REFERENCE-CHECK still hold: none says when the static builds run. The header of `targets.yml` now does.
 - `scripts/lint-workflows.sh` and `dev checks` pass. The changed workflow has not run: that needs the merge.
 - Open: the run on `main` after the merge.
+
+## Summary of Changes
+
+- #149 (3e22260): `targets.yml` runs on a push to `main` and by hand, and no longer on pull requests. The results above hold the details and the rejected concurrency group.
+- The merge started [the first run on `main`](https://github.com/convesoft/zban/actions/runs/52103125559), and both builds passed.
+- Checks: `dev checks`, `scripts/lint-workflows.sh` and the independent `thermo-nuclear-review` passed on #149.
+- Not run: `workflow_dispatch`. The next Blood release or change to `scripts/build-release.sh` uses it first.
