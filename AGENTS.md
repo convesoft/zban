@@ -226,7 +226,9 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 - Enable squash auto-merge, also without asking, only when the review has cleared
   the current head. GitHub then merges it once the required checks pass.
   Do not wait for the static builds of `targets.yml`, neither before the merge nor after it.
-  A failure there stops no other work and needs no revert. Fix it in a pull request of its own.
+  Only another Blood release or a change to `scripts/build-release.sh` needs a passed run
+  before auto-merge (see [Verification](#verification)). A failure on `main` stops no other
+  work and needs no revert. Fix it in a pull request of its own.
 - Disable auto-merge before you push another commit. The new head needs its own
   review.
 
