@@ -3,9 +3,9 @@
 //   node reference/headers.mjs CANDIDATE
 //
 // Every header combines two pieces of YAML in one place of a header, about 40,000 in all, in
-// disposable projects. zban reads a strict subset, so it may refuse what Rust reads. But
-// whatever it does read must be the same issue. Text below an unknown key is not checked, so there
-// it may read an issue that Rust refuses, with the other keys as written.
+// disposable projects. zban may refuse what Rust reads, but whatever it does read must be the same
+// issue. Below an unknown key it may read an issue that Rust refuses, with the other keys as
+// written.
 // It prints up to 20 faults and the counts, and exits with 1 on any fault.
 
 import { execFile } from 'node:child_process';

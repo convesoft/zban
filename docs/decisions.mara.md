@@ -343,7 +343,7 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 
 <a id="01MASY1QMJQZTWH1RM1D3E9H48"></a>
 
-### Use only Blood's standard library and MCP packages
+### Use only packages that come with Blood
 
 | Type | Decision |
 | --- | --- |
@@ -352,7 +352,7 @@ Rejected: waiting for Blood 1.0, which has no date. Rejected: dropping Intel Mac
 | Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 | Supersedes | [ADR-DEPENDENCIES](#01M779N7PPXZEFMF6M942DMS6H) |
 
-Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, and the standard library for JSON and random bytes. Write the issue graph and the configuration reader in zban. Record a decision before adding another package.
+Use `mcp` and `mcp.stdio` from the pinned Blood release for the protocol, `yaml` for issue headers, and the standard library for JSON and random bytes. Write the issue graph and the configuration reader in zban. Record a decision before adding another package.
 
 Accept the protocol behaviour of `mcp`, which differs from the Rust version: it answers the versions 2024-11-05 and 2025-03-26 with 2025-11-25, has no empty lists of resources and prompts, refuses `null` arguments and duplicate keys, answers malformed and over-long lines, and exits with 0 when a client never initializes. [accepted.json](../reference/accepted.json) lists each accepted difference with its exact output for `verify:cli`.
 
@@ -362,11 +362,11 @@ Own the lower case for searches (REQ-LIST-FILTERS): `İ` becomes `i` with a dot 
 
 Refuse a project whose path is not valid UTF-8 with a clear error, because Blood resolves only text paths.
 
-Read issue headers with a strict parser of about 200 lines in zban, and define the header as this subset of YAML: `key: value` lines, and lists as equally indented `- item` lines or `[a, b]`. Below an unknown key, blank lines, comments, indented lines, `- item` lines and lines that start with `]` or `}` are kept as text and not checked (REQ-PRESERVE-CONTENT). A carriage return without a line feed is refused everywhere, because YAML ends a line there. Anything else is refused with its line number. All 777 different headers of the existing projects read the same, so no issue file has to change. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue.
+Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, and nothing but blank lines and comments may come before the first one, so that no text of an unknown key can hide another key or be lost. A header with quoted or indented keys or in braces is therefore refused, and so is a carriage return within a line, which YAML takes for the end of the line. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. `reference/headers.mjs` compares about 40,000 generated headers with the last Rust version: whatever zban reads must be the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes, except that it quotes every hexadecimal and octal integer, because `yaml` takes those beyond 64 bits for text.
 
 Declare no C function. From 0.0.24 the standard library tells `EPERM` from `EACCES` for a refused hard link, which ADR-CREATE-WITHOUT-HARD-LINKS needs. Two removals go through `std.os` instead of `std.sys`: `Fs.remove` deletes files and empty directories alike, so it could take what another program has just put in the place of a file. `package.blood` therefore permits C calls, with an empty list of own symbols, and only `main` provides them.
 
-Rejected: the `yaml` package. It also reads all existing headers, but gives no positions, so zban would still have to split the lines of unknown keys, and it accepts far more than a header needs. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
+Rejected: a strict parser of our own for a part of YAML, which 2.0.0-rc.1 had. It refused multi-line values that 1.0.0 read and was about 140 lines longer. Rejected: the port of `saphyr-parser` from the trial, about 2,000 lines for cases that no issue file contains. Rejected: calling the Rust parser through FFI, which keeps two toolchains.
 
 ---
 

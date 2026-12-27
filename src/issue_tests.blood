@@ -61,9 +61,9 @@ priv fn issue_of(row: IssueRow) -> Issue fails { Error } {
 priv struct Tally {
     /// Both read the same issue, or both find no readable header.
     same: u64
-    /// Refused here only: YAML outside the strict header format.
+    /// Refused here only: quoted or indented keys, very deep nesting, and text that YAML forbids.
     refused: u64
-    /// Refused by the Rust version only: something below an unknown key, which is kept unread.
+    /// Refused by the Rust version only: merge keys, and tabs and colons that YAML allows.
     unread: u64
     /// An unknown key also keeps the blank lines and comments that follow its value.
     trailing: u64
@@ -77,7 +77,7 @@ priv fn tally(cases: str) -> Tally needs { std.test.Asserts } fails { std.json.B
         for problem in parsed.problems { problems.push("${problem.code.as_str()}: ${problem.message}\n") }
         let expected = ""
         for problem in row.problems { expected.push("${problem.code}: ${problem.message}\n") }
-        let refuses = problems.starts_with("unparseable: unsupported header on line ")
+        let refuses = problems.starts_with("unparseable: invalid header on line ")
         if expected.starts_with("unparseable: ") && problems != expected {
             if refuses { result.same += 1 } else { result.unread += 1 }
             continue
@@ -126,16 +126,16 @@ priv fn without_gaps(entry: str) -> Vec<str> {
     lines
 }
 
-test "headers read as in the Rust version, apart from the strict format" {
-    assert tally(HEADERS_CASES)? == Tally { same: 307, refused: 73, unread: 182, trailing: 9 }
+test "headers read as in the Rust version, apart from rare YAML" {
+    assert tally(HEADERS_CASES)? == Tally { same: 474, refused: 76, unread: 12, trailing: 9 }
 }
 
 // @mara verifies REQ-PRESERVE-CONTENT
 // @mara verifies ADR-MERGE-FRIENDLY-FORMAT
 // @mara verifies REQ-ONE-FILE
 // @mara verifies REQ-DAMAGED-DATA
-test "files read as in the Rust version, apart from the strict format" {
-    assert tally(FILES_CASES)? == Tally { same: 64, refused: 16, unread: 0, trailing: 1 }
+test "files read as in the Rust version, apart from rare YAML" {
+    assert tally(FILES_CASES)? == Tally { same: 70, refused: 9, unread: 0, trailing: 2 }
 }
 
 // @mara verifies REQ-ONE-FILE
@@ -147,10 +147,10 @@ test "issues are encoded or refused as in the Rust version" {
         assert issue.render() == row.rendered
         match move try issue.encode("zb") {
             .Ok(text) => {
-                // Text of an unknown key is kept unread, so these two write what Rust refuses.
-                let unread = text.contains("\ncustom: [unclosed\n") || text.contains("\ncustom: 1\n\n")
-                std.test.assert_eq(text, unread, row.encoded.is_none())
-                if !unread { std.test.assert_eq(issue.title, text, row.encoded ?? "refused") }
+                // Rust refuses to write the blank line after an unknown key, which zban keeps.
+                let has_gap = text.contains("\ncustom: 1\n\n")
+                std.test.assert_eq(text, has_gap, row.encoded.is_none())
+                if !has_gap { std.test.assert_eq(issue.title, text, row.encoded ?? "refused") }
             }
             .Err(error) => {
                 assert row.error is .Some(_)
