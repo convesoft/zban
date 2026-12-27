@@ -59,6 +59,12 @@ pub fn escaped(text: str) -> str {
     quoted[1..quoted.len() - 1].clone()
 }
 
+/// `text` as it stands between the quotes of a JSON string, for a path in an expected document.
+pub fn escaped(text: str) -> str {
+    let quoted = "${std.json.Value.Str(text.clone())}"
+    quoted[1..quoted.len() - 1].clone()
+}
+
 /// The one JSON document that a run printed.
 pub fn document(output: Output) -> std.json.Value needs { World } fails { Broken } {
     if output.stdout.is_empty() { fail broken("exit status ${output.code} without a document: ${output.stderr}") }
