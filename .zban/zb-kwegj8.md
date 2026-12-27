@@ -35,3 +35,17 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 - A Blood release removes something that the port needs, and the pinned release has a defect without a workaround.
 - A guard against lost or partial writes cannot be tested in Blood.
+
+## Speed
+
+Static Linux release at 623bb28 against Rust, `pnpm run benchmark:cli`, 10,000 issues, median. The log `.audit/blood-port.tsv` ends before this measurement.
+
+| Command | Rust | Port |
+| --- | --- | --- |
+| `list` | 261 ms | 197 ms |
+| `list --all --search` | 280 ms | 354 ms |
+| `show` | 251 ms | 197 ms |
+| `check` | 253 ms | 189 ms |
+| `update --append` | 266 ms | 192 ms |
+
+Memory is about equal, 51 to 55 MB. The program has 1.3 MB instead of 5.8 MB.
