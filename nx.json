@@ -1,18 +1,11 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "analytics": false,
-  "plugins": ["@convesoft/nx-rust"],
-  "targetDefaults": {
-    "@convesoft/nx-rust:cargo": {},
-    "@convesoft/nx-rust:cargo-outputs": {},
-    "@convesoft/nx-rust:run": {},
-    "@convesoft/nx-rust:lockfile": {},
-    "@convesoft/nx-rust:release-publish": {}
-  },
   "release": {
     "projects": ["zban"],
     "version": {
-      "conventionalCommits": true
+      "conventionalCommits": true,
+      "versionActions": "./scripts/nx-version-actions.mjs"
     },
     "conventionalCommits": {
       "useCommitScope": false

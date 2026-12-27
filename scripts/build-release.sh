@@ -20,6 +20,17 @@ case $target in
   aarch64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;
   *) echo "unknown target $target" >&2; exit 2 ;;
 esac
+case $target in
+  *musl)
+    # musl-copyright.txt is the COPYRIGHT file of these versions, which are the same. For another
+    # version, compare the file with that of its source.
+    musl=$(dpkg-query -W -f '${Version}' musl-dev)
+    case $musl in
+      1.2.4-* | 1.2.5-*) ;;
+      *) echo "scripts/musl-copyright.txt is not checked for musl $musl" >&2; exit 1 ;;
+    esac
+    ;;
+esac
 # Both files get their names only when they are complete, the program last, so a failure leaves no
 # program. A link with such a name is replaced and not followed.
 rm -f "$dir/zban"
@@ -38,6 +49,17 @@ case $status in
   *) echo "the $target build could not be searched for test hooks" >&2; exit 1 ;;
 esac
 
+# The oldest macOS that the program starts on, which README.md names.
+case $target in
+  *darwin)
+    oldest=$(vtool -show-build "$new/zban" | awk '$1 == "minos" { print $2 }')
+    if [ "$oldest" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+      echo "the $target build needs macOS '$oldest', not $MACOSX_DEPLOYMENT_TARGET" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 home=$(dirname "$(readlink -f "$(command -v blood)")")
 {
   echo "zban contains parts of Blood's standard library and packages. Their licences follow."
@@ -46,6 +68,10 @@ home=$(dirname "$(readlink -f "$(command -v blood)")")
     *musl)
       echo
       echo "zban contains musl, the C library, under the following licence."
+      echo
+      cat ../scripts/musl-copyright.txt
+      echo
+      echo "The package of musl that zban is built with adds the following."
       echo
       cat /usr/share/doc/musl-dev/copyright
       ;;
