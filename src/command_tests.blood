@@ -152,6 +152,24 @@ test "standard input stands for one text" {
     }
 }
 
+// @mara verifies REQ-BODY-EDITS
+test "standard input keeps its line endings and must be UTF-8" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
+        put_linked()?
+        std.sys.Stdio.Capture.feed_text("a\r\nb\r\n")
+        assert run_command(["update", "zb-aaaaaa", "--body", "-", "-C", "/w"]) == 0
+        let written = text_at("/w/.zban/zb-aaaaaa.md")
+        assert written.ends_with("---\n\na\r\nb\n")
+        for command in ["update zb-aaaaaa --body - -C /w", "update zb-aaaaaa --append - -C /w", "create T --body - -C /w"] {
+            std.sys.Stdio.Capture.feed([0x61u8, 0xff])
+            assert run_command(command.split(" ")) == 1
+        }
+        let refused = "error: cannot read standard input: stream did not contain valid UTF-8 [io]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "$refused$refused$refused"
+        assert text_at("/w/.zban/zb-aaaaaa.md") == written && std.sys.Fs.list("/w/.zban")?.len() == 4
+    }
+}
+
 test "the server updates an issue and marks failures as tool errors" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         put_linked()?

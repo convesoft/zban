@@ -1,0 +1,155 @@
+/// The whole text for humans, which no other test pins. Each expected text is one that zban 1.0.0
+/// printed too.
+namespace suite.human_output
+
+/// Issues of every type, open and closed, that use every relation.
+priv fn project() -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } {
+    suite.project([
+        (suite.open("zb-aaaaaa"), suite.issue("Existing task", "todo", "task", "priority: low\ntags:\n  - cli\n  - storage\n", 1, "")),
+        (suite.open("zb-bbbbbb"), suite.issue(
+            "Blocked task", "in-progress", "task", "priority: critical\nparent: zb-eeeeee\nblocked_by:\n  - zb-aaaaaa\n", 2,
+            "- [ ] Step\n- [x] Done step\n\n## Handoff\n\n- Next: the step\n",
+        )),
+        (suite.open("zb-cccccc"), suite.issue(
+            "Ünïcode 日本 bug", "todo", "bug", "priority: high\nparent: zb-eeeeee\nrelated:\n  - zb-aaaaaa\n", 3,
+            "First line.\n  A Needle in it.\n",
+        )),
+        (suite.open("zb-dddddd"), suite.issue("Parked", "draft", "feature", "discovered_from: zb-bbbbbb\n", 4, "")),
+        (suite.open("zb-eeeeee"), suite.issue("Epic", "todo", "epic", "", 5, "")),
+        (suite.archived("zb-ffffff"), suite.issue("Finished", "done", "task", "parent: zb-eeeeee\n", 6, "- [x] All\n")),
+    ])?
+}
+
+/// Runs a command that must succeed without a warning, and compares all that it prints.
+priv fn assert_prints(root: str, args: [str], expected: str) needs { suite.World } fails { suite.Broken } {
+    let output = suite.zban(root, args)?
+    let words: Vec<str> = [arg.clone() for arg in args]
+    let name = std.text.join(words, " ")
+    std.test.assert_msg(output.code == 0 && output.stderr.is_empty(), "$name: $output")
+    std.test.assert_eq_str(name, output.stdout, expected.replace("ROOT", root))
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "list_prints_a_row_for_each_issue" {
+    provide { std.sys.Host } {
+        let dir = project()?
+        defer dir.close_quiet()
+        assert_prints(dir.path(), ["list", "--all"], """
+            zb-bbbbbb  in-progress  critical  task     Blocked task  [1/2]
+            zb-cccccc  todo         high      bug      Ünïcode 日本 bug
+            zb-dddddd  draft        normal    feature  Parked
+            zb-eeeeee  todo         normal    epic     Epic  children 1/3 closed
+            zb-ffffff  done         normal    task     Finished  [1/1]
+            zb-aaaaaa  todo         low       task     Existing task
+
+            """)?
+        assert_prints(dir.path(), ["list", "--search", "NEEDLE"], """
+            zb-cccccc  todo         high      bug      Ünïcode 日本 bug
+              A Needle in it.
+
+            """)?
+    }
+}
+
+// @mara verifies REQ-RELATIONS
+test "show_prints_every_field_that_has_a_value" {
+    provide { std.sys.Host } {
+        let dir = project()?
+        defer dir.close_quiet()
+        assert_prints(dir.path(), ["show", "zb-bbbbbb", "zb-aaaaaa", "zb-cccccc", "zb-dddddd", "zb-eeeeee", "zb-ffffff"], """
+            zb-bbbbbb: Blocked task
+            status: in-progress
+            type: task
+            priority: critical
+            parent: zb-eeeeee
+            blocked_by: zb-aaaaaa
+            discovered: zb-dddddd
+            created_at: 2026-01-01T00:00:02Z
+            handoff: time unknown
+            checklist: 1/2 checked
+            ready: no (status, blocked_by:zb-aaaaaa)
+            path: ROOT/.zban/zb-bbbbbb.md
+
+            - [ ] Step
+            - [x] Done step
+
+            ## Handoff
+
+            - Next: the step
+
+            zb-aaaaaa: Existing task
+            status: todo
+            type: task
+            priority: low
+            tags: cli, storage
+            blocks: zb-bbbbbb
+            related_from: zb-cccccc
+            created_at: 2026-01-01T00:00:01Z
+            ready: yes
+            path: ROOT/.zban/zb-aaaaaa.md
+
+            zb-cccccc: Ünïcode 日本 bug
+            status: todo
+            type: bug
+            priority: high
+            parent: zb-eeeeee
+            related: zb-aaaaaa
+            created_at: 2026-01-01T00:00:03Z
+            ready: yes
+            path: ROOT/.zban/zb-cccccc.md
+
+            First line.
+              A Needle in it.
+
+            zb-dddddd: Parked
+            status: draft
+            type: feature
+            priority: normal
+            discovered_from: zb-bbbbbb
+            created_at: 2026-01-01T00:00:04Z
+            ready: no (status)
+            path: ROOT/.zban/zb-dddddd.md
+
+            zb-eeeeee: Epic
+            status: todo
+            type: epic
+            priority: normal
+            children: zb-bbbbbb, zb-cccccc, zb-ffffff
+            created_at: 2026-01-01T00:00:05Z
+            child_counts: 1/3 closed
+            ready: no (epic)
+            path: ROOT/.zban/zb-eeeeee.md
+
+            zb-ffffff: Finished
+            status: done
+            type: task
+            priority: normal
+            parent: zb-eeeeee
+            created_at: 2026-01-01T00:00:06Z
+            closed_at: 2026-02-01T00:00:00Z
+            checklist: 1/1 checked
+            ready: no (status)
+            path: ROOT/.zban/archive/zb-ffffff.md
+
+            - [x] All
+
+            """)?
+    }
+}
+
+test "a_change_prints_one_line" {
+    provide { std.sys.Host } {
+        let dir = project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert_prints(root, ["update", "zb-aaaaaa", "-s", "done"], "Updated zb-aaaaaa: Existing task\n")?
+        assert_prints(root, ["delete", "zb-dddddd"], "Deleted zb-dddddd: Parked\n")?
+        let empty = suite.temp_dir()?
+        defer empty.close_quiet()
+        assert_prints(empty.path(), ["init", "--prefix", "app"], "Created ROOT/.zban with ID prefix app\n")?
+        let created = suite.zban(empty.path(), ["create", "New"])?
+        assert created.code == 0
+        let name = suite.names("${empty.path()}/.zban")?.filter { name => name.ends_with(".md") }
+        std.test.assert_eq_str("create", created.stdout, "Created ${name[0].replace(".md", "")}: New\n")
+    }
+}

@@ -1,0 +1,155 @@
+/// One MCP session over time: changes that others make while it runs, and messages that the server
+/// cannot accept.
+namespace suite.mcp_session
+
+priv const A: str = "zb-aaaaaa"
+
+/// The document of `zban show ID`, which a call of `show_issues` for the same issue must equal.
+priv fn shown(mut client: suite.client.Client, root: str, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let called = client.call("show_issues", "{\"ids\": [\"$id\"]}")?
+    let expected = suite.ok(root, ["show", id.clone()])?
+    suite.require(called.document == expected, "show_issues gives ${called.text}\nzban show gives $expected")?
+    suite.get(expected, "issues.0")?
+}
+
+/// The server keeps nothing between two calls: neither the project, nor its configuration, nor an issue.
+// @mara verifies REQ-MCP-STDIO
+// @mara verifies REQ-SURFACE-PARITY
+// @mara verifies REQ-PRESERVE-CONTENT
+test "each_call_sees_what_others_changed_since_the_last_one" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let client = suite.client.connect(root, [])?
+        defer client.end()
+        suite.require(suite.client.error_code(client.call("list_issues", "{}")?)? == "project_not_found", "a project before init")?
+
+        // The project comes after the server.
+        let _ = suite.ok(root, ["init", "--prefix", "app"])?
+        let created = client.call("create_issue", r#"{"title": "First", "body": "- [ ] Step"}"#)?
+        suite.require(!created.is_error, created.text)?
+        let id = suite.get_str(created.document, "id")?
+        suite.require(id.starts_with("app-"), id)?
+        let path = suite.open(id)
+
+        // A change by hand, then one on the command line. The next call builds on both.
+        suite.write_files(root, [(path.clone(), suite.read(root, path)?.replace("title: First\n", "title: By hand\nowner: me\n"))])?
+        suite.require(suite.get_str(shown(mut client, root, id)?, "title")? == "By hand", "the title is not the one by hand")?
+        let _ = suite.ok(root, ["update", id.clone(), "--append", "From the command line", "--add-tag", "cli"])?
+        let updated = client.call("update_issue", "{\"id\": \"$id\", \"append\": \"From MCP\", \"add_tag\": [\"mcp\"]}")?
+        suite.require(!updated.is_error, updated.text)?
+        let issue = shown(mut client, root, id)?
+        suite.require(suite.get(issue, "tags")? == suite.parse(r#"["cli", "mcp"]"#)?, "$issue")?
+        suite.require(suite.get_str(issue, "body")? == "- [ ] Step\n\nFrom the command line\n\nFrom MCP\n", "$issue")?
+        suite.require(suite.read(root, path)?.contains("\nowner: me\n"), "the unknown key is lost")?
+
+        // Closed and deleted on the command line.
+        let _ = suite.ok(root, ["update", id.clone(), "-s", "done", "--force"])?
+        suite.require(suite.get_str(shown(mut client, root, id)?, "path")? == "$root/${suite.archived(id)}", "the issue is not in the archive")?
+        let open = client.call("list_issues", "{}")?
+        suite.require(suite.get_list(open.document, "issues")?.len() == 0, open.text)?
+        let _ = suite.ok(root, ["delete", id.clone()])?
+        suite.require(suite.client.error_code(client.call("update_issue", "{\"id\": \"$id\", \"status\": \"todo\"}")?)? == "not_found", "a deleted issue is found")?
+
+        // Another configuration.
+        suite.write_files(root, [(".zban/config.toml", suite.CONFIG)])?
+        let created = client.call("create_issue", r#"{"title": "Second"}"#)?
+        suite.require(suite.get_str(created.document, "id")?.starts_with("zb-"), created.text)?
+        suite.require(client.finish()? == 0, "the server failed")?
+    }
+}
+
+/// `initialize` with this protocol version, which always has the ID 1.
+priv fn initialize(version: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$version\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"0\"}}}\n"
+}
+
+/// Sends `input` after the handshake to a server in `dir`, which must then end by itself, and returns
+/// its answers after the one to `initialize`.
+priv fn answers(dir: str, input: str) -> Vec<std.json.Value> needs { suite.World } fails { suite.Broken } {
+    let ready = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
+    let output = suite.zban_with_input(dir, ["mcp"], "${initialize("2025-06-18")}$ready$input")?
+    suite.require(output.code == 0, "$output")?
+    let lines = output.stdout.lines()
+    suite.require(lines.len() > 0 && suite.get_str(suite.parse(lines[0])?, "result.protocolVersion")? == "2025-06-18", "$output")?
+    let found: Vec<std.json.Value> = []
+    for i in 1..lines.len() { found.push(suite.parse(lines[i])?) }
+    found
+}
+
+/// The call of `update_issue` with the ID 9, and no line feed at its end.
+priv fn update_call(arguments: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"update_issue\",\"arguments\":$arguments}}"
+}
+
+/// The behaviour of Blood's `mcp` package that the decision accepts. Another Blood release may change
+/// it, which then needs a new decision.
+// @mara verifies ADR-BLOOD-DEPENDENCIES
+// @mara verifies REQ-MCP-STDIO
+test "the_server_answers_what_it_refuses_and_goes_on" {
+    provide { std.sys.Host } {
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before = suite.read(root, suite.open(A))?
+        let refused: [(str, i64); 6] = [
+            ("{oops", -32700),
+            (update_call("null"), -32602),
+            (r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nope","arguments":{}}}"#, -32602),
+            (r#"{"jsonrpc":"2.0","id":9,"method":"resources/list"}"#, -32601),
+            (r#"{"jsonrpc":"2.0","id":9,"method":"prompts/list"}"#, -32601),
+            (r#"{"jsonrpc":"2.0","id":9,"method":"nope/nope"}"#, -32601),
+        ]
+        let ping = r#"{"jsonrpc":"2.0","id":10,"method":"ping"}"#
+        for (line, code) in refused {
+            let found = answers(root, "$line\n$ping\n")?
+            std.test.assert_eq("the answers to $line", found.len(), 2)
+            assert suite.get(found[0], "error.code")? == std.json.Value.from_i64(code)
+            assert suite.get(found[1], "result")? == suite.parse("{}")?
+        }
+        // A tool error, because the tool reads its own arguments.
+        let found = answers(root, "${update_call(r#"{"id": "zb-aaaaaa", "append": "a", "append": "b"}"#)}\n$ping\n")?
+        assert found.len() == 2
+        assert suite.get_str(found[0], "result.structuredContent.error.code")? == "usage"
+        assert suite.read(root, suite.open(A))? == before
+
+        for (asked, given) in [
+            ("2025-11-25", "2025-11-25"), ("2025-06-18", "2025-06-18"), ("2025-03-26", "2025-11-25"),
+            ("2024-11-05", "2025-11-25"), ("1999-01-01", "2025-11-25"),
+        ] {
+            let output = suite.zban_with_input(root, ["mcp"], initialize(asked))?
+            assert output.code == 0
+            std.test.assert_eq_str(asked, suite.get_str(suite.parse(output.stdout)?, "result.protocolVersion")?, given)
+        }
+
+        // A client that never initializes.
+        let output = suite.zban(root, ["mcp"])?
+        assert output.code == 0 && output.stdout == "" && output.stderr == ""
+    }
+}
+
+/// A body that the command line takes must not be too long for MCP, up to messages of 16 MiB.
+// @mara verifies REQ-SURFACE-PARITY
+test "a_message_may_be_16_mib_long" {
+    provide { std.sys.Host } {
+        let dir = suite.client.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let longest: u64 = 16 * 1024 * 1024 - 1
+        let empty = update_call("{\"id\":\"$A\",\"body\":\"\"}").len()
+        let body = std.text.repeat("x", longest - empty)
+        let found = answers(root, "${update_call("{\"id\":\"$A\",\"body\":\"$body\"}")}\n")?
+        assert found.len() == 1
+        assert suite.get_str(found[0], "result.structuredContent.id")? == A
+        let written = suite.read(root, suite.open(A))?
+        assert written.ends_with("\n---\n\n$body\n")
+
+        // One byte more is refused, and the server goes on.
+        let found = answers(root, "${update_call("{\"id\":\"$A\",\"body\":\"y$body\"}")}\n${update_call("{\"id\":\"$A\",\"status\":\"draft\"}")}\n")?
+        assert found.len() == 2
+        assert suite.get(found[0], "error.code")? == std.json.Value.from_i64(-32600)
+        assert suite.get_str(found[1], "result.structuredContent.status")? == "draft"
+        assert suite.read(root, suite.open(A))? == written.replace("status: todo\n", "status: draft\n")
+    }
+}
