@@ -1,9 +1,8 @@
 ---
 title: Pack, publish and check the npm packages with dev npm and start zban directly
-status: done
+status: in-progress
 type: task
 created_at: 2026-12-27T20:50:49Z
-closed_at: 2026-12-27T20:59:32Z
 ---
 
 zban makes its npm packages with scripts of its own, and its npm command is a Node process around the program. `dev npm` 0.4.1 packs, publishes and checks packages from `dev.toml`. The operator agreed on 2026-12-27 to use it, with the launcher `direct`: an install script puts the program in the place of the command, so nothing runs before it. Users must allow that script, so this is a breaking change for 2.0.0.
@@ -19,7 +18,7 @@ Read `ADR-NPM-DISTRIBUTION`, `ADR-BLOOD-BINARY`, and `docs/npm.mara.md` in https
 - [x] README and `docs/mcp.mara.md` show how to allow the script, and each command was tried.
 - [x] `ADR-NPM-DISTRIBUTION` describes the new way and says why the launcher is `direct`.
 - [x] The old and new tarballs are compared, and the pull request explains each difference.
-- [x] The dry run of the release passes, with the install test on Linux and macOS.
+- [ ] The dry run of the release passes, with the install test on Linux and macOS.
 - [x] `dev checks` passes.
 
 ## Summary of Changes
@@ -42,3 +41,14 @@ Tried and ruled out:
 - Only repeating `mise use` to update: mise keeps the installed version until `mise upgrade`.
 
 Extended by the operator on the same day: `dev npm` publishes, checks and verifies with pnpm, so no release job sets up Node. Only the CI job that runs Mara still does. The install test covers npm and pnpm. Trusted Publishing with pnpm is unproven until the next prerelease. To go back, remove `client` from `dev.toml` and set up npm 11.5.1 or later in the jobs that publish and verify.
+
+## Blocked: dev npm 0.4.1 cannot publish with pnpm on GitHub
+
+`dev npm` reads the dist-tags from the standard output of `pnpm dist-tag ls` and refuses any other line. In GitHub Actions pnpm prints more there:
+
+- In a job without `id-token: write`, pnpm 12.21 prints `[WARN] Skipped OIDC`. CI failed on this at 4f6590a. pnpm 12.31 does not print it.
+- In a job with it, such as `publish`, also pnpm 12.31 prints a line `GET ... 200 1ms` for the request of the token. Shown with a token service on one machine, not on GitHub. `dev npm publish` then fails before the first upload, after `dev release publish` has pushed the tag.
+
+Missing in `dev npm`: ask for the dist-tags so that only they are on the standard output, such as with `--loglevel=error` for this call, or skip lines that are none.
+
+Not taken: `loglevel: error` in `pnpm-workspace.yaml`. `dev npm check` then works, but pnpm also hides its warnings while it publishes, which say why Trusted Publishing failed.
