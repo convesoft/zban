@@ -108,12 +108,13 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 - After a change to `.github/workflows/`, run `scripts/lint-workflows.sh`, as CI does. It
   downloads pinned actionlint and shellcheck. It does not show that a workflow works.
 - CI on a pull request checks the contents of the main npm package. The checks in
-  `release.yml` run only there: on `main` or `release/*`, for a version without a tag
-  or npm release. For a change to that workflow, `scripts/build-release.sh`,
+  `release.yml` run only there: a dry run on `main` or `release/*`, a real release only on
+  `main`, both for a version without a tag or npm release. For a change to that workflow,
+  `scripts/prepare-release.sh`, `scripts/build-release.sh`,
   `scripts/package-npm.mjs`, `scripts/version.mjs`, `scripts/nx-version-actions.mjs` or
   `npm/`, report that they have not run. They run in the dry
-  run before the next release, which skips publishing and the smoke test of the public
-  registry.
+  run before the next release, which needs no approval and skips publishing and the smoke
+  test of the public registry.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
 - After changing a guard in `src/files.blood` against lost or partial writes, add its broken
   form to `reference/guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`

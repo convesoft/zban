@@ -169,7 +169,13 @@ registry token.
 On pull requests and pushes to `main`, pack the dispatcher and check that it
 includes the CLI launcher, licenses, README and every file in `docs/`. Reserve
 the four native builds and installation tests for the manually dispatched
-release workflow. A dry run checks the release commit before publication.
+release workflow. A dry run checks the release commit before publication. It is a job
+of its own with a read-only token and no approval, because it publishes nothing.
+
+Publish only from `main`, through the environment `npm`, which trusted publishing
+names. A dry run may also run from `release/*`. The dist-tag is `next` unless the
+dispatch names another, and a prerelease under `latest` is refused before the builds,
+so one forgotten input cannot give a release candidate to every user.
 
 ---
 

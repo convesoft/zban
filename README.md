@@ -186,11 +186,15 @@ To cut a release:
    must be equal. `node scripts/version.mjs` checks that and prints the version.
 2. Merge the pull request to `main`.
 3. Start [`release.yml`](.github/workflows/release.yml) by hand. By default it is a
-   dry run, which publishes nothing.
-4. Start it again with `dry_run` off.
+   dry run, which publishes nothing and needs no approval. It runs from `main` or a
+   `release/*` branch.
+4. Start it again from `main` with `dry_run` off. `dist_tag` is `next` by default. Set
+   it to `latest` for a stable version. The workflow refuses a prerelease under `latest`
+   and a real release from another branch. The job that publishes uses the environment
+   `npm`.
 
 The workflow builds the four targets, runs the tests, and packs and tries the
-archives and npm packages. It then publishes the four platform packages and
+archives and npm packages. A real release then publishes the four platform packages and
 `@convesoft/zban` to npm with OIDC Trusted Publishing. Last, it creates the
 `vX.Y.Z` tag and the GitHub Release, with notes from the Conventional Commits, and
 attaches the archives and `SHA256SUMS`.
