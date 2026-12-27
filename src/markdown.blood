@@ -33,26 +33,16 @@ pub fn stored(text: str) -> str {
     "${text[0..end]}\n"
 }
 
-/// Appends stored text to `body` after exactly one blank line (`REQ-BODY-EDITS`).
+/// Appends stored text to `body` after exactly one blank line (`REQ-BODY-EDITS`). Only spaces, tabs
+/// and line endings give way for it. Markdown reads other white space as text, so `<pre` followed
+/// by a no-break space opens no block, but would without it.
 pub fn joined(body: str, text: str) -> str {
     let added = stored(text)
     if added.is_empty() { return body.clone() }
-    let end = trimmed_end(body)
+    let end = body.len()
+    while end > 0 && (body.byte(end - 1) == ' ' || body.byte(end - 1) == '\t' || ends_line(body.byte(end - 1))) { end -= 1 }
     if end == 0 { return added }
     "${body[0..end]}\n\n$added"
-}
-
-/// Where `text` ends without its trailing Unicode whitespace. `std.text.trim_end` knows only
-/// ASCII whitespace.
-priv fn trimmed_end(text: str) -> u64 {
-    let end: u64 = 0
-    let at: u64 = 0
-    while at < text.len() {
-        let next = std.text.decode_char(text, at)
-        at += next.len
-        if !is_unicode_space(next.c) { end = at }
-    }
-    end
 }
 
 /// The Unicode property `White_Space`.
@@ -62,16 +52,17 @@ priv fn is_unicode_space(c: u32) -> bool {
         || c == 0x3000
 }
 
-/// `text` without the Unicode whitespace around it.
+/// `text` without the Unicode whitespace around it. `std.text.trim` knows only ASCII whitespace.
 priv fn trimmed(text: str) -> str {
-    let end = trimmed_end(text)
     let start: u64 = 0
-    while start < end {
-        let next = std.text.decode_char(text, start)
-        if !is_unicode_space(next.c) { break }
-        start += next.len
+    let end: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        at += next.len
+        if !is_unicode_space(next.c) { end = at } else if end == 0 { start = at }
     }
-    text[start..end].clone()
+    if end == 0 { "" } else { text[start..end].clone() }
 }
 
 /// A heading that is in no list or quote.

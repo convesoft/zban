@@ -24,14 +24,15 @@ Blood ships an `md` package that reads GitHub Flavored Markdown. With it, zban c
 
 ## Summary of Changes
 
-`md` finds the tasks and headings of a body. `src/markdown.blood` has 121 lines instead of 268.
+`md` finds the tasks and headings of a body. `src/markdown.blood` has 121 lines instead of 268, now 114 after the fixes below.
 
 - Of 1,259 issues in seven projects one differs: nine lines that start with `- [x]- [ ]` are no tasks.
 - 40,000 random bodies were compared with `mdast-util-from-markdown` and its GitHub extension. 98 % agree on tasks and handoff notes. The rest are layouts that the two parsers read differently. In most of them `md` finds a numbered task that the other one misses.
 - `md` 0.0.24 misses a task nested in a list item that holds nothing but a link definition (`- [a]: b`). No issue has one.
 - The program grows from 1.78 to 2.20 MB. `list --all` on 618 issues takes 24 instead of 20 ms. Fifteen kinds of hard bodies with up to 300,000 characters cause no delay.
 
-- A review found that a note starting with a byte order mark could hide the tasks after it. A note is now checked below its heading, as it stands in the body, must read back exactly as given and be the only one. 1,204 accepted notes in random bodies kept all other text and tasks, also after a later append and a second note.
+- A review found that a note starting with a byte order mark could hide the tasks after it. A note is now checked below its heading, as it stands in the body, must read back exactly as given and be the only one. 2,852 accepted notes in random bodies kept all other text and tasks, also after a later append and a second note.
+- `--append` trims only spaces, tabs and line endings before the new text. It used to drop all Unicode white space, which can turn text such as `<pre` and a no-break space into an open block that hides the appended tasks.
 - 390 random sessions match the Rust version. Three bodies in `reference/sessions.mjs` were reworded, because they held a numbered task, a task after a bare carriage return and one in indented code, which count differently on purpose. `src/markdown_tests.blood` pins these.
 
 Ruled out: keeping the test that compared the scanner with a CommonMark parser on 5,000 bodies. It checked the scanner, which is gone.

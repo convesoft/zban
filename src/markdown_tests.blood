@@ -38,7 +38,10 @@ test "checklists and stored text follow the Rust version or Markdown" {
         } else if row.kind == "stored" {
             assert stored(row.text) == row.stored
         } else {
-            assert joined(row.body, row.text) == row.joined
+            // Rust dropped any Unicode white space before the text. zban keeps what Markdown reads as text.
+            let is_kept = (i >= 271 && i <= 273) || (i >= 289 && i <= 291) || (i >= 295 && i <= 297)
+            let expected = if is_kept { "${row.body.replace("\n", "")}${row.joined[1..]}" } else { row.joined.clone() }
+            std.test.assert_eq("row $i", joined(row.body, row.text), expected)
         }
     }
 }
@@ -84,6 +87,14 @@ test "tasks in a fenced block do not count, wherever the block starts and ends" 
     for row in rows { std.test.assert_eq(debug_text(row.0), checklist(row.0).total, row.1) }
     for indent in ["", " ", "  ", "   "] { assert checklist("a\n${indent}```\n- [ ] in\n${indent}```\n- [ ] b\n").total == 1 }
     for indent in ["    ", "\t", "  \t", "      "] { assert checklist("Prose\n${indent}```\n- [ ] after\n").total == 1 }
+}
+
+// @mara verifies REQ-BODY-EDITS
+test "appending keeps white space that Markdown reads as text" {
+    for space in ["\u{a0}", "\u{85}", "\u{2003}", "\u{b}", "\u{c}"] {
+        assert joined("<pre$space\n \t\r\n", "- [ ] b") == "<pre$space\n\n- [ ] b\n"
+        assert checklist(joined("<pre$space", "- [ ] b")).total == 1
+    }
 }
 
 test "appending nothing keeps the body as it ends" { assert joined("a\n\n", "") == "a\n\n" && joined("a", "") == "a" }

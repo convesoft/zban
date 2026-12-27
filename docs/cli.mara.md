@@ -164,7 +164,8 @@ indent the excerpt, when present, by two spaces on the next line.
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 
 Apply the new body, ordered replacements, append, and handoff in that order.
-Append after one blank line when the body has content. Each replacement must
+Append after one blank line when the body has content. Only spaces, tabs and line
+endings at its end give way for that. Each replacement must
 match exactly once. Validate the entire update before writing any file. A rejected
 edit leaves the body and metadata unchanged. At most one text input can read stdin.
 
