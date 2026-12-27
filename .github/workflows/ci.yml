@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: scripts/lint-workflows.sh
       - uses: ./.github/actions/install-blood
       - run: scripts/blood check
       # The tests in tests/ are Rust. rust-toolchain.toml pins its version.
@@ -43,8 +44,9 @@ jobs:
   test-macos:
     # Off while no macOS runner is available, so nothing tests macOS. main requires this check, and
     # GitHub counts a skipped job as passed. To turn it on, remove `if` and name a runner.
+    # .github/actionlint.yaml accepts exactly this condition and no other constant one.
     name: Test (macos-15)
-    if: false
+    if: false && 'no macOS runner'
     runs-on: macos-15
     steps: *test
 

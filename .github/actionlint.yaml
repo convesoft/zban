@@ -1,0 +1,7 @@
+# Read by scripts/lint-workflows.sh.
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      # The job test-macos is off on purpose. Any other constant condition is an error, because
+      # GitHub counts a skipped job as passed.
+      - constant expression "false && 'no macOS runner'" in condition
