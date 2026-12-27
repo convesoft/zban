@@ -158,26 +158,33 @@ pub fn ProblemCode.is_error(code: ProblemCode) -> bool {
     !(code is .UnknownKey | .RelatedBothSides | .OpenUnderClosed | .TemporaryFile)
 }
 
-/// Reads the text of an issue file in a project with ID prefix `prefix`.
+/// Reads the bytes of an issue file in a project with ID prefix `prefix`.
 // @mara implements REQ-ONE-FILE
-pub fn Issue.parse(prefix: str, text: str) -> Parsed {
-    let .Some(split) = split_file(text) else {
+pub fn Issue.parse(prefix: str, bytes: [u8]) -> Parsed {
+    let parser = HeaderParser.new()
+    Issue.parse_with(mut parser, prefix, bytes)
+}
+
+/// `Issue.parse` for many files, with one `parser` for all of them.
+pub fn Issue.parse_with(mut parser: HeaderParser, prefix: str, bytes: [u8]) -> Parsed {
+    let .Some(split) = split_file(bytes) else {
+        if !std.bytes.is_valid_utf8(bytes) { return unparseable(NOT_UTF8) }
         return unparseable("no frontmatter: the file must start with a `---` line and close the header with another")
     }
     // The header text starts on the line after the opening `---`.
-    let header = text[4..split.header_end].clone()
-    let entries = parse_header(header, 2) catch {
+    let header = std.bytes.to_str(bytes[4..split.header_end]) catch { std.Malformed { .. } => return unparseable(NOT_UTF8) }
+    let body = std.bytes.to_str(bytes[split.body_start..]) catch { std.Malformed { .. } => return unparseable(NOT_UTF8) }
+    let entries = parser.parse(header, 2) catch {
         HeaderError { message } => return unparseable(message)
     }
-    let reader = FieldReader { values: Map.new(), problems: [] }
+    let reader = FieldReader { entries: [], problems: [] }
     let unknown: Vec<str> = []
     for entry in move entries {
-        let Entry { key, value, text: kept } = move entry
-        if is_known_key(key) {
-            reader.values.insert(key, value)
+        if is_known_key(entry.key) {
+            reader.entries.push(entry)
         } else {
-            reader.report(.UnknownKey, "unknown key `$key`")
-            unknown.push(kept)
+            reader.report(.UnknownKey, "unknown key `${entry.key}`")
+            unknown.push(entry.text)
         }
     }
 
@@ -223,7 +230,7 @@ pub fn Issue.parse(prefix: str, text: str) -> Parsed {
         created_at
         closed_at: closed_at ?? .None
         unknown
-        body: text[split.body_start..].clone()
+        body
     }
     Parsed { issue: .Some(issue), problems }
 }
@@ -364,20 +371,22 @@ priv struct FileSplit { header_end: u64, body_start: u64 }
 
 /// Splits a file into header text and body. The blank line after the closing `---` belongs to
 /// neither.
-priv fn split_file(text: str) -> Option<FileSplit> {
-    if !text.starts_with("---\n") { return .None }
+priv fn split_file(bytes: [u8]) -> Option<FileSplit> {
+    if !bytes.starts_with("---\n") { return .None }
     let start: u64 = 4
     loop {
-        let end = text.find_from("\n", start) ?? text.len()
-        if text[start..end] == "---" {
-            let body_start = std.num.min(end + 1, text.len())
-            if body_start < text.len() && text.byte(body_start) == '\n' { body_start += 1 }
+        let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
+        if end == start + 3 && bytes[start..end].starts_with("---") {
+            let body_start = std.num.min(end + 1, bytes.len())
+            if body_start < bytes.len() && bytes[body_start] == '\n' { body_start += 1 }
             return .Some(FileSplit { header_end: start, body_start })
         }
-        if end == text.len() { return .None }
+        if end == bytes.len() { return .None }
         start = end + 1
     }
 }
+
+priv const NOT_UTF8: str = "not valid UTF-8"
 
 priv fn unparseable(message: str) -> Parsed {
     Parsed { issue: .None, problems: [Problem { code: .Unparseable, message: message.clone() }] }
@@ -432,7 +441,7 @@ priv fn check_distinct(key: str, items: Vec<str>) fails { Error } {
 /// Reads known header values, collecting a problem for each invalid one. Each accessor returns
 /// `.None` exactly when it recorded an error.
 priv struct FieldReader {
-    values: Map<str, Node>
+    entries: Vec<Entry>
     problems: Vec<Problem>
 }
 
@@ -442,9 +451,9 @@ priv fn FieldReader.report(mut r: FieldReader, code: ProblemCode, move message: 
 
 /// The scalar text of a value. Plain scalars are taken as written, so a hand-written
 /// `title: 2027` reads as the title "2027".
-priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, node: Node, convert: str -> Result<T, str>) -> Option<T> {
-    let text = match node {
-        .Scalar(text) | .Null(text) => text.clone()
+priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, move node: Node, convert: str -> Result<T, str>) -> Option<T> {
+    let text = match move node {
+        .Scalar(text) | .Null(text) => text
         _ => {
             r.report(.InvalidValue, "`$key` must be a single value")
             return .None
@@ -461,8 +470,9 @@ priv fn FieldReader.scalar<T>(mut r: FieldReader, key: str, node: Node, convert:
 
 /// The value of `key`. A null counts as absent.
 priv fn FieldReader.take(mut r: FieldReader, key: str) -> Option<Node> {
-    let .Some(node) = r.values.remove(key) else { return .None }
-    if node is .Null(_) { .None } else { .Some(node) }
+    let .Some(at) = r.entries.find_index({ entry => entry.key == key }) else { return .None }
+    let Entry { value, .. } = r.entries.swap_remove(at) ?? return .None
+    if value is .Null(_) { .None } else { .Some(value) }
 }
 
 priv fn FieldReader.required<T>(mut r: FieldReader, key: str, convert: str -> Result<T, str>) -> Option<T> {
@@ -489,10 +499,11 @@ priv fn FieldReader.list(mut r: FieldReader, key: str, convert: str -> Result<st
         return .None
     }
     let values: Vec<str> = []
-    for item in items {
-        if r.scalar(key, item, convert) is .Some(value) { values.push(value.clone()) }
+    let count = items.len()
+    for item in move items {
+        if r.scalar(key, item, convert) is .Some(value) { values.push(value) }
     }
-    if values.len() < items.len() { return .None }
+    if values.len() < count { return .None }
     check_distinct(key, values) catch {
         Error { message, .. } => {
             r.report(.InvalidValue, message)

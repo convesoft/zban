@@ -136,7 +136,8 @@ pub fn read_graph(prefix: str, move files: Vec<RawFile>) -> Graph { Graph.new(re
 
 pub fn read_files(prefix: str, move files: Vec<RawFile>) -> Vec<IssueFile> {
     let read: Vec<IssueFile> = []
-    for raw in move files { read.push(IssueFile.read(prefix, raw)) }
+    let parser = HeaderParser.new()
+    for raw in move files { read.push(IssueFile.read(mut parser, prefix, raw)) }
     read
 }
 
@@ -144,9 +145,10 @@ pub fn read_files(prefix: str, move files: Vec<RawFile>) -> Vec<IssueFile> {
 pub fn with_written(prefix: str, move graph: Graph, paths: Vec<str>, move written: Vec<RawFile>) -> Graph {
     let files = std.mem.take(mut graph.files)
     let index: u64 = 0
+    let parser = HeaderParser.new()
     for raw in move written {
         if files.find_index({ file => file.raw.path == paths[index] }) is .Some(at) {
-            files[at] = IssueFile.read(prefix, raw)
+            files[at] = IssueFile.read(mut parser, prefix, raw)
         }
         index += 1
     }

@@ -139,6 +139,20 @@ test "files read as in the Rust version, apart from rare YAML" {
 }
 
 // @mara verifies REQ-ONE-FILE
+test "bytes that are not UTF-8 are reported before any other fault" {
+    for text in ["", "---\nstatus: x\n---\n", "---\ntitle: a\n---\n\nbody\n"] {
+        for at in 0..=text.len() {
+            let bytes = std.bytes.of_str(text[0..at])
+            bytes.push(0xff)
+            for byte in std.bytes.of_str(text[at..]) { bytes.push(byte) }
+            let parsed = Issue.parse("zb", bytes)
+            assert parsed.issue.is_none() && parsed.problems.len() == 1
+            std.test.assert_eq("at $at", parsed.problems[0].message, "not valid UTF-8")
+        }
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
 test "issues are encoded or refused as in the Rust version" {
     let rows = std.json.decode<Vec<EncodeRow>>(ENCODES_CASES)?
     assert rows.len() == 25

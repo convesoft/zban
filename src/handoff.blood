@@ -90,6 +90,8 @@ priv struct HandoffSection {
 /// Every handoff section of `body`, in order.
 priv fn handoff_sections(body: str) -> Vec<HandoffSection> {
     let sections: Vec<HandoffSection> = []
+    // Most bodies have no note. `md` gives a heading as written, so the word must be in the body.
+    if !body.contains("Handoff") { return sections }
     let open = false
     for heading in headings(body) {
         if heading.level > 2 { continue }

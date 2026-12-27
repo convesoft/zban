@@ -33,40 +33,52 @@ priv fn refusal(line: u64, what: str) -> HeaderError {
     HeaderError { message: "invalid header on line $line: $what" }
 }
 
-/// The lines from one that starts a top-level key to the next.
-priv struct Block { line: u64, text: str }
+/// Reads headers one after another. Reuses the memory of `yaml`, which saves several allocations for
+/// each file.
+// @mara implements ADR-BLOOD-DEPENDENCIES
+pub struct HeaderParser {
+    priv scratch: yaml.ParseScratch
+    priv doc: yaml.Doc
+}
+
+pub fn HeaderParser.new() -> HeaderParser { HeaderParser { scratch: yaml.ParseScratch.new(), doc: yaml.Doc.new() } }
+
+/// The lines from one that starts a top-level key to the next, as byte offsets in the header.
+@derive(Copy)
+priv struct Block { line: u64, start: u64, end: u64 }
 
 /// Parses the lines between the two `---`. `first_line` is the file line on which `text` starts.
 // @mara implements REQ-ONE-FILE
 // @mara implements REQ-PRESERVE-CONTENT
-// @mara implements ADR-BLOOD-DEPENDENCIES
-pub fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
+pub fn HeaderParser.parse(mut parser: HeaderParser, text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
     let blocks = blocks_of(text, first_line)?
     let options = yaml.Options.default()
     options.allow_duplicate_keys = false
-    let doc = yaml.parse_with(text, options) catch {
+    yaml.Doc.parse_view_into_with(text, options, mut parser.scratch, mut parser.doc) catch {
         yaml.Error { line, msg, .. } => fail refusal(first_line + line - 1, msg)
     }
+    let doc: view yaml.Doc = parser.doc
     let entries: Vec<Entry> = []
     if doc.root_id() is .Some(root) {
         if doc.kind(root) != .Map { fail refusal(first_line, "expected `key: value`") }
-        if doc.anchor(root).is_some() || doc.tag(root).is_some() { fail refusal(first_line, "remove the anchor or tag from the header") }
+        if doc.anchor_with(text, root).is_some() || doc.tag_with(text, root).is_some() { fail refusal(first_line, "remove the anchor or tag from the header") }
         let next = doc.first_child(root)
         while next is .Some(name) {
             let value = doc.next_child(root, name) ?? fail refusal(first_line, "expected `key: value`")
-            let key = doc.as_str(name) ?? ""
+            let key = doc.as_str_with(text, name) ?? ""
             // Every key must be where zban looks for it. Otherwise the lines of an unknown key could
             // hide another key, or be lost.
             if entries.len() == blocks.len() { fail refusal(first_line, "start the key `$key` in the first column of its own line") }
-            let block: view Block = blocks[entries.len()]
-            if key.is_empty() || !block.text.starts_with("$key:") {
+            let block = blocks[entries.len()]
+            let lines: view str = text[block.start..block.end]
+            if key.is_empty() || !lines.starts_with("$key:") {
                 fail refusal(block.line, "expected the key `$key` here, in the first column and without quotes")
             }
             // zban writes unknown keys last, so an alias could end up before its anchor.
-            if has_property(doc, name) || has_property(doc, value) {
+            if has_property(doc, text, name) || has_property(doc, text, value) {
                 fail refusal(block.line, "remove the anchor, alias or tag from `$key`")
             }
-            entries.push(Entry { key, value: node_of(doc, value), text: block.text.clone() })
+            entries.push(Entry { key, value: node_of(doc, text, value), text: lines.to_owned() })
             next = doc.next_child(root, value)
         }
     }
@@ -93,9 +105,9 @@ priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> fails { HeaderError 
         if end + 1 < line.len() && line[end + 1..] != "\n" {
             fail refusal(number, "remove the carriage return")
         }
-        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || line.starts_with("-\t") || line.trim_end() == "-"
-        if !is_inside { blocks.push(Block { line: number, text: line.to_owned() }) }
-        else if !blocks.is_empty() { blocks[blocks.len() - 1].text.push(line) }
+        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || line.starts_with("-\t") || std.text.trim_end_view(line) == "-"
+        if !is_inside { blocks.push(Block { line: number, start: from, end: next }) }
+        else if !blocks.is_empty() { blocks[blocks.len() - 1].end = next }
         else if !line.trim().is_empty() && !line.trim().starts_with("#") {
             fail refusal(number, "start the first key in the first column of its own line")
         }
@@ -106,27 +118,27 @@ priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> fails { HeaderError 
 }
 
 /// Whether `id` or an item of it is an alias or has an anchor or a tag.
-priv fn has_property(doc: yaml.Doc, id: yaml.NodeId) -> bool {
-    if doc.kind(id) == .Alias || doc.anchor(id).is_some() || doc.tag(id).is_some() { return true }
+priv fn has_property(doc: yaml.Doc, source: str, id: yaml.NodeId) -> bool {
+    if doc.kind(id) == .Alias || doc.anchor_with(source, id).is_some() || doc.tag_with(source, id).is_some() { return true }
     let next = doc.first_child(id)
     while next is .Some(item) {
-        if has_property(doc, item) { return true }
+        if has_property(doc, source, item) { return true }
         next = doc.next_child(id, item)
     }
     false
 }
 
-priv fn node_of(doc: yaml.Doc, id: yaml.NodeId) -> Node {
+priv fn node_of(doc: yaml.Doc, source: str, id: yaml.NodeId) -> Node {
     match doc.kind(id) {
         .Scalar => {
-            let text = doc.as_str(id) ?? ""
-            if doc.is_null(id) { .Null(text) } else { .Scalar(text) }
+            let text = doc.as_str_with(source, id) ?? ""
+            if doc.is_null_with(source, id) { .Null(text) } else { .Scalar(text) }
         }
         .Seq => {
             let items: Vec<Node> = []
             let next = doc.first_child(id)
             while next is .Some(item) {
-                items.push(node_of(doc, item))
+                items.push(node_of(doc, source, item))
                 next = doc.next_child(id, item)
             }
             .Sequence(items)
@@ -170,10 +182,11 @@ priv fn plain_round_trips(value: str) -> bool {
     if (value.starts_with("0x") || value.starts_with("0o")) && value.len() > 2 && are_digits(value[2..], value.starts_with("0x")) {
         return false
     }
-    let doc = yaml.parse("title: $value\n") catch { yaml.Error { .. } => return false }
+    let source = "title: $value\n"
+    let doc = yaml.parse(source) catch { yaml.Error { .. } => return false }
     let .Some(root) = doc.root_id() else { return false }
     let .Some(id) = doc.get(root, "title") else { return false }
-    doc.pair_count(root) == 1 && doc.kind(id) == .Scalar && doc.scalar_style(id) == .Plain && !has_property(doc, id)
+    doc.pair_count(root) == 1 && doc.kind(id) == .Scalar && doc.scalar_style(id) == .Plain && !has_property(doc, source, id)
         && doc.as_str(id) == .Some(value.clone()) && !doc.is_null(id) && doc.as_bool(id).is_none() && doc.as_i64(id).is_none()
         && doc.as_f64(id).is_none()
 }

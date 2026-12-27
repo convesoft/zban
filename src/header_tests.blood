@@ -22,6 +22,11 @@ test "written scalars read back unchanged" {
 }
 
 /// The value that `title: text` gives.
+priv fn parse_header(text: str, first_line: u64) -> Vec<Entry> fails { HeaderError } {
+    let parser = HeaderParser.new()
+    parser.parse(text, first_line)?
+}
+
 priv fn value_of(text: str) -> Node fails { HeaderError } { parse_header("title: $text\n", 2)?[0].value.clone() }
 
 test "only plain null texts are null" {
@@ -57,6 +62,16 @@ priv fn header_message(text: str) -> str {
         parse_header(text, 2)?
         "accepted"
     } catch { HeaderError { message } => message }
+}
+
+// @mara verifies ADR-BLOOD-DEPENDENCIES
+test "a header reads the same after any other header" {
+    let good = "title: 'It''s'\ntags: [a, b]\nnotes:\n  a: 1\n"
+    let parser = HeaderParser.new()
+    for before in ["a: &x 1\nb: *x\n", "title: a\ntitle: b\n", "title: \"open\n", "tags: [a, [b, c\n", "a: !!str b\n", "", "a: 1\nb: 2\nc: 3\nd: 4\n"] {
+        let _ = try parser.parse(before, 2)
+        assert parser.parse(good, 2)? == parse_header(good, 2)?
+    }
 }
 
 test "lines below an unknown key are kept up to the next key" {

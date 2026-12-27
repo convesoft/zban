@@ -13,7 +13,7 @@ pub struct IssueFile {
 }
 
 /// Reads the issue in `raw`.
-pub fn IssueFile.read(prefix: str, move raw: RawFile) -> IssueFile {
+pub fn IssueFile.read(mut parser: HeaderParser, prefix: str, move raw: RawFile) -> IssueFile {
     let name = std.path.file_name_view(raw.path) ?? ""
     let id = parse_id(prefix, if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" })
     if raw.unreadable is .Some(reason) {
@@ -27,10 +27,7 @@ pub fn IssueFile.read(prefix: str, move raw: RawFile) -> IssueFile {
             message: "the filename is not `<id>.md` with an ID like $prefix-a1b2c3"
         })
     }
-    let parsed = try { Issue.parse(prefix, std.bytes.to_str(raw.bytes)?) } catch {
-        std.Malformed { .. } => unparseable("not valid UTF-8")
-    }
-    let Parsed { issue, problems: found } = move parsed
+    let Parsed { issue, problems: found } = Issue.parse_with(mut parser, prefix, raw.bytes)
     problems.append_move(found)
     IssueFile { raw, issue: if id.is_some() { issue } else { .None }, id, problems }
 }
@@ -157,21 +154,30 @@ pub fn Graph.is_ambiguous(graph: Graph, id: str) -> bool { graph.entries.lookup(
 
 /// The IDs of the readable issues with a unique ID in listing order: priority, then
 /// `created_at`, then ID.
-pub fn Graph.listing(graph: Graph) -> Vec<str> {
-    let ids: Vec<str> = []
+pub fn Graph.listing(graph: Graph) -> Vec<str> { graph.listing_of({ _ => true }) }
+
+/// `Graph.listing` with only the issues that `is_wanted` accepts.
+pub fn Graph.listing_of(graph: Graph, is_wanted: Issue -> bool) -> Vec<str> {
+    let readable: Vec<u64> = []
     for id in graph.entries.keys_view() {
-        if graph.issue(id).is_some() { ids.push(id.clone()) }
+        if graph.entries.lookup(id) is .Some(.Readable(at)) && graph.files[at].issue is .Some(issue) && is_wanted(issue) {
+            readable.push(at)
+        }
     }
-    ids.sort_by { a, b => listing_order(graph, a, b) }
+    readable.sort_by { a, b => listing_order(graph.files[a], graph.files[b]) }
+    let ids: Vec<str> = []
+    for at in readable {
+        if graph.files[at].id is .Some(id) { ids.push(id.clone()) }
+    }
     ids
 }
 
-priv fn listing_order(graph: Graph, a: str, b: str) -> Ordering {
-    if graph.issue(a) is .Some(first) && graph.issue(b) is .Some(second) {
+priv fn listing_order(a: IssueFile, b: IssueFile) -> Ordering {
+    if a.issue is .Some(first) && b.issue is .Some(second) {
         if first.priority != second.priority { return first.priority.cmp(second.priority) }
         if first.created_at != second.created_at { return first.created_at.cmp(second.created_at) }
     }
-    a.cmp(b)
+    a.id.cmp(b.id)
 }
 
 /// Every reason why issue `id`, in the state `issue`, is not ready. The issue is ready when there
