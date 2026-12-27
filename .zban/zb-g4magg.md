@@ -1,26 +1,20 @@
 ---
-title: Published Linux binaries are about 1.4 times slower than a glibc build
-status: draft
+title: Measure whether the musl build slows down the Blood version
+status: todo
 type: task
 discovered_from: zb-de06ev
 created_at: 2026-12-26T15:57:06Z
 ---
 
-The releases target `x86_64-unknown-linux-musl`. The same source built for `x86_64-unknown-linux-gnu` is faster on every command that reads issues.
+Linux releases are static builds with musl. For the Rust version 1.0.0, the same source built with glibc was about 1.4 times faster on every command that reads issues. Whether that holds for the Blood version is not known.
 
-Measured on 26 December 2026 on an AMD Ryzen 9 9950X3D with `zban check --json` in this repository (126 issues, 200 runs each, Hyperfine 2.0.0):
+## Tasks
 
-| Build | Mean wall time | Instructions in user space |
-| --- | --- | --- |
-| glibc | 1.6 ms | 13.0 M |
-| musl | 2.3 ms | 15.6 M |
-| Published 1.0.0 | 2.2 ms | 15.6 M |
+- [ ] Measure the Blood version: `scripts/build-release.sh` for `x86_64-unknown-linux-musl` against an optimized build with glibc and the same `BLOOD_CPU=x86-64`, with `dev benchmark cli`.
+- [ ] If musl is at least 1.2 times slower with 1,000 issues, profile it and name the cause. Otherwise close this with the numbers.
+- [ ] With a cause, propose a change or record why it is not worth one. Another allocator or a build that needs glibc changes ADR-BLOOD-BINARY, so ask the user first.
 
-With 10,000 generated issues, `zban list --json` takes a median of 81 ms with glibc and 110 ms with the published binary (`pnpm run benchmark:cli`). Only `--version` is faster with musl, 0.28 ms against 0.44 ms.
+## Notes
 
-musl's memory allocator and its string functions are likely causes. Neither has been profiled.
-
-## Done when
-
-- [ ] Profile the musl build and name the cause
-- [ ] Decide whether the gain is worth a change, such as another allocator, which needs a decision under `ADR-DEPENDENCIES`
+- Benchmarks need the machine for themselves. `dev benchmark cli` queues for that.
+- Numbers of the Rust version, 26 December 2026, AMD Ryzen 9 9950X3D, `zban check --json` with 126 issues: 1.6 ms with glibc and 2.3 ms with musl. `zban list --json` with 10,000 issues: 81 ms and 110 ms. musl's allocator and string functions were the suspects, never profiled.

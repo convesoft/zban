@@ -1,6 +1,6 @@
 ---
 title: Build zban with Blood 0.0.25
-status: todo
+status: in-progress
 type: task
 parent: zb-kwegj8
 created_at: 2026-12-27T11:08:09Z
