@@ -162,8 +162,8 @@ notes would expose unrelated work.
 
 Ship a dispatcher with versioned docs and exact optional dependencies on four
 platform packages. A download hook would fail with install scripts disabled. Keep
-VERSION_FILE authoritative for Nx releases so a tagged checkout reports the same
-version. Publish platform packages first with trusted publishing. Do not store a
+`src/package.blood` authoritative for Nx releases, and fail a release when
+`src/command.blood` names another version, so a tagged checkout reports its own. Publish platform packages first with trusted publishing. Do not store a
 registry token.
 
 On pull requests and pushes to `main`, pack the dispatcher and check that it

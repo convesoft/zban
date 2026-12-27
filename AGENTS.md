@@ -103,7 +103,8 @@ threads, first in a new worktree, then again after an edit.
 - CI on a pull request checks the contents of the main npm package. The checks in
   `release.yml` run only there: on `main` or `release/*`, for a version without a tag
   or npm release. For a change to that workflow, `scripts/build-release.sh`,
-  `scripts/package-npm.mjs` or `npm/`, report that they have not run. They run in the dry
+  `scripts/package-npm.mjs`, `scripts/version.mjs`, `scripts/nx-version-actions.mjs` or
+  `npm/`, report that they have not run. They run in the dry
   run before the next release, which skips publishing and the smoke test of the public
   registry.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
