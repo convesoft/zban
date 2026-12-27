@@ -42,3 +42,56 @@ test "a search ignores case in every script" {
     assert lower_case("ÀÉ İ ΟΔΟΣ ДОМ ẞ") == "àé i\u{307} οδοσ дом ß"
     assert lower_case("Οδος") == lower_case("ΟΔΟΣ")
 }
+
+/// What `lower_case` must return, one character at a time, without its faster path for ASCII.
+priv fn lowered_by_character(text: str) -> str {
+    let lower = ""
+    for c in text.chars() {
+        if c == DOTTED_I {
+            lower.push("i\u{307}")
+        } else if c == 'ς' {
+            lower.push("σ")
+        } else {
+            lower.push_scalar(std.text.lower_char(c))
+        }
+    }
+    lower
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "every character has the same lower case alone and among others" {
+    // Runs of 97 characters put each one at a different place in a longer text.
+    let run = ""
+    let size: u64 = 0
+    for c in 0u32..0x110000u32 {
+        if c >= 0xD800 && c <= 0xDFFF { continue }
+        let one = ""
+        one.push_scalar(c)
+        assert lower_case(one) == lowered_by_character(one)
+        run.push(one)
+        size += 1
+        if size == 97 {
+            assert lower_case(run) == lowered_by_character(run)
+            run = ""
+            size = 0
+        }
+    }
+    assert lower_case(run) == lowered_by_character(run)
+    assert lower_case("") == ""
+}
+
+// @mara verifies REQ-LIST-FILTERS
+test "random mixed text has the same lower case as its characters" {
+    let random = std.rand.seeded(494)
+    let pieces = ["A", "z", "\n", "\u{0}", "İ", "Σ", "ς", "É", "Ж", "Ⱥ", "ẞ", "界", "🦀", "𐐀", "The Quick BROWN fox. "]
+    for _ in 0..3000 {
+        let text = ""
+        // Half of the texts are mostly ASCII, as issues are.
+        let kinds = if random.below(2) == 0 { 4 } else { pieces.len() }
+        for _ in 0..random.below(80) {
+            let at = if random.below(12) == 0 { random.below(pieces.len()) } else { random.below(kinds) }
+            text.push(pieces[at])
+        }
+        assert lower_case(text) == lowered_by_character(text)
+    }
+}
