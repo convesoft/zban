@@ -127,6 +127,10 @@
     "actual": "e550df054826bda8",
     "reason": "The protocol behavior of Blood's mcp package, which ADR-BLOOD-DEPENDENCIES accepts."
   },
+  "update/directory-on-both-sides": {
+    "actual": "c5c380f6e5269083",
+    "reason": "`--directory` may be given once, so that no command runs in another project than the one named first."
+  },
   "update/json-twice": {
     "actual": "5c5511036ed137d2",
     "reason": "Blood's `cli` package words help and usage errors, suggests similar names, and allows `--json` twice."

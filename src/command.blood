@@ -12,7 +12,7 @@ priv const VERSION: str = "2.0.0-rc.1"
 pub struct Arguments {
     @cli.Command(help: "Print one JSON document instead of text for humans")
     pub json: bool
-    @cli.Command(short: "C", value_name: "DIR", last_wins: true, default: ".", help: "Run as if zban was started in DIR")
+    @cli.Command(short: "C", value_name: "DIR", default: ".", help: "Run as if zban was started in DIR")
     pub directory: str
     pub command: Command
 }
@@ -66,14 +66,29 @@ priv fn spec() -> cli.Spec {
 /// Reads `words`, which exclude the program's name. Fails with what `cli` prints instead: help or
 /// the version with the exit status 0, or a usage error with 2.
 pub fn Arguments.parse(words: Vec<str>) -> Arguments fails { cli.Usage } {
-    let arguments = cli.parse_spec<Arguments>(spec(), words)?
+    let found = cli.matches(spec(), words.clone())?
+    for hit in found.hits { check_value(found.spec.field(hit.arg), hit.text ?? "")? }
+    let arguments = cli.Command.decode<Arguments>(found, cli.ROOT_CMD)?
     if arguments.command is .Help { command } {
         let page: Vec<str> = if command is .Some(name) { [name.clone(), "--help"] } else { ["--help"] }
         return Arguments.parse(page)?
     }
     if arguments.command is .Show { ids } && ids.is_empty() { fail cli.refuse("missing required arguments: <ID>") }
-    if arguments.directory.is_empty() { fail cli.refuse("flag '--directory' requires a value") }
     arguments
+}
+
+/// Refuses a value that is probably a mistake. `cli` lets an option take the next one as its value,
+/// so that `--status --json` would lose the `--json`, and it reads `-C=DIR` as the directory `=DIR`,
+/// which could be another project.
+priv fn check_value(field: str, value: str) fails { cli.Usage } {
+    let is_free = match field {
+        "title" | "id" | "ids" | "command" | "body" | "append" | "replace_old" | "replace_new" | "handoff" | "search" => true
+        _ => false
+    }
+    if !is_free && value.starts_with("-") { fail cli.refuse("option value '$value' starts with a hyphen; is a value missing before it?") }
+    if field == "directory" && (value.is_empty() || value.starts_with("=")) {
+        fail cli.refuse("'$value' is no directory; write `-C DIR` or `--directory=DIR`")
+    }
 }
 
 /// Puts standard input in place of the one text that is `-`. Fails with `usage` when several are.

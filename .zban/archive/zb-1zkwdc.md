@@ -34,10 +34,11 @@ A trial with `update` and `show` on Blood 0.0.24 took the same options: `--json`
 `cli` reads the arguments, writes the help and words the usage errors. The options are declared on `CreateRequest`, `ListRequest` and `UpdateRequest`, which the MCP tools also read. `src/help.blood` is gone and `src/command.blood` has 282 lines instead of 515.
 
 - `--help-all` and `--completions SHELL` come with `cli`. ADR-BLOOD-DEPENDENCIES records that zban does not promise them.
-- An option can take the next option as its value. A test shows that `update` refuses that for every status, type, priority, tag and ID, and changes nothing.
-- `--json` may be given twice. A short option takes its value as `-t bug` or `-tbug`, no longer as `-t=bug`.
+- `cli` lets an option take the next one as its value. zban refuses that, except for free text, because `--status --json` would lose the `--json`. The review found this.
+- `--directory` may be given once and `-C=DIR` is refused. With `cli` alone, both could write to another project. The review found this too.
+- Flags such as `--json` and `--force` may be given twice, and `--version` also works after a command. A short option takes its value as `-t bug` or `-tbug`, no longer as `-t=bug`.
 - Compared with 2.0.0-rc.1, the program grows from 1.31 to 1.61 MB and a `list` of an empty project takes 1.0 instead of 0.6 ms.
 
-Checks: `verify:contracts` (164 Blood and 117 Rust tests, 32 contracts, 0 problems), `check`, `check:assumptions`, `verify:cli` (359 match, 103 accepted) and 200 random sessions. CI on the pull request covers macOS no more than before: not at all.
+Checks: `verify:contracts` (165 Blood and 117 Rust tests, 32 contracts, 0 problems), `check`, `check:assumptions`, `verify:cli` (358 match, 104 accepted) and 200 random sessions. CI on the pull request covers macOS no more than before: not at all.
 
 Ruled out: rewriting `-t=bug` before `cli` reads it, because no document ever named that form.
