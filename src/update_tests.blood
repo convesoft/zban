@@ -68,6 +68,7 @@ priv fn reasons_after(files: Vec<RawFile>, request: UpdateRequest, id: str) -> s
     } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
+// @mara verifies REQ-FIXED-VOCABULARY
 test "faults are reported in the order of the Rust version" {
     // Each request keeps the faults of the ones after it.
     let request = UpdateRequest {
@@ -154,6 +155,8 @@ test "an update without effect writes nothing" {
     assert planned(small_project(), UpdateRequest { id: "zb-aaaaaa", status: .Some("todo"), add_tags: ["cli"], add_related: ["zb-cccccc"] }) == ""
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-AUTO-ARCHIVE
 test "closing archives the file and reopening brings it back" {
     let closed = planned(small_project(), UpdateRequest { id: "zb-aaaaaa", status: .Some("cancelled") })
     assert closed.starts_with("/p/.zban/zb-aaaaaa.md -> archive\n") && closed.contains("closed_at: $AT\n")
@@ -163,6 +166,7 @@ test "closing archives the file and reopening brings it back" {
     assert still_closed.contains(" -> archive\n") && still_closed.contains("closed_at: 2026-02-01T00:00:00Z\n")
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a misplaced file moves only when it opens or closes" {
     let misplaced = read_graph("zb", [raw_issue("archive/zb-aaaaaa", "todo", "", "")])
     assert planned(misplaced, UpdateRequest { id: "zb-aaaaaa", add_tags: ["x"] }).contains(" -> archive\n")

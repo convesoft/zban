@@ -130,10 +130,15 @@ test "headers read as in the Rust version, apart from the strict format" {
     assert tally(HEADERS_CASES)? == Tally { same: 307, refused: 73, unread: 182, trailing: 9 }
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
+// @mara verifies ADR-MERGE-FRIENDLY-FORMAT
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-DAMAGED-DATA
 test "files read as in the Rust version, apart from the strict format" {
     assert tally(FILES_CASES)? == Tally { same: 64, refused: 16, unread: 0, trailing: 1 }
 }
 
+// @mara verifies REQ-ONE-FILE
 test "issues are encoded or refused as in the Rust version" {
     let rows = std.json.decode<Vec<EncodeRow>>(ENCODES_CASES)?
     assert rows.len() == 25

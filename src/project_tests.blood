@@ -7,6 +7,7 @@ priv layer Pause.Interfere(move meddling: Meddling): Pause needs { std.sys.Fs } 
     fn at(path: str) fails { Error } { meddle(meddling, path)? }
 }
 
+// @mara verifies REQ-ONE-FILE
 test "discovery walks up to the nearest configuration" {
     provide { std.sys.MemFs } {
         for dir in ["/w/.zban", "/w/a/.zban", "/w/a/b/c"] { std.sys.Fs.make_dir_all(dir)? }
@@ -20,6 +21,7 @@ test "discovery walks up to the nearest configuration" {
     }
 }
 
+// @mara verifies REQ-ONE-FILE
 test "only Markdown files in the two directories are issues" {
     provide { std.sys.MemFs } {
         let project = Project { root: "/w", prefix: "zb" }
@@ -39,6 +41,7 @@ test "only Markdown files in the two directories are issues" {
     }
 }
 
+// @mara verifies REQ-CHECK
 test "findings carry severity, code, absolute path and message in order" {
     provide { std.sys.MemFs, Pause.Off, RemovalInFs } {
         std.sys.Fs.make_dir_all("/w/.zban")?
@@ -89,6 +92,8 @@ test "only errors for a missing feature allow a write without a lock or a hard l
     assert !is_unsupported(refused) && is_link_unsupported(refused) == on_linux
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
 test "a failed sync after the last move suggests no repair" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -99,6 +104,7 @@ test "a failed sync after the last move suggests no repair" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a move blocked by a file named archive reports the saved contents" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live } {
         let temp = std.r#test.TempDir.with_prefix("zban")?

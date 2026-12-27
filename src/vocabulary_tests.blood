@@ -34,6 +34,7 @@ priv fn error_place(code: ErrorCode) -> u64 {
 /// Each word in backticks, as the guides list them.
 priv fn quoted_words(words: Vec<str>) -> str { std.text.join(["`$word`" for word in words], ", ") }
 
+// @mara verifies REQ-AGENT-GUIDE
 test "the guides name exactly the words of the code" {
     let statuses: Vec<Status> = [.Draft, .Todo, .InProgress, .Done, .Cancelled]
     for i in 0..5 { assert status_place(statuses[i]) == i }
@@ -68,6 +69,7 @@ test "the guides name exactly the words of the code" {
     }
 }
 
+// @mara verifies REQ-CHECK
 test "the problem codes and their severities are those of the Rust version" {
     let codes: Vec<ProblemCode> = [
         .InvalidFilename, .Unparseable, .MissingField, .InvalidValue, .UnknownKey, .InvalidConfig, .DuplicateId, .InvalidReference
@@ -81,6 +83,7 @@ test "the problem codes and their severities are those of the Rust version" {
     assert words == "invalid_filename unparseable missing_field invalid_value unknown_key? invalid_config duplicate_id invalid_reference cycle related_both_sides? open_under_closed? misplaced temporary_file? "
 }
 
+// @mara verifies REQ-JSON-OUTPUT
 test "the error codes are those of the Rust version" {
     let codes: Vec<ErrorCode> = [
         .Usage, .ProjectNotFound, .ProjectExists, .InvalidConfig, .NotFound, .AmbiguousId, .Unreadable, .InvalidValue
@@ -94,6 +97,7 @@ test "the error codes are those of the Rust version" {
 
 /// `RISK-ID-COLLISION`: a thousand issues on each of two branches collide with a probability of
 /// about 0.1%.
+// @mara verifies ADR-RANDOM-IDS
 test "the ID alphabet and length give 2^30 IDs" {
     let distinct: Set<u8> = Set.new()
     for i in 0..ID_ALPHABET.len() { distinct.insert(ID_ALPHABET.byte(i)) }

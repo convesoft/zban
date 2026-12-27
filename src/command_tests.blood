@@ -127,6 +127,7 @@ test "the server updates an issue and marks failures as tool errors" {
     }
 }
 
+// @mara verifies REQ-SURFACE-PARITY
 test "each tool runs its operation and refuses arguments that it does not name" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, RemovalInFs } {
         put_linked()?

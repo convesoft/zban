@@ -323,6 +323,7 @@ priv fn state() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 priv const OLD: str = "a.md=old a, b.md=old b, archive/c.md=old c"
 priv const NEW: str = "b.md=new b, c.md=new c, archive/a.md=new a"
 
+// @mara verifies REQ-ONE-FILE
 test "discover finds the nearest project above a directory" {
     provide { std.sys.MemFs } {
         let _ = sample()?
@@ -421,6 +422,7 @@ test "an update makes its calls in the order of the Rust store" {
         """
 }
 
+// @mara verifies REQ-NO-LOST-UPDATES
 test "a file changed since it was read fails the batch with conflict before any rename" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -431,6 +433,7 @@ test "a file changed since it was read fails the batch with conflict before any 
     }
 }
 
+// @mara verifies REQ-NO-LOST-UPDATES
 test "a file that vanished since it was read fails the batch with conflict" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -452,6 +455,7 @@ test "a file changed while a write is staged is a conflict" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a taken destination is refused before anything is written" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
@@ -597,6 +601,8 @@ test "a failed rename and a failed directory sync are reported together" {
     }
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-DIRECTORY-SYNC
 test "a failed directory sync names what was applied" {
     let lost = "cannot sync $HOME: $EIO_TEXT. A power loss may undo the change"
     let lost_archive = "cannot sync $HOME/archive: $EIO_TEXT. A power loss may undo the change"
@@ -701,6 +707,8 @@ test "comparisons and renames hold the exclusive lock, reads the shared one, syn
     }
 }
 
+// @mara verifies REQ-MERGE-SAFE-IDS
+// @mara verifies REQ-NO-LOST-UPDATES
 test "create links a complete file into place and never takes a used name" {
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?

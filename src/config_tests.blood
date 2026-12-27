@@ -15,6 +15,7 @@ test "Config accepts hand-written TOML" {
     assert prefix_of("\"prefix\" = \"a1\"\nformat_version=1") == "a1"
 }
 
+// @mara verifies REQ-ONE-FILE
 test "Config rejects anything else" {
     let version = "format_version = 1\n"
     assert prefix_of(version) == "error: missing key `prefix`"

@@ -106,7 +106,7 @@ fn list_issues_returns_the_same_search_excerpts_as_the_cli() {
 }
 
 // @mara verifies REQ-SURFACE-PARITY
-// @mara verifies ADR-CLI-AND-MCP
+// @mara verifies ADR-PURE-CORE
 #[test]
 fn a_create_block_ready_update_close_check_flow_matches_the_cli() {
     let mut s = Surfaces::new();

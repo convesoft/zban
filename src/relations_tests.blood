@@ -87,10 +87,12 @@ priv fn reverse_of(files: Vec<RawFile>, id: str) -> str fails { Error } {
     std.text.join([std.text.join(list, " ") for list in lists], "|")
 }
 
+// @mara verifies REQ-READY
 test "the ready list is ordered by priority, age and ID" {
     assert ready_ids(relation_files())? == "rrrrrr cccccc aaaaaa eeeee1 ssssss xxxxxx mmmmmm nnnnnn"
 }
 
+// @mara verifies REQ-READY
 test "each issue that is not ready reports every reason" {
     let expected = "zb-bbbbbb blocked_by:zb-aaaaaa\nzb-dddddd ancestor_blocked:zb-bbbbbb\nzb-eeeeee epic\nzb-ffffff status\nzb-gggggg ancestor_blocked:zb-kkkkkk\nzb-hhhhhh epic ancestor_blocked:zb-kkkkkk\nzb-jjjjjj status epic\nzb-kkkkkk epic blocked_by:zb-jjjjjj\nzb-pppppp blocked_by:zb-000000\nzb-qqqqqq ancestor_closed:zb-zzzzzz\nzb-ttttt1 ancestor_draft:zb-ffffff\nzb-tttttt ancestor_draft:zb-ffffff\nzb-vvvvvv blocked_by:zb-yyyyyy\nzb-wwwwww status\nzb-zzzzzz status\n"
     std.test.assert_eq("reasons", all_reasons(relation_files())?, expected)
@@ -99,6 +101,7 @@ test "each issue that is not ready reports every reason" {
     assert reasons_of(cancelled, "zb-gggggg")? == "ancestor_closed:zb-hhhhhh ancestor_blocked:zb-kkkkkk"
 }
 
+// @mara verifies REQ-READY
 test "closing blockers makes dependents ready" {
     let first = files_after(relation_files(), UpdateRequest { id: "zb-aaaaaa", status: .Some("done") })?
     assert ready_ids(first)? == "rrrrrr cccccc bbbbbb dddddd eeeee1 ssssss xxxxxx mmmmmm nnnnnn"
@@ -109,6 +112,8 @@ test "closing blockers makes dependents ready" {
     assert reasons_of(second, "zb-hhhhhh")? == "epic" && reasons_of(second, "zb-kkkkkk")? == "epic"
 }
 
+// @mara verifies REQ-READY
+// @mara verifies ADR-DRAFT-HOLDS-DESCENDANTS
 test "a draft ancestor holds back every descendant" {
     let files = files_after(relation_files(), UpdateRequest { id: "zb-tttttt", status: .Some("draft"), add_blocked_by: ["zb-aaaaaa"] })?
     assert reasons_of(files, "zb-tttttt")? == "status blocked_by:zb-aaaaaa ancestor_draft:zb-ffffff"
@@ -118,6 +123,7 @@ test "a draft ancestor holds back every descendant" {
     assert ready_ids(files)? == "rrrrrr cccccc bbbbbb dddddd eeeee1 ffffff tttttt ssssss ttttt1 xxxxxx mmmmmm nnnnnn"
 }
 
+// @mara verifies REQ-RELATIONS
 test "show lists the relations from the other side" {
     let files = relation_files()
     assert reverse_of(files, "zb-aaaaaa")? == "|zb-bbbbbb|zb-cccccc|zb-rrrrrr"
@@ -141,6 +147,8 @@ priv fn related_after(files: Vec<RawFile>, request: UpdateRequest) -> str fails 
     text
 }
 
+// @mara verifies REQ-RELATIONS
+// @mara verifies ADR-MERGE-FRIENDLY-FORMAT
 test "related links are stored once" {
     let files = relation_files()
     // C stores the link to A.
@@ -165,6 +173,7 @@ priv fn refer_from_c(key: str, target: str) -> UpdateRequest {
     request
 }
 
+// @mara verifies REQ-RELATIONS
 test "every relation refuses an unknown, an unreadable and the same issue" {
     let files = relation_files()
     for key in ["parent", "blocked_by", "related", "discovered_from"] {
@@ -186,6 +195,7 @@ priv fn new_outcome(request: CreateRequest) -> str {
     } catch { e => "${e.code.as_str()}: ${e.message}" }
 }
 
+// @mara verifies REQ-RELATIONS
 test "a new issue may name only readable issues and no ancestor as blocker" {
     assert new_outcome(CreateRequest { title: "New", blocked_by: [NO_SUCH.clone()] }) == "invalid_reference: `blocked_by` names zb-000000, which does not exist"
     assert new_outcome(CreateRequest { title: "New", parent: .Some("zb-yyyyyy") }).starts_with("unreadable: ")
@@ -207,6 +217,7 @@ priv fn ancestor_message(id: str, blocker: str) -> str {
     "cycle: $id would be blocked by $blocker, one of its own ancestors, which cannot close before it"
 }
 
+// @mara verifies REQ-RELATIONS
 test "cycles and blockers on ancestors are refused with their path" {
     let files = relation_files()
     assert outcome(files, UpdateRequest { id: "zb-kkkkkk", parent: .Some("zb-hhhhhh") })
@@ -230,6 +241,7 @@ test "cycles and blockers on ancestors are refused with their path" {
     assert outcome(files, UpdateRequest { id: "zb-mmmmmm", parent: .Some("zb-gggggg") }) == "ok"
 }
 
+// @mara verifies REQ-RELATIONS
 test "an existing cycle blocks no unrelated change" {
     let files: Vec<RawFile> = [
         raw_issue("zb-aaaaaa", "todo", "parent: zb-bbbbbb\n", ""), raw_issue("zb-bbbbbb", "todo", "blocked_by: [zb-aaaaaa]\n", "")
@@ -250,6 +262,7 @@ test "an existing cycle blocks no unrelated change" {
     assert all_reasons(parents)? == "zb-bbbbbb blocked_by:zb-aaaaaa\nzb-cccccc ancestor_blocked:zb-bbbbbb\n"
 }
 
+// @mara verifies REQ-RELATIONS
 test "an existing blocker on an ancestor blocks no unrelated change" {
     let files = relation_files()
     for i in 0..files.len() {
@@ -264,6 +277,7 @@ test "an existing blocker on an ancestor blocks no unrelated change" {
     assert outcome(files, UpdateRequest { id: "zb-gggggg", add_blocked_by: ["zb-hhhhhh"] }) == ancestor_message("zb-gggggg", "zb-hhhhhh")
 }
 
+// @mara verifies REQ-RELATIONS
 test "every relation counts as a reference that blocks a delete" {
     let graph = read_graph("zb", relation_files())
     assert graph.referrers("zb-aaaaaa") == ["zb-bbbbbb", "zb-cccccc", "zb-rrrrrr"]
@@ -271,6 +285,7 @@ test "every relation counts as a reference that blocks a delete" {
     assert graph.referrers("zb-rrrrrr").is_empty()
 }
 
+// @mara verifies REQ-DAMAGED-DATA
 test "an ID with two files is ambiguous and never ready" {
     let files = relation_files()
     files.push(dated("archive/zb-mmmmmm", "todo", "task", "priority: low\n", "13"))

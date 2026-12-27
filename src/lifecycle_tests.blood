@@ -9,6 +9,8 @@ priv fn change_texts(files: Vec<RawFile>, request: UpdateRequest) -> str {
 
 priv fn to_status(id: str, status: str) -> UpdateRequest { UpdateRequest { id: id.clone(), status: .Some(status.clone()) } }
 
+// @mara verifies REQ-AUTO-ARCHIVE
+// @mara verifies ADR-AUTO-ARCHIVE
 test "closing and reopening change only the status and the closing time" {
     let original = "---\ntitle: Issue\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-11T20:00:00Z\ncustom: kept\n---\n\n- [x] Done\n\nBody bytes   \r\nstay as they are"
     let files: Vec<RawFile> = [raw_text("zb-aaaaaa", original)]
@@ -19,6 +21,8 @@ test "closing and reopening change only the status and the closing time" {
     std.test.assert_eq("reopened", change_texts(archived, to_status("zb-aaaaaa", "todo")), "/p/.zban/archive/zb-aaaaaa.md -> open\n$reopened")
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
+// @mara verifies REQ-AUTO-ARCHIVE
 test "done needs every task item checked unless it is forced" {
     let body = "- [x] Read frontmatter\n- [ ] Preserve unknown keys\n"
     let files: Vec<RawFile> = [raw_issue("zb-aaaaaa", "in-progress", "", body)]
@@ -40,6 +44,7 @@ test "done needs every task item checked unless it is forced" {
     }
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "every form of an unchecked task item blocks done" {
     for item in ["- [ ] dash", "* [ ] star", "+ [ ] plus", "    - [ ] indented", "\t- [ ] tab"] {
         assert change_texts([raw_issue("zb-aaaaaa", "todo", "", "- [x] Checked\n$item\n")], to_status("zb-aaaaaa", "done")).starts_with("unchecked_items: ")
@@ -48,6 +53,7 @@ test "every form of an unchecked task item blocks done" {
     assert change_texts([raw_issue("zb-aaaaaa", "todo", "", checked)], to_status("zb-aaaaaa", "done")).contains(" -> archive\n")
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "task items count only outside the blocks that Markdown opens" {
     let fenced = "- [x] Parse fences\n  ```markdown\n  - [ ] an example inside a list item\n  ```\n\n~~~~text\n- [ ] an example\n~~~\n* [ ] still inside: the closing fence is too short\n~~~~\n\n```\n+ [ ] an unclosed fence runs to the end of the body\n"
     assert checklist(fenced) == Checklist { checked: 1, total: 1 }
@@ -57,6 +63,8 @@ test "task items count only outside the blocks that Markdown opens" {
     assert change_texts([raw_issue("zb-aaaaaa", "todo", "", open)], to_status("zb-aaaaaa", "done")).starts_with("unchecked_items: zb-aaaaaa has 2 ")
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
+// @mara verifies ADR-NO-CASCADE
 test "closing names each open child and changes none" {
     let files: Vec<RawFile> = [
         raw_issue("zb-aaaaaa", "todo", "", ""), raw_issue("zb-bbbbbb", "todo", "parent: zb-aaaaaa\n", "- [ ] Child work\n")
@@ -76,6 +84,7 @@ test "closing names each open child and changes none" {
     assert outcome(files, to_status("zb-aaaaaa", "done")) == "ok"
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "archived issues keep their relations and closed children do not block" {
     let files: Vec<RawFile> = [
         raw_issue("zb-aaaaaa", "todo", "", ""), raw_issue("zb-cccccc", "in-progress", "", "")
@@ -90,6 +99,7 @@ test "archived issues keep their relations and closed children do not block" {
     assert outcome(files, to_status("zb-aaaaaa", "done")).starts_with("open_children: ")
 }
 
+// @mara verifies REQ-CLOSE-CHECKLIST
 test "one update can check the last item, append a summary and close" {
     let request = UpdateRequest {
         id: "zb-aaaaaa", status: .Some("done"), replace_old: ["- [ ] Two"], replace_new: ["- [x] Two"]
@@ -103,6 +113,7 @@ test "one update can check the last item, append a summary and close" {
     assert change_texts([raw_issue("zb-aaaaaa", "todo", "", "- [x] One\n")], unchecking).starts_with("unchecked_items: ")
 }
 
+// @mara verifies REQ-AUTO-ARCHIVE
 test "a misplaced closed file stays when it reopens and moves when it closes again" {
     let misplaced_file: Vec<RawFile> = [raw_issue("zb-aaaaaa", "done", "", "")]
     let renamed = change_texts(misplaced_file.clone(), UpdateRequest { id: "zb-aaaaaa", title: .Some("Renamed") })
@@ -113,11 +124,13 @@ test "a misplaced closed file stays when it reopens and moves when it closes aga
     assert closed[0].path == "/p/.zban/archive/zb-aaaaaa.md" && closed[0].archived
 }
 
+// @mara verifies REQ-DAMAGED-DATA
 test "an unreadable issue cannot be updated and the error names the field" {
     assert change_texts([raw_issue("zb-aaaaaa", "open", "", "")], UpdateRequest { id: "zb-aaaaaa", title: .Some("T") })
         == "unreadable: /p/.zban/zb-aaaaaa.md cannot be read: invalid status \"open\": use one of draft, todo, in-progress, done, cancelled; fix it by hand first"
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
 test "a metadata update keeps the body bytes and the unknown keys" {
     let body = "Body with ---\n---\ntrailing spaces   \nCRLF line\r\n\n\n```yaml\ntitle: not a header\n```"
     let unknown = "estimate:\n  low: 1 # days\n  high: 3\nreviewers: [ana, bo]\n"
@@ -133,6 +146,7 @@ test "a metadata update keeps the body bytes and the unknown keys" {
     std.test.assert_eq("file", change_texts(files, request), "/p/.zban/zb-n938cw.md -> open\n$expected")
 }
 
+// @mara verifies REQ-ONE-FILE
 test "a hand-written header is rewritten in canonical form" {
     let written = "---\n# Written by hand.\ntitle: 'Hand-written: header'   # with a comment\nstatus: \"in-progress\"\ntype: feature\npriority: normal\ntags: [storage, yaml]\nblocked_by: [ZB-AAAAAA]\nrelated:\n- zb-bbbbbb\ndiscovered_from:\ncreated_at: '2026-11-11T20:00:00Z'\ncustom: value # kept with the key\n---\nBody right after the header.\n"
     let canonical = "---\ntitle: \"Hand-written: header\"\nstatus: in-progress\ntype: feature\npriority: low\ntags:\n  - storage\n  - yaml\nblocked_by:\n  - zb-aaaaaa\nrelated:\n  - zb-bbbbbb\ncreated_at: 2026-11-11T20:00:00Z\ncustom: value # kept with the key\n---\n\nBody right after the header.\n"
@@ -141,6 +155,7 @@ test "a hand-written header is rewritten in canonical form" {
     assert outcome(files, UpdateRequest { id: "zb-n938cw" }) == "ok"
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
 test "an update keeps block scalars below unknown keys and refuses an indented header" {
     let rows: [(str, str); 7] = [
         ("notes: |\n  line one\n  line two\n", ""), ("notes: |-\n  stripped\n\n", ""), ("notes: |+\n  kept\n\n", ""), ("empty: |\n", "")
@@ -157,6 +172,7 @@ test "an update keeps block scalars below unknown keys and refuses an indented h
     }
 }
 
+// @mara verifies REQ-DAMAGED-DATA
 test "a damaged file is reported and hides no other" {
     let files: Vec<RawFile> = [
         raw_text("zb-aaaaaa", "No header"), raw_issue("zb-bbbbbb", "open", "", ""), raw_issue("zb-cccccc", "todo", "custom: 1\n", "")

@@ -39,6 +39,7 @@ priv fn put_project() needs { std.sys.Fs } fails { std.sys.IoError } {
     for file in files { std.sys.Fs.write(file.path.replace("/p/", "/w/"), file.bytes)? }
 }
 
+// @mara verifies REQ-ONE-FILE
 test "create refuses invalid requests in a fixed order and writes nothing" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         put_project()?
@@ -85,6 +86,7 @@ priv layer BrokenRandom: std.sys.Random {
     fn bytes(_n: u64) -> Vec<u8> fails { std.os.Errno } { fail std.os.Errno { code: std.os.EIO } }
 }
 
+// @mara verifies REQ-RELATIONS
 test "delete refuses an issue that another one names" {
     provide { std.sys.MemFs, RemovalInFs } {
         put_project()?
@@ -155,6 +157,7 @@ test "fix stops at a file that it cannot delete or move" {
     }
 }
 
+// @mara verifies REQ-MERGE-SAFE-IDS
 test "new IDs use every character of the alphabet" {
     provide { CountingRandom } {
         let seen: Set<u8> = Set.new()
