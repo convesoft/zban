@@ -6,13 +6,6 @@
 #[allow(dead_code)]
 mod common;
 
-// zb-fdk4ta
-mod cli;
-mod cli_errors;
-mod cli_list;
-mod handoff;
-mod tags;
-
 // zb-je29s5
 mod issue_files;
 mod lifecycle_cli;

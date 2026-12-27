@@ -1,0 +1,327 @@
+/// Writing, replacing, removing and reading handoff notes.
+namespace suite.handoff
+
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const C: str = "zb-cccccc"
+
+/// The file of A, relative to the project root.
+priv const FILE: str = ".zban/zb-aaaaaa.md"
+
+/// The header of A as zban writes it, so that a rewrite keeps its bytes.
+priv const HEADER: str = "---\ntitle: Parse files\nstatus: in-progress\ntype: task\ncreated_at: 2026-01-01T00:00:01Z\nestimate: 3\n---\n"
+
+/// A temporary directory with a project whose issue A has `body`.
+priv fn project(body: str) -> std.r#test.TempDir needs { suite.World } fails { suite.Broken } { suite.project([(FILE, "$HEADER\n$body")])? }
+
+/// Runs `zban --json` with `args`, which must fail without changing any file, and returns the error
+/// code.
+priv fn refused(root: str, args: [str]) -> str needs { suite.World } fails { suite.Broken } {
+    let name = std.text.join([arg.clone() for arg in args], " ")
+    let before = suite.snapshot("$root/.zban", [])?
+    let (code, value) = suite.run_json(root, args)?
+    let error = suite.get_str(value, "error.code")?
+    std.test.assert_msg(code == (if error == "usage" { 2 } else { 1 }), "$name: status $code: $value")
+    std.test.assert_msg(suite.snapshot("$root/.zban", [])? == before, "$name wrote a file")
+    error
+}
+
+/// Checks that `list` prints exactly the issues in `expected`, each with this `handoff_at`.
+priv fn assert_handoff_times(root: str, expected: [(str, std.json.Value)]) needs { suite.World } fails { suite.Broken } {
+    let listing = suite.ok(root, ["list"])?
+    let issues = suite.get_list(listing, "issues")?
+    std.test.assert_msg(issues.len() == expected.len(), "$listing")
+    for i in 0..expected.len() {
+        std.test.assert_eq_str("issue $i of the list", suite.get_str(issues, "$i.id")?, expected[i].0)
+        std.test.assert_msg(suite.get(issues, "$i.handoff_at")? == expected[i].1, "$listing")
+    }
+}
+
+/// The time in the last `## Handoff (<time>)` heading of `text`, checked to lie between `before` and
+/// now. The callers compare the whole text.
+priv fn written_at(text: str, before: i64) -> str needs { suite.World } fails { suite.Broken } {
+    let parts = text.split("\n## Handoff (")
+    if parts.len() < 2 { fail suite.broken("no heading with a time in $text") }
+    let .Ok(end) = try parts[parts.len() - 1].find(")\n") else { fail suite.broken("no heading with a time in $text") }
+    let time = parts[parts.len() - 1][..end].clone()
+    suite.assert_time_since(time, before)
+    time
+}
+
+/// The position of `part` in `text`.
+priv fn position(text: str, part: str) -> u64 needs { suite.World } fails { suite.Broken } {
+    try { text.find(part)? } catch { _ => fail suite.broken("no '$part' in $text") }
+}
+
+// @mara verifies REQ-HANDOFF
+test "writes_replaces_and_removes_the_note" {
+    provide { std.sys.Host } {
+        let dir = project("Intro.\n\n- [x] Step\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before = suite.unix_now()
+
+        // Added to a body without one, after a blank line.
+        let updated = suite.ok(root, ["update", A, "--handoff", "- Done: reader\n- Next: writer\n\n"])?
+        assert suite.get_str(updated, "id")? == A
+        let text = suite.read(root, FILE)?
+        let first = written_at(text, before)?
+        assert text == "$HEADER\nIntro.\n\n- [x] Step\n\n## Handoff ($first)\n\n- Done: reader\n- Next: writer\n"
+
+        // Replaced in place, from standard input, with a section after it.
+        let _ = suite.ok(root, ["update", A, "--append", "## Notes\n\nKeep these."])?
+        let old = suite.read(root, FILE)?
+        let start = position(old, "## Handoff (")?
+        let end = position(old, "## Notes")?
+        let note = "- Next: tests\n\n### Detail\n\n```markdown\n## Not a heading\n```\n"
+        let output = suite.zban_with_input(root, ["--json", "update", A, "--handoff", "-"], note)?
+        let _ = suite.document(output)?
+        std.test.assert_msg(output.code == 0, "$output")
+        let new = suite.read(root, FILE)?
+        let second = written_at(new, before)?
+        std.test.assert_msg(new.starts_with(old[..start]), new)
+        std.test.assert_msg(new.ends_with(old[end..]), new)
+        assert new[start..new.len() - (old.len() - end)] == "## Handoff ($second)\n\n$note\n"
+
+        // Read back by `show` and `list`.
+        let issue = suite.shown(root, A)?
+        assert suite.keys(suite.get(issue, "handoff")?)? == ["text", "written_at"]
+        assert suite.get_str(issue, "handoff.written_at")? == second
+        assert suite.get_str(issue, "handoff.text")? == note
+        assert suite.get_str(issue, "body")? == new[HEADER.len() + 1..]
+        assert_handoff_times(root, [(A, .Str(second))])?
+
+        // Removed, leaving every byte outside the section.
+        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+        assert suite.read(root, FILE)? == "$HEADER\nIntro.\n\n- [x] Step\n\n## Notes\n\nKeep these.\n"
+        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+        assert_handoff_times(root, [(A, .Null)])?
+
+        // A note at the end goes with the blank line before it.
+        let _ = suite.ok(root, ["update", A, "--handoff", "Last"])?
+        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+        assert suite.read(root, FILE)? == "$HEADER\nIntro.\n\n- [x] Step\n\n## Notes\n\nKeep these.\n"
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "rejects_headings_that_would_end_the_note" {
+    provide { std.sys.Host } {
+        let dir = project("Intro.\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        for text in ["- Next: x\n## Next steps\n- y", "# Title", "```\nunclosed fence\n## Swallowed"] {
+            std.test.assert_eq_str(text, refused(root, ["update", A, "--handoff", text.clone()])?, "invalid_handoff")
+        }
+        assert refused(root, ["update", A, "--handoff", "\n"])? == "usage"
+        assert refused(root, ["update", A, "--handoff", "x", "--no-handoff"])? == "usage"
+        let output = suite.zban_with_input(root, ["update", A, "--append", "-", "--handoff", "-"], "x")?
+        std.test.assert_msg(output.code == 2, "$output")
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "a_top_level_handoff_heading_does_not_start_a_note" {
+    provide { std.sys.Host } {
+        let body = "# Handoff\n\nKeep this.\n"
+        let dir = project(body)?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+
+        let before = suite.unix_now()
+        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+        let text = suite.read(root, FILE)?
+        let time = written_at(text, before)?
+        assert text == "$HEADER\n$body\n## Handoff ($time)\n\nNew\n"
+        assert_handoff_times(root, [(A, .Str(time))])?
+
+        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+        assert suite.read(root, FILE)? == "$HEADER\n$body"
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "a_top_level_handoff_heading_ends_the_previous_note" {
+    provide { std.sys.Host } {
+        let tail = "# Handoff (2026-01-01T00:00:00Z)\n\nKeep this.\n"
+        let dir = project("## Handoff\n\nOld\n\n$tail")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert suite.get_str(suite.shown(root, A)?, "handoff.text")? == "Old\n"
+
+        let before = suite.unix_now()
+        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+        let text = suite.read(root, FILE)?
+        let time = written_at(text, before)?
+        assert text == "$HEADER\n## Handoff ($time)\n\nNew\n\n$tail"
+
+        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+        assert suite.read(root, FILE)? == "$HEADER\n$tail"
+        assert_handoff_times(root, [(A, .Null)])?
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "a_handoff_heading_in_a_fenced_code_block_is_ignored" {
+    provide { std.sys.Host } {
+        let example = "Example:\n\n```markdown\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n```\n"
+        let dir = project(example)?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+        assert_handoff_times(root, [(A, .Null)])?
+
+        let before = suite.unix_now()
+        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+        let text = suite.read(root, FILE)?
+        let time = written_at(text, before)?
+        assert text == "$HEADER\n$example\n## Handoff ($time)\n\nNew\n"
+
+        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+        assert suite.read(root, FILE)? == "$HEADER\n$example"
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "a_body_with_an_unclosed_fence_refuses_the_note" {
+    provide { std.sys.Host } {
+        let body = "Example:\n\n```sh\necho open\n"
+        let dir = project(body)?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert refused(root, ["update", A, "--handoff", "New"])? == "invalid_handoff"
+        assert refused(root, ["update", A, "--title", "Renamed", "--handoff", "New"])? == "invalid_handoff"
+        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+
+        // Once the body closes its fence, the note is written and read back.
+        let _ = suite.ok(root, ["update", A, "--append", "```"])?
+        let before = suite.unix_now()
+        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+        let text = suite.read(root, FILE)?
+        let time = written_at(text, before)?
+        assert text == "$HEADER\n$body\n```\n\n## Handoff ($time)\n\nNew\n"
+        assert suite.get(suite.shown(root, A)?, "handoff")? == suite.parse("{\"written_at\": \"$time\", \"text\": \"New\\n\"}")?
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "a_handoff_heading_after_an_indented_fence_line_is_found" {
+    provide { std.sys.Host } {
+        let before_note = "- Example in a list item:\n  ```markdown\n  ## Handoff (2026-01-01T00:00:00Z)\n  ```\n\nIndented four columns outside a list item, a fence line opens no block:\n\n    ```\n\n"
+        let dir = project("$before_note## Handoff (2026-02-02T00:00:00Z)\n\nOld\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert suite.get(suite.shown(root, A)?, "handoff")? == suite.parse(r#"{"written_at": "2026-02-02T00:00:00Z", "text": "Old\n"}"#)?
+        assert_handoff_times(root, [(A, .Str("2026-02-02T00:00:00Z"))])?
+
+        // The note is replaced in place rather than appended a second time.
+        let before = suite.unix_now()
+        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+        let text = suite.read(root, FILE)?
+        let time = written_at(text, before)?
+        assert text == "$HEADER\n$before_note## Handoff ($time)\n\nNew\n"
+        assert suite.get_str(suite.shown(root, A)?, "handoff.text")? == "New\n"
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "several_handoff_sections_make_both_edits_fail" {
+    provide { std.sys.Host } {
+        let dir = project("## Handoff\n\nOne\n\n## Handoff (2026-01-01T00:00:00Z)\n\nTwo\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        assert refused(root, ["update", A, "--handoff", "Three"])? == "invalid_handoff"
+        assert refused(root, ["update", A, "--no-handoff"])? == "invalid_handoff"
+        // Reading uses the first.
+        assert suite.get(suite.shown(root, A)?, "handoff")? == suite.parse(r#"{"written_at": null, "text": "One\n"}"#)?
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "show_and_list_report_the_note_and_its_time" {
+    provide { std.sys.Host } {
+        let dir = project("## Handoff\n\n- Next: undated\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let header = "status: todo\ntype: task\ncreated_at: 2026-01-01T00:00:02Z\n---\n"
+        suite.write_files(root, [
+            (".zban/zb-bbbbbb.md", "---\ntitle: Dated\n$header\nPlan.\n\n## Handoff (2026-02-03T04:05:06Z)\n\n- Next: dated\n"),
+            (".zban/zb-cccccc.md", "---\ntitle: Without\n$header\nPlan.\n"),
+        ])?
+
+        let shown = suite.get_list(suite.ok(root, ["show", A, B, C])?, "issues")?
+        assert suite.get(shown, "0.handoff")? == suite.parse(r#"{"written_at": null, "text": "- Next: undated\n"}"#)?
+        assert suite.get(shown, "1.handoff")? == suite.parse(r#"{"written_at": "2026-02-03T04:05:06Z", "text": "- Next: dated\n"}"#)?
+        assert suite.get(shown, "2.handoff")? == std.json.Value.Null
+        assert_handoff_times(root, [(A, .Null), (B, .Str("2026-02-03T04:05:06Z")), (C, .Null)])?
+
+        // Human output shows the age of the note.
+        let human = suite.zban(root, ["show", A, B, C])?.stdout
+        std.test.assert_msg(human.contains("\nhandoff: time unknown\n"), human)
+        std.test.assert_msg(human.contains("\nhandoff: 2026-02-03T04:05:06Z, ") && human.contains(" days ago\n"), human)
+        std.test.assert_msg(human.split("\nhandoff: ").len() == 3, human)
+        let listed = suite.zban(root, ["list"])?.stdout
+        let found: Vec<str> = []
+        for line in listed.lines() {
+            for id in [A, B, C] {
+                if !line.starts_with(id) { continue }
+                found.push(id.clone())
+                std.test.assert_msg(if id == B { line.ends_with(" days ago") } else { !line.contains("handoff") }, listed)
+            }
+        }
+        std.test.assert_msg(found == [A, B, C], listed)
+    }
+}
+
+// @mara verifies REQ-HANDOFF
+test "closing_leaves_the_handoff_untouched" {
+    provide { std.sys.Host } {
+        let dir = project("Intro.\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let _ = suite.ok(root, ["update", A, "--handoff", "- Rejected: a generic YAML value"])?
+        let open = suite.shown(root, A)?
+
+        let _ = suite.ok(root, ["update", A, "--status", "done"])?
+        assert !std.sys.Fs.exists("$root/$FILE")?
+        let closed = suite.shown(root, A)?
+        std.test.assert_msg(suite.get_str(closed, "path")?.contains("/archive/"), "$closed")
+        assert suite.get(closed, "body")? == suite.get(open, "body")?
+        assert suite.get(closed, "handoff")? == suite.get(open, "handoff")?
+    }
+}
+
+/// What `prime` prints in `root`, and the instructions of an MCP server started there.
+priv fn guides(root: str) -> (str, str) needs { suite.World } fails { suite.Broken } {
+    let prime = suite.zban(root, ["prime"])?
+    std.test.assert_msg(prime.code == 0, "$prime")
+    let client = suite.client.connect(root, [])?
+    defer client.end()
+    let instructions = client.instructions()?
+    std.test.assert_msg(client.finish()? == 0, "the MCP server failed")
+    (prime.stdout.clone(), instructions)
+}
+
+// @mara verifies REQ-HANDOFF
+// @mara verifies ADR-HANDOFF-ON-ISSUE
+test "prime_and_the_mcp_instructions_carry_no_handoff_notes" {
+    provide { std.sys.Host } {
+        let marker = "Unique handoff marker 7f3a"
+        let dir = project("Intro.\n")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        // Compared with the output before the note, not with the snapshots in `tests/snapshots/`,
+        // which only the tests of `prime` read and write.
+        let before = guides(root)?
+        std.test.assert_msg(before.0.starts_with("# zban workflow\n"), before.0)
+        std.test.assert_msg(before.1.starts_with("# zban workflow\n"), before.1)
+
+        let _ = suite.ok(root, ["update", A, "--handoff", marker.clone()])?
+        assert suite.read(root, FILE)?.contains(marker)
+
+        let after = guides(root)?
+        assert after == before
+        assert !after.0.contains(marker) && !after.1.contains(marker)
+    }
+}

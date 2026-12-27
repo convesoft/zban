@@ -1,0 +1,431 @@
+/// The contract of the command line.
+namespace suite.cli
+
+// The issues of `suite.fixture.project`.
+priv const A: str = "zb-aaaaaa"
+priv const B: str = "zb-bbbbbb"
+priv const C: str = "zb-cccccc"
+priv const D: str = "zb-dddddd"
+priv const E: str = "zb-eeeeee"
+
+/// The keys of an issue in mutation results.
+priv const ISSUE_KEYS: [str; 17] = [
+    "id", "title", "status", "type", "priority", "tags", "parent", "blocked_by", "related", "discovered_from",
+    "created_at", "closed_at", "path", "checklist", "child_counts", "ready", "not_ready",
+]
+
+/// The key that `list` adds.
+priv const LIST_KEYS: [str; 1] = ["handoff_at"]
+
+/// The keys that `show` adds.
+priv const DETAIL_KEYS: [str; 6] = ["body", "handoff", "children", "blocks", "related_from", "discovered"]
+
+/// `ISSUE_KEYS` and `added`, sorted.
+priv fn issue_keys(added: [str]) -> Vec<str> {
+    let all: Vec<str> = [key.clone() for key in ISSUE_KEYS]
+    for key in added { all.push(key.clone()) }
+    all.sort()
+    all
+}
+
+/// Whether the value at `path` in `value` is the JSON text `expected`.
+priv fn is_json(value: std.json.Value, path: str, expected: str) -> bool needs { suite.World } fails { suite.Broken } {
+    suite.get(value, path)? == suite.parse(expected)?
+}
+
+/// The body of an issue file: everything after the header and the blank line.
+priv fn body(root: str, path: str) -> str needs { suite.World } fails { suite.Broken } {
+    let text = suite.read(root, path)?
+    let .Ok(end) = try text.find_from("\n---\n", 4) else { fail suite.broken("no end of the header in $text") }
+    let rest = text[end + 5..]
+    if rest.starts_with("\n") { rest[1..].clone() } else { rest.clone() }
+}
+
+/// Whether `path` names a file.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch { _ => false }
+}
+
+/// Runs a command with `input` on standard input, which must succeed, and returns its JSON document.
+priv fn ok_with(root: str, args: [str], input: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let all: Vec<str> = ["--json"]
+    for arg in args { all.push(arg.clone()) }
+    let output = suite.zban_with_input(root, all, input)?
+    let document = suite.document(output)?
+    std.test.assert_msg(output.code == 0, "$output")
+    document
+}
+
+test "version_prints_the_package_version" {
+    provide { std.sys.Host } {
+        let output = suite.zban(".", ["--version"])?
+        assert output.code == 0
+        // `blood test` runs in the directory of this package.
+        let version = ""
+        for line in suite.read("..", "src/package.blood")?.lines() {
+            let line = line.trim()
+            if version.is_empty() && line.starts_with("version: \"") && line.ends_with("\"") { version = line.replace("version: ", "").replace("\"", "") }
+        }
+        std.test.assert_msg(!version.is_empty(), "src/package.blood has no version")
+        assert output.stdout == "zban $version\n"
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "every_command_prints_one_json_document" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+
+        let init = suite.ok(root, ["init"])?
+        assert suite.keys(init)? == ["enclosing", "path", "prefix"]
+        assert suite.get_str(init, "prefix")? == "zb"
+        assert suite.get_str(init, "path")? == "$root/.zban"
+
+        let parent = suite.ok(root, ["create", "Parent", "-t", "epic"])?
+        assert suite.keys(parent)? == issue_keys([])
+        let parent_id = suite.get_str(parent, "id")?
+        let created = suite.ok(root, [
+            "create", "Child", "-t", "feature", "-p", "high", "--tag", "storage", "--parent", parent_id.clone(),
+            "--body", "- [x] one\n- [ ] two",
+        ])?
+        assert suite.keys(created)? == issue_keys([])
+        let id = suite.get_str(created, "id")?
+        std.test.assert_msg(id.starts_with("zb-") && id.len() == 9, id)
+        assert suite.get_str(created, "title")? == "Child"
+        assert suite.get_str(created, "status")? == "todo"
+        assert suite.get_str(created, "type")? == "feature"
+        assert suite.get_str(created, "priority")? == "high"
+        assert is_json(created, "tags", "[\"storage\"]")?
+        assert suite.get_str(created, "parent")? == parent_id
+        assert is_json(created, "blocked_by", "[]")?
+        assert is_json(created, "discovered_from", "null")?
+        assert is_json(created, "closed_at", "null")?
+        assert is_json(created, "checklist", r#"{"checked": 1, "total": 2}"#)?
+        assert is_json(created, "ready", "true")?
+        assert is_json(created, "not_ready", "[]")?
+        let path = suite.get_str(created, "path")?
+        assert path == "$root/.zban/$id.md"
+        std.test.assert_msg(is_file(path), path)
+
+        let listing = suite.ok(root, ["list"])?
+        assert suite.keys(listing)? == ["issues", "warnings"]
+        assert is_json(listing, "warnings", "[]")?
+        for i in 0..suite.get_list(listing, "issues")?.len() {
+            assert suite.keys(suite.get(listing, "issues.$i")?)? == issue_keys(LIST_KEYS)
+            assert is_json(listing, "issues.$i.handoff_at", "null")?
+        }
+        assert is_json(listing, "issues.1.not_ready", "[\"epic\"]")?
+        assert is_json(listing, "issues.1.ready", "false")?
+
+        // `--json` also works after the command.
+        let output = suite.zban(root, ["show", id.clone(), parent_id.clone(), "--json"])?
+        let shown = suite.document(output)?
+        assert output.code == 0
+        assert suite.keys(shown)? == ["issues", "warnings"]
+        assert suite.ids(shown)? == [id.clone(), parent_id.clone()]
+        for i in 0..2 {
+            assert suite.keys(suite.get(shown, "issues.$i")?)? == issue_keys(DETAIL_KEYS)
+            assert is_json(shown, "issues.$i.handoff", "null")?
+        }
+        assert suite.get_str(shown, "issues.0.body")? == "- [x] one\n- [ ] two\n"
+        assert is_json(shown, "issues.1.children", "[\"$id\"]")?
+
+        let updated = suite.ok(root, ["update", id.clone(), "-s", "in-progress"])?
+        assert suite.keys(updated)? == issue_keys([])
+        assert suite.get_str(updated, "status")? == "in-progress"
+        assert is_json(updated, "not_ready", "[\"status\"]")?
+
+        // Closing the parent leaves the child open under it: a warning, exit 0.
+        let _ = suite.ok(root, ["update", parent_id.clone(), "-s", "done", "--force"])?
+        let checked = suite.ok(root, ["check"])?
+        assert suite.keys(checked)? == ["findings"]
+        std.test.assert_msg(suite.get_list(checked, "findings")?.len() == 1, "$checked")
+        let finding = suite.get(checked, "findings.0")?
+        assert suite.keys(finding)? == ["code", "message", "path", "severity"]
+        assert suite.get_str(finding, "severity")? == "warning"
+        assert suite.get_str(finding, "code")? == "open_under_closed"
+        assert suite.get_str(finding, "path")? == path
+
+        let deleted = suite.ok(root, ["delete", id.clone()])?
+        assert suite.keys(deleted)? == issue_keys([])
+        assert suite.get_str(deleted, "id")? == id
+        assert !std.sys.Fs.exists(path)?
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+test "directory_option_behaves_like_starting_there" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let deep = "$root/src/deep"
+        std.sys.Fs.make_dir_all(deep)?
+        let outside = suite.temp_dir()?
+        defer outside.close_quiet()
+        let expected = suite.ok(root, ["list", "--all"])?
+        for start in [root.clone(), deep.clone()] {
+            std.test.assert_eq("-C $start", suite.ok(outside.path(), ["-C", start.clone(), "list", "--all"])?, expected)
+            std.test.assert_eq("--directory $start", suite.ok(outside.path(), ["list", "--all", "--directory", start.clone()])?, expected)
+            std.test.assert_eq("a start in src", suite.ok("$root/src", ["list", "--all"])?, expected)
+        }
+        let created = suite.ok(outside.path(), ["-C", deep.clone(), "create", "From deep"])?
+        assert is_file("$root/${suite.open(suite.get_str(created, "id")?)}")
+        assert !std.sys.Fs.exists("$deep/.zban")?
+        assert suite.names(outside.path())?.is_empty()
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+test "init_names_the_enclosing_project" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let outer = dir.path()
+        let middle = "$outer/middle"
+        let inner = "$middle/src/inner"
+        std.sys.Fs.make_dir_all(inner)?
+
+        let created = suite.ok(outer, ["init"])?
+        assert is_json(created, "enclosing", "null")?
+        let separate = suite.temp_dir()?
+        defer separate.close_quiet()
+        let output = suite.zban(separate.path(), ["init"])?
+        std.test.assert_msg(output.code == 0, "$output")
+        std.test.assert_msg(output.stdout.lines().len() == 1, "$output")
+        std.test.assert_msg(!output.stdout.contains("note:"), "$output")
+
+        // The note names the enclosing project's `.zban/` and says that the nested project hides it.
+        let output = suite.zban(middle, ["init"])?
+        std.test.assert_msg(output.code == 0, "$output")
+        let lines = output.stdout.lines()
+        std.test.assert_msg(lines.len() > 1, "$output")
+        let note = lines[1].clone()
+        std.test.assert_msg(note.starts_with("note: "), "$output")
+        std.test.assert_msg(note.contains("$outer/.zban"), note)
+        std.test.assert_msg(note.contains("nested"), note)
+        std.test.assert_msg(output.stderr.is_empty(), "$output")
+
+        // `enclosing` is the nearest project above, not the outermost one.
+        let _ = suite.ok(middle, ["create", "In the middle project"])?
+        let created = suite.ok(outer, ["-C", inner.clone(), "init"])?
+        assert suite.get_str(created, "enclosing")? == "$middle/.zban"
+        assert suite.get_str(created, "path")? == "$inner/.zban"
+        // Commands run in the nested project no longer see the enclosing one.
+        assert suite.listed("$middle/src", [])?.len() == 1
+        assert suite.listed(inner, [])?.is_empty()
+    }
+}
+
+// @mara verifies REQ-BODY-EDITS
+test "failed_replacements_write_nothing" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let before = suite.read(root, suite.open(A))?
+        for (old, code) in [("nowhere", "text_not_found"), ("- [", "text_ambiguous")] {
+            let args = ["update", A, "--replace-old", "- [ ] two", "--replace-new", "- [x] two", "--replace-old", old.clone(), "--replace-new", "x"]
+            std.test.assert_eq_str(old, suite.error_code(root, args)?, code)
+            std.test.assert_eq_str(old, suite.read(root, suite.open(A))?, before)
+        }
+
+        // Replacements apply in order, each to the result of the one before.
+        let updated = suite.ok(root, [
+            "update", A, "--replace-old", "- [ ] two", "--replace-new", "- [x] two",
+            "--replace-old", "- [x] one\n- [x] two", "--replace-new", "- [x] both",
+        ])?
+        assert is_json(updated, "checklist", r#"{"checked": 1, "total": 1}"#)?
+        assert body(root, suite.open(A))? == "Read the FRONTMATTER.\n\n- [x] both\n"
+    }
+}
+
+// @mara verifies REQ-BODY-EDITS
+test "append_joins_after_exactly_one_blank_line" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (suite.open(A), suite.issue("Trailing", "todo", "task", "", 1, "Intro\n\n\n")),
+            (suite.open(B), suite.issue("No newline", "todo", "task", "", 2, "Intro")),
+            (suite.open(C), suite.issue("Empty", "todo", "task", "", 3, "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        for id in [A, B] {
+            let _ = suite.ok(root, ["update", id.clone(), "--append", "## Notes\n\nMore."])?
+            std.test.assert_eq_str(id, body(root, suite.open(id))?, "Intro\n\n## Notes\n\nMore.\n")
+        }
+        let _ = suite.ok(root, ["update", C, "--append", "First\n\n"])?
+        assert body(root, suite.open(C))? == "First\n"
+        let _ = suite.ok(root, ["update", C, "--append", "Second"])?
+        assert body(root, suite.open(C))? == "First\n\nSecond\n"
+    }
+}
+
+// @mara verifies REQ-BODY-EDITS
+test "an_update_is_all_or_nothing" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        // A's only child moves away, so that A can close.
+        let _ = suite.ok(root, ["update", D, "--no-parent"])?
+        let path = suite.open(A)
+        let before = suite.read(root, path)?
+
+        // A failing replacement after a good one, with an append and metadata.
+        assert suite.error_code(root, [
+            "update", A, "--title", "Renamed", "-p", "low", "--add-tag", "parser",
+            "--replace-old", "- [ ] two", "--replace-new", "- [x] two", "--replace-old", "absent", "--replace-new", "x",
+            "--append", "## Summary of Changes", "-s", "in-progress",
+        ])? == "text_not_found"
+        assert suite.read(root, path)? == before
+
+        // A close refused because the request leaves an unchecked item.
+        assert suite.error_code(root, [
+            "update", A, "--title", "Renamed", "--append", "## Summary of Changes\n\n- [ ] left over", "-s", "done",
+        ])? == "unchecked_items"
+        assert suite.read(root, path)? == before
+
+        // One update checks the last item, appends the summary and closes.
+        let updated = suite.ok(root, [
+            "update", A, "--title", "Renamed", "--add-tag", "parser", "--replace-old", "- [ ] two", "--replace-new", "- [x] two",
+            "--append", "## Summary of Changes\n\nDone.", "-s", "done",
+        ])?
+        assert suite.get_str(updated, "status")? == "done"
+        assert suite.get_str(updated, "title")? == "Renamed"
+        assert is_json(updated, "tags", r#"["storage", "parser"]"#)?
+        assert suite.get(updated, "closed_at")?.is_str()
+        assert !std.sys.Fs.exists("$root/$path")?
+        assert body(root, suite.archived(A))? == "Read the FRONTMATTER.\n\n- [x] one\n- [x] two\n\n## Summary of Changes\n\nDone.\n"
+        assert suite.get_str(updated, "path")?.ends_with(".zban/archive/$A.md")
+    }
+}
+
+// @mara verifies REQ-BODY-EDITS
+test "body_text_can_come_from_standard_input" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let created = ok_with(root, ["create", "From stdin", "--body", "-"], "- [ ] read\n- [ ] write\n\n\n")?
+        let id = suite.get_str(created, "id")?
+        assert body(root, suite.open(id))? == "- [ ] read\n- [ ] write\n"
+
+        let _ = ok_with(root, ["update", id.clone(), "--append", "-"], "## Notes\n\n- multi\n- line\n")?
+        assert body(root, suite.open(id))? == "- [ ] read\n- [ ] write\n\n## Notes\n\n- multi\n- line\n"
+
+        let _ = ok_with(root, ["update", id.clone(), "--body", "-"], "Replaced")?
+        assert body(root, suite.open(id))? == "Replaced\n"
+
+        // A body that is only `-` text from an option, not standard input.
+        let _ = suite.ok(root, ["update", id.clone(), "--body", "- item"])?
+        assert body(root, suite.open(id))? == "- item\n"
+    }
+}
+
+// @mara verifies REQ-RELATIONS
+test "relations_change_through_update" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let updated = suite.ok(root, [
+            "update", D, "--no-parent", "--remove-blocked-by", B, "--add-blocked-by", "ZB-CCCCCC", "--add-related", A, "--discovered-from", E,
+        ])?
+        assert is_json(updated, "parent", "null")?
+        assert is_json(updated, "blocked_by", "[\"$C\"]")?
+        assert is_json(updated, "related", "[\"$A\"]")?
+        assert suite.get_str(updated, "discovered_from")? == E
+        assert is_json(updated, "not_ready", "[\"blocked_by:$C\"]")?
+
+        let shown = suite.ok(root, ["show", A, C, E])?
+        assert is_json(shown, "issues.0.related_from", "[\"$D\"]")?
+        assert is_json(shown, "issues.0.children", "[]")?
+        assert is_json(shown, "issues.1.blocks", "[\"$D\"]")?
+        assert is_json(shown, "issues.2.discovered", "[\"$D\"]")?
+
+        // Removing the link from the other side edits the issue that stores it.
+        let before = suite.read(root, suite.open(A))?
+        let _ = suite.ok(root, ["update", A, "--remove-related", D])?
+        assert suite.read(root, suite.open(A))? == before
+        assert is_json(suite.ok(root, ["show", D])?, "issues.0.related", "[]")?
+
+        let updated = suite.ok(root, ["update", D, "--parent", A, "--no-discovered-from"])?
+        assert suite.get_str(updated, "parent")? == A
+        assert is_json(updated, "discovered_from", "null")?
+    }
+}
+
+// @mara verifies REQ-PRESERVE-CONTENT
+test "an_update_that_changes_nothing_leaves_the_file_alone" {
+    provide { std.sys.Host } {
+        let text = "---\n# hand-written\ntitle: 'Quoted'\nstatus: todo\ntype: task\ncreated_at: 2026-01-01T00:00:01Z\n---\n"
+        let dir = suite.project([(suite.open(A), text.clone())])?
+        defer dir.close_quiet()
+        let _ = suite.ok(dir.path(), ["update", A])?
+        let _ = suite.ok(dir.path(), ["update", A, "-s", "todo", "--remove-tag", "absent"])?
+        assert suite.read(dir.path(), suite.open(A))? == text
+    }
+}
+
+// @mara verifies REQ-AUTO-ARCHIVE
+test "create_reopen_and_delete_place_files_by_status" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let created = suite.ok(root, ["create", "Already done", "-s", "done"])?
+        let id = suite.get_str(created, "id")?
+        assert suite.get(created, "closed_at")?.is_str()
+        assert is_file("$root/${suite.archived(id)}")
+
+        let reopened = suite.ok(root, ["update", id.clone(), "-s", "todo"])?
+        assert is_json(reopened, "closed_at", "null")?
+        assert is_file("$root/${suite.open(id)}")
+        assert !std.sys.Fs.exists("$root/${suite.archived(id)}")?
+
+        let deleted = suite.ok(root, ["delete", std.text.upper(id)])?
+        assert suite.get_str(deleted, "title")? == "Already done"
+        assert !std.sys.Fs.exists("$root/${suite.open(id)}")?
+        assert suite.error_code(root, ["show", id.clone()])? == "not_found"
+    }
+}
+
+test "human_output_is_text" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let output = suite.zban(root, ["list"])?
+        assert output.code == 0
+        let text = output.stdout.clone()
+        let first = text.lines()[0].clone()
+        std.test.assert_msg(first.starts_with(B) && first.contains("in-progress") && first.contains("Crash on empty title"), text)
+        std.test.assert_msg(text.contains("$A  todo") && text.contains("[1/2]"), text)
+        std.test.assert_eq_str("the standard error of list", output.stderr, "")
+
+        assert suite.zban(root, ["list", "--tag", "nothing"])?.stdout == "No issues.\n"
+
+        let text = suite.zban(root, ["show", A, E])?.stdout
+        std.test.assert_msg(text.starts_with("$A: Parse files\n"), text)
+        std.test.assert_msg(text.contains("checklist: 1/2 checked\n") && text.contains("ready: yes\n"), text)
+        std.test.assert_msg(text.contains("\nRead the FRONTMATTER.\n"), text)
+        std.test.assert_msg(text.contains("\n\n$E: Storage epic\n"), text)
+        std.test.assert_msg(text.contains("ready: no (epic)\n"), text)
+        std.test.assert_msg(text.contains("\nchild_counts: 1/3 closed\n"), text)
+
+        // One blank line separates issues, whether or not a body ends its line.
+        let unended = "zb-hhhhhh"
+        suite.write_files(root, [(suite.open(unended), suite.issue("No newline", "todo", "task", "", 8, "Last line"))])?
+        let text = suite.zban(root, ["show", A, unended.clone(), D])?.stdout
+        std.test.assert_msg(text.contains("\n- [ ] two\n\n$unended: No newline\n"), text)
+        std.test.assert_msg(text.contains("\nLast line\n\n$D: Write files\n"), text)
+        // Only A of these three has children.
+        std.test.assert_msg(text.split("child_counts: ").len() == 2, text)
+
+        let created = suite.zban(root, ["create", "Human"])?.stdout
+        std.test.assert_msg(created.starts_with("Created zb-") && created.ends_with(": Human\n"), created)
+    }
+}

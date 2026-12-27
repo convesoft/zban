@@ -1,0 +1,209 @@
+/// The tag syntax at every input of the command line and of the MCP server, including removals.
+namespace suite.tags
+
+/// Tags that the rule accepts: words of ASCII lowercase letters and ASCII digits joined by single
+/// hyphens, starting with a letter.
+priv const ACCEPTED: [str; 6] = ["x", "storage", "release-2", "a1b2", "multi-word-tag", "v2-rc1"]
+
+/// Tags that the rule refuses: non-ASCII lowercase letters, first or later, and a trailing hyphen.
+priv const REFUSED: [str; 5] = ["é", "café", "naïve-tag", "wip-", "release-2-"]
+
+/// The rule as the `invalid_value` message states it.
+priv const RULE: str = "use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter"
+
+/// One request, as arguments of the command line and as an MCP tool call with `arguments`, a JSON text.
+priv struct Request {
+    args: Vec<str>
+    tool: str
+    arguments: str
+}
+
+/// `tags` as a JSON text. No tag here needs an escape.
+priv fn json(tags: [str]) -> str {
+    let quoted: Vec<str> = ["\"$tag\"" for tag in tags]
+    "[${std.text.join(quoted, ", ")}]"
+}
+
+/// `args`, then `option` before each of `tags`.
+priv fn with_tags(args: [str], option: str, tags: [str]) -> Vec<str> {
+    let all: Vec<str> = []
+    for arg in args { all.push(arg.clone()) }
+    for tag in tags {
+        all.push(option.clone())
+        all.push(tag.clone())
+    }
+    all
+}
+
+/// Runs `zban --json` with the arguments of `request` in `dir`.
+priv fn cli(dir: str, request: Request) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let (code, document) = suite.run_json(dir, request.args)?
+    // A check that finds errors also exits with status 1.
+    let failed = document.get_view("error").is_some()
+    if document.get_view("findings") is .Some(findings) && findings.is_array() {
+        for i in 0..findings.len() { failed = failed || findings.at_view(i) is .Some(finding) && finding.get_view("severity") == .Some(std.json.Value.Str("error")) }
+    }
+    std.test.assert_msg(code == (if failed { 1 } else { 0 }), "${std.text.join(request.args, " ")}: status $code: $document")
+    document
+}
+
+/// Calls the tool of `request` on `client`.
+priv fn mcp(mut client: suite.client.Client, request: Request) -> std.json.Value needs { suite.World } fails { suite.Broken } {
+    let called = client.call(request.tool, request.arguments)?
+    std.test.assert_msg(called.is_error == called.document.get_view("error").is_some(), "${request.tool}: $called")
+    called.document.clone()
+}
+
+priv fn titles(listing: std.json.Value) -> Vec<str> needs { suite.World } fails { suite.Broken } {
+    let issues = suite.get_list(listing, "issues")?
+    let found: Vec<str> = []
+    for i in 0..issues.len() { found.push(suite.get_str(issues, "$i.title")?) }
+    found
+}
+
+/// Checks that `error`, an error object or a finding, refuses `tag` in the words of the rule.
+priv fn assert_refuses(error: std.json.Value, tag: str, what: str) needs { suite.World } fails { suite.Broken } {
+    std.test.assert_eq_str(what, suite.get_str(error, "code")?, "invalid_value")
+    std.test.assert_eq_str(what, suite.get_str(error, "message")?, "invalid tag \"$tag\": $RULE")
+}
+
+priv fn assert_refused(document: std.json.Value, tag: str, what: str) needs { suite.World } fails { suite.Broken } {
+    assert_refuses(suite.get(document, "error")?, tag, what)?
+}
+
+/// Drives create, update, list and check through `call` in the project at `dir`: accepted tags are
+/// stored and filter, refused tags fail with `invalid_value` and write nothing, and check reports
+/// exactly the files that carry a refused tag.
+priv fn exercise<E>(dir: str, call: Request -> std.json.Value fails E) needs { suite.World } fails { suite.Broken, E } {
+    let created = call(Request {
+        args: with_tags(["create", "Tagged"], "--tag", ACCEPTED)
+        tool: "create_issue"
+        arguments: "{\"title\": \"Tagged\", \"tags\": ${json(ACCEPTED)}}"
+    })?
+    std.test.assert_msg(suite.get(created, "tags")? == suite.parse(json(ACCEPTED))?, "$created")
+    let id = suite.get_str(created, "id")?
+    let _ = call(Request { args: ["create", "Untagged"], tool: "create_issue", arguments: r#"{"title": "Untagged"}"# })?
+
+    let updated = call(Request {
+        args: ["update", id.clone(), "--add-tag", "y-2"]
+        tool: "update_issue"
+        arguments: "{\"id\": \"$id\", \"add_tag\": [\"y-2\"]}"
+    })?
+    let tags = suite.get_list(updated, "tags")?
+    std.test.assert_msg(tags.len() > 0 && suite.get_str(tags, "${tags.len() - 1}")? == "y-2", "$updated")
+
+    let stored: Vec<str> = [tag.clone() for tag in ACCEPTED]
+    stored.push("y-2")
+    for tag in stored {
+        let listed = call(Request { args: ["list", "--tag", tag.clone()], tool: "list_issues", arguments: "{\"tags\": [\"$tag\"]}" })?
+        std.test.assert_msg(titles(listed)? == ["Tagged"], "--tag $tag: $listed")
+        let listed = call(Request { args: ["list", "--not-tag", tag.clone()], tool: "list_issues", arguments: "{\"not_tags\": [\"$tag\"]}" })?
+        std.test.assert_msg(titles(listed)? == ["Untagged"], "--not-tag $tag: $listed")
+    }
+
+    let before = suite.snapshot(dir, [])?
+    // Removing a valid tag that the issue does not carry changes nothing.
+    let unchanged = call(Request {
+        args: ["update", id.clone(), "--remove-tag", "absent"]
+        tool: "update_issue"
+        arguments: "{\"id\": \"$id\", \"remove_tag\": [\"absent\"]}"
+    })?
+    std.test.assert_msg(suite.get(unchanged, "tags")? == tags, "$unchanged")
+    std.test.assert_msg(suite.snapshot(dir, [])? == before, "a no-op removal wrote a file")
+    for tag in REFUSED {
+        // An accepted tag beside the refused one does not save the request.
+        let refused = call(Request {
+            args: ["create", "Refused", "--tag", "storage", "--tag", tag.clone()]
+            tool: "create_issue"
+            arguments: "{\"title\": \"Refused\", \"tags\": [\"storage\", \"$tag\"]}"
+        })?
+        assert_refused(refused, tag, "create $tag")?
+        let refused = call(Request {
+            args: ["update", id.clone(), "--add-tag", "z", "--add-tag", tag.clone()]
+            tool: "update_issue"
+            arguments: "{\"id\": \"$id\", \"add_tag\": [\"z\", \"$tag\"]}"
+        })?
+        assert_refused(refused, tag, "update $tag")?
+        let alone: Vec<str> = [tag.clone()]
+        let beside: Vec<str> = ["storage", tag.clone()]
+        for tags in [alone, beside] {
+            // A tag to remove is refused alone and beside one that the issue carries, which the request
+            // would otherwise remove.
+            let refused = call(Request {
+                args: with_tags(["update", id.clone()], "--remove-tag", tags)
+                tool: "update_issue"
+                arguments: "{\"id\": \"$id\", \"remove_tag\": ${json(tags)}}"
+            })?
+            assert_refused(refused, tag, "update --remove-tag ${json(tags)}")?
+            // Each filter refuses the tag alone and beside an accepted one.
+            for (option, parameter) in [("--tag", "tags"), ("--not-tag", "not_tags")] {
+                let refused = call(Request {
+                    args: with_tags(["list"], option, tags)
+                    tool: "list_issues"
+                    arguments: "{\"$parameter\": ${json(tags)}}"
+                })?
+                assert_refused(refused, tag, "list $option ${json(tags)}")?
+            }
+        }
+    }
+    // Added tags are checked before removed tags.
+    let refused = call(Request {
+        args: ["update", id.clone(), "--remove-tag", "café", "--add-tag", "wip-"]
+        tool: "update_issue"
+        arguments: "{\"id\": \"$id\", \"remove_tag\": [\"café\"], \"add_tag\": [\"wip-\"]}"
+    })?
+    assert_refused(refused, "wip-", "an added and a removed tag")?
+    std.test.assert_msg(suite.snapshot(dir, [])? == before, "a refused tag wrote a file")
+
+    // The removal that the refused requests carried works once it is valid.
+    let removed = call(Request {
+        args: ["update", id.clone(), "--remove-tag", "storage"]
+        tool: "update_issue"
+        arguments: "{\"id\": \"$id\", \"remove_tag\": [\"storage\"]}"
+    })?
+    let left = suite.get_list(removed, "tags")?
+    for i in 0..left.len() { std.test.assert_msg(suite.get(left, "$i")? != std.json.Value.Str("storage"), "$removed") }
+
+    // Hand-written files that carry a refused tag between accepted ones.
+    for n in 0..REFUSED.len() {
+        let content = "---\ntitle: Hand-written\nstatus: todo\ntype: task\ntags:\n  - storage\n  - \"${REFUSED[n]}\"\n  - release-2\ncreated_at: 2026-11-11T20:00:00Z\n---\n"
+        suite.write_files(dir, [(".zban/zb-bbbbb$n.md", content)])?
+    }
+    let checked = call(Request { args: ["check"], tool: "check_issues", arguments: "{}" })?
+    let findings = suite.get_list(checked, "findings")?
+    std.test.assert_msg(findings.len() == REFUSED.len(), "$checked")
+    for n in 0..REFUSED.len() {
+        let is_found = false
+        for i in 0..findings.len() {
+            let finding = suite.get(findings, "$i")?
+            if !suite.get_str(finding, "path")?.ends_with(".zban/zb-bbbbb$n.md") { continue }
+            is_found = true
+            std.test.assert_eq_str("the severity in $finding", suite.get_str(finding, "severity")?, "error")
+            assert_refuses(finding, REFUSED[n], "check")?
+        }
+        std.test.assert_msg(is_found, "no finding for .zban/zb-bbbbb$n.md: $checked")
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-LIST-FILTERS
+test "the_command_line_takes_exactly_the_tags_the_rule_accepts" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        exercise<suite.Broken>(dir.path(), { request => cli(dir.path(), request)? })?
+    }
+}
+
+// @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-SURFACE-PARITY
+test "the_mcp_server_takes_exactly_the_tags_the_rule_accepts" {
+    provide { std.sys.Host } {
+        let dir = suite.project([])?
+        defer dir.close_quiet()
+        let client = suite.client.connect(dir.path(), [])?
+        defer client.end()
+        exercise<suite.Broken>(dir.path(), { request => mcp(mut client, request)? })?
+        assert client.finish()? == 0
+    }
+}
