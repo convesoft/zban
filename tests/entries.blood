@@ -1,0 +1,16 @@
+/// Files of a project, for the tests of what zban moves and writes.
+namespace suite.entries
+
+/// Whether `path` names a file.
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch { _ => false }
+}
+
+/// The snapshot `files` after a move of the file `from` to `to`, with its bytes unchanged.
+pub fn moved(files: Vec<suite.Entry>, from: str, to: str) -> Vec<suite.Entry> needs { suite.World } fails { suite.Broken } {
+    let .Some(at) = files.find_index({ entry => entry.path == from }) else { fail suite.broken("no $from to move") }
+    let after = files.clone()
+    after[at].path = to.clone()
+    after.sort_by { a, b => a.path.cmp(b.path) }
+    after
+}

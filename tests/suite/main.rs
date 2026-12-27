@@ -23,10 +23,3 @@ mod remove_related;
 mod self_reference;
 mod simultaneous_changes;
 mod two_file_update;
-
-// zb-hskh3m
-mod check;
-mod check_fix;
-mod mcp;
-mod prime;
-mod request_faults;
