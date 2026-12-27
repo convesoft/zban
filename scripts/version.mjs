@@ -2,8 +2,8 @@
 // The version of zban is in two places: Blood reads it from src/package.blood, and the program
 // prints the constant in src/command.blood.
 //
-//   node scripts/version.mjs           prints it, or fails if the two differ
-//   node scripts/version.mjs VERSION   writes VERSION to both
+//   node scripts/version.mjs           prints it, or fails if the two differ or it is invalid
+//   node scripts/version.mjs VERSION   writes VERSION to both, if it is valid
 
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +13,10 @@ const places = [
   ["src/package.blood", /^( {4}version: ")([^"]*)(")$/m],
   ["src/command.blood", /^(priv const VERSION: str = ")([^"]*)(")$/m],
 ];
+// A semantic version without build metadata.
+const number = "(0|[1-9][0-9]*)";
+const word = `(${number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const valid = new RegExp(`^${number}\\.${number}\\.${number}(-${word}(\\.${word})*)?$`);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(path.join(root, file), "utf8");
 
@@ -26,11 +30,16 @@ export function readVersion() {
     const list = found.map(({ file, version }) => `${version} in ${file}`).join(", ");
     throw new Error(`the version of zban differs: ${list}`);
   }
-  return found[0].version;
+  return check(found[0].version);
+}
+
+function check(version) {
+  if (!valid.test(version)) throw new Error(`not a version: ${version}`);
+  return version;
 }
 
 function writeVersion(version) {
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`not a version: ${version}`);
+  check(version);
   for (const [file, pattern] of places) {
     const text = read(file).replace(pattern, (_, before, _old, after) => before + version + after);
     writeFileSync(path.join(root, file), text);

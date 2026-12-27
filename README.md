@@ -174,7 +174,7 @@ To cut a release:
 
 1. Look at the next version, its notes and every command of the release.
    [`dev`](https://github.com/convesoft/dev) derives the version from the commits. Add
-   `--pre rc` for a release candidate, or `--version 1.2.0` to choose the version yourself:
+   `--pre rc` for a release candidate, or `--version 3.0.0` to choose the version yourself:
 
    ```sh
    dev release plan
