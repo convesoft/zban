@@ -3,5 +3,5 @@
 /// `scripts/blood --tests` runs Blood here with the compiler that `src/package.blood` pins.
 Package {
     name: "suite"
-    caps: [.Fs, .Clock, .Env, .Process, .Stdio]
+    caps: [.Fs, .Clock, .Env, .Process, .Scheduler, .Stdio]
 }

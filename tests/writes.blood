@@ -1,0 +1,38 @@
+/// What the tests of writes, relations and files share.
+namespace suite.writes
+
+/// Whether a file, or a link to one, is at `path`.
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    if found is .Ok(stat) { stat.kind is .File } else { false }
+}
+
+/// The text of the file at the absolute `path`, such as one that zban reports.
+pub fn read_path(path: str) -> str needs { suite.World } fails { suite.Broken } {
+    let dir = std.path.parent(path) ?? "/"
+    suite.read(dir, path.replace("$dir/", ""))?
+}
+
+/// The sorted names in `dir`, as `suite.names` returns them. That leaves out names that are not UTF-8, so
+/// this fails for one: a test of what zban writes must not overlook a file.
+pub fn names(dir: str) -> Vec<str> needs { suite.World } fails { suite.Broken } {
+    let listing = try { std.sys.Fs.list_lossless(dir)? } catch { e => fail suite.broken("cannot list $dir: $e") }
+    if !listing.invalid.is_empty() { fail suite.broken("$dir holds a name that is not UTF-8") }
+    suite.names(dir)?
+}
+
+/// `suite.snapshot`, which fails for a name that is not UTF-8 in any directory that it covers.
+pub fn snapshot(dir: str, skip: [str]) -> Vec<suite.Entry> needs { suite.World } fails { suite.Broken } {
+    let found = suite.snapshot(dir, skip)?
+    let _ = names(dir)?
+    for entry in found {
+        let stat = try { std.sys.Fs.lstat("$dir/${entry.path}")? } catch { e => fail suite.broken("$dir/${entry.path}: $e") }
+        if stat.kind is .Dir { let _ = names("$dir/${entry.path}")? }
+    }
+    found
+}
+
+/// Checks that no temporary file of a write is left in `dir`.
+pub fn assert_no_temporary_files(dir: str) needs { suite.World } fails { suite.Broken } {
+    for name in names(dir)? { std.test.assert_msg(!name.ends_with(".tmp"), "$dir/$name is left") }
+}
