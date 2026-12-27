@@ -8,13 +8,9 @@ skip = [
 # Debug builds, tests and checks of zban are short, so they run without a slot
 # instead of waiting behind other projects' builds and benchmarks.
 shared = [
-  "cargo * {--release,-r*,-q*r*,-v*r*}",
-  "cargo * {--profile,--cargo-profile} {release,bench}",
-  "cargo * {--profile,--cargo-profile}={release,bench}",
-  "cargo {doc,d,mutants,install}",
   "scripts/build-release.sh",
-  "node reference/*",
-  "pnpm {verify:cli,verify:guards}",
+  "node scripts/verify-guards.mjs",
+  "pnpm verify:guards",
   "scripts/blood * --release",
   "nx {build,test,lint,check,run-many,affected}",
   "nx *:{build,test,lint,check}",
@@ -22,7 +18,6 @@ shared = [
 ]
 
 exclusive = [
-  "cargo bench",
   "hyperfine",
   "node bench/cli.mjs",
   "pnpm benchmark:*",

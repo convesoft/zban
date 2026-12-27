@@ -1,5 +1,4 @@
-/// Searching, excerpts and the filters of `list`. `verify:cli` compares whole commands with the
-/// Rust version.
+/// Searching, excerpts and the filters of `list`. `tests/cli_list_tests.blood` runs whole commands.
 namespace zban
 
 priv fn repeated(text: str, count: u64) -> str {

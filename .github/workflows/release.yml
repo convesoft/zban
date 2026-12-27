@@ -101,8 +101,6 @@ jobs:
           for target in $TARGETS; do
             scripts/build-release.sh "$target" "$RUNNER_TEMP/zban-$target"
           done
-      # Some of the tests that drive the program from outside are in Rust.
-      - run: rustup toolchain install
       # Runs the tests on the commit being released, with a debug program for
       # the runner's own target.
       - name: Test

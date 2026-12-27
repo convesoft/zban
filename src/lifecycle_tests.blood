@@ -1,5 +1,5 @@
-/// The closing and archiving tests of `tests/suite/lifecycle.rs`, and updates that compare a whole
-/// file, without a file system. Expected values are those of the Rust tests.
+/// Closing and archiving, and updates that compare a whole file, without a file system. Expected
+/// values are those of the Rust tests that these replaced.
 namespace zban
 
 /// A line for each file that `request` changes: its place, `open` or `archive`, and its new text.

@@ -1,5 +1,5 @@
-/// Header entries and scalars. `issue_tests.blood` checks headers against the Rust version, and
-/// `reference/headers.mjs` compares generated ones.
+/// Header entries and scalars. `issue_tests.blood` checks whole headers against the Rust version's
+/// results.
 namespace zban
 
 @derive(std.Json)

@@ -1,6 +1,5 @@
-# Builds the release program for the Linux targets of ADR-BLOOD-BINARY, tests it and compares it
-# with the last Rust version (ADR-REFERENCE-CHECK). It publishes nothing. Drop the comparison
-# together with reference/. It runs after a merge, so no pull request waits for it.
+# Builds the release program for the Linux targets of ADR-BLOOD-BINARY and tests a debug build for
+# them. It publishes nothing. It runs after a merge, so no pull request waits for it.
 name: Release targets
 
 on:
@@ -10,11 +9,7 @@ on:
     paths:
       - src/**
       - scripts/**
-      - reference/**
       - tests/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
       - .github/actions/**
       - .github/workflows/targets.yml
 
@@ -44,8 +39,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          # The comparison builds the last Rust commit.
-          fetch-depth: 0
       - uses: ./.github/actions/install-blood
       - run: scripts/build-release.sh "$TARGET" "dist/$TARGET"
       # Later steps run even when one fails, so that one run shows every problem.
@@ -55,18 +48,6 @@ jobs:
           file "dist/$TARGET/zban"
           ls -l "dist/$TARGET"
           "dist/$TARGET/zban" --version | grep -Fx "zban $(node scripts/version.mjs)"
-      - uses: actions/setup-node@v7
-        if: ${{ !cancelled() }}
-        with:
-          node-version: 26
-      - run: rustup toolchain install
-        if: ${{ !cancelled() }}
-      # A mismatch fails the job, unless accepted.json lists exactly that output.
-      - name: Compare with the last Rust version
-        if: ${{ !cancelled() }}
-        run: |
-          node reference/cli.mjs "dist/$TARGET/zban" --accepted reference/accepted.json > "$RUNNER_TEMP/rows.json"
-          node reference/headers.mjs "dist/$TARGET/zban"
       - name: Test a debug build for the target
         if: ${{ !cancelled() }}
         run: |

@@ -1,7 +1,7 @@
 // Breaks each guard of src/ against lost or partial writes, one at a time in a scratch copy, and
 // checks that a test in src/ then fails.
 //
-//   node reference/guards.mjs [PATTERN]      only guards whose description matches PATTERN
+//   node scripts/verify-guards.mjs [PATTERN]      only guards whose description matches PATTERN
 //
 // Prints one line for each guard and exits with 1 when the tests miss one. Takes about 10 s a guard, so
 // run two halves at once, such as '^(stage|create)' and '^(?!stage|create)'.

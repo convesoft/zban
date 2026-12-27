@@ -18,8 +18,8 @@ rules below add to the guide.
 
 zban tracks issues in Markdown files in the repository. The program is the Blood
 package in `src/`. The tests that drive it from outside are in `tests/`, a second Blood package.
-The helpers in `tests/suite/` are what is left of the Rust tests (zb-ry54d2). Keep the tool small
-(`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new capability.
+Keep the tool small (`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new
+capability.
 V1 excludes claims, cross-worktree state, Git automation, agent execution,
 UIs, query languages, templates, and custom fields. For an exception, propose
 a draft requirement and decision in Mara and ask the user before implementing it.
@@ -39,15 +39,14 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
 | `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Needs Blood. | 53 s, then 25 s | 164 and 117 | None. Results go to the terminal. |
-| `dev check` | `pnpm run check`: `blood check` for both packages, then formatting and Clippy for `tests/`. Needs pnpm, Blood and Rust. | 7 s, then 1 s | None | None |
+| `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 7 s, then 1 s | None | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs `zban` on `PATH`, pnpm and a host that Mara supports (see below). | 2 s | None | None |
 | `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Needs all of the above. | 73 s, then 49 s | 164 and 117 | The rows of each Mara query as JSON in `target/contracts/`. |
-| `dev verify cli [CANDIDATE]` | `pnpm run verify:cli`: compares zban with the last Rust version, pinned in `reference/cli.mjs`: output, exit status and files. Needs pnpm, Node 26, `tar`, Blood, Rust and a user other than root. | 100 s, then 36 s | 462 | One JSON array of `{id, expected, actual}` on stdout. |
 | `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
 | `dev checks` | `dev check`, `dev check --variant assumptions`, `dev test` and `dev verify contracts`, in that order. | 76 s, then 66 s | See above | See above |
 | `dev build` | `scripts/blood build`: a debug build in `src/zban`. Needs Blood. | 1 s | None | None |
-| `dev setup` | Prepares a fresh checkout: the packages of pnpm and Blood, and the Rust toolchain. Needs pnpm, Blood and rustup. | 1 s with warm caches | None | None |
+| `dev setup` | Prepares a fresh checkout: the packages of pnpm and Blood. Needs pnpm and Blood. | 1 s with warm caches | None | None |
 
 - Run Blood only through `scripts/blood`, such as `scripts/blood check`. It keeps one store
   per checkout, so worktrees do not wait for each other. `scripts/blood build` writes
@@ -65,29 +64,26 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   only through `tests/run.blood` or `tests/client.blood` (MCP), and see `tests/ids_tests.blood`
   for the form. Follow each `start`, `connect` or temporary directory with the `defer` that its
   comment names. A failed `assert` ends the test without running any `defer`, a failed `?` runs
-  them. So check with `suite.require` while a zban runs. Add no Rust test.
+  them. So check with `suite.require` while a zban runs.
 - To run these tests against another executable, set `ZBAN_BIN` to its absolute path:
   `ZBAN_BIN=/path/to/zban scripts/test.sh`. It must be a debug build, because the tests of
   interrupted writes need the pause.
-- After a change to `src/files.blood`, run `dev verify guards`. After a change to what a
-  command prints or writes, also run `node reference/sessions.mjs src/zban [SEED] [COUNT]`, which
-  compares random sessions with the last Rust version (5 per second), and after a change to
-  `src/header.blood` run `node reference/headers.mjs src/zban`.
-- Never put `berth` before `dev`, which queues `verify cli`, `verify guards` and
-  `benchmark cli` itself. The other commands take seconds and the queue can take minutes, so
-  they do not wait. `.berth.toml` has the same rules for direct commands.
-- Put `--` before flags for the command, such as `dev verify cli -- --only create`. `dev` runs
-  each command from the repository root, wherever you call it. Give paths from there or
-  absolute ones, such as the `CANDIDATE` and `--accepted FILE` of `verify cli`.
+- After a change to `src/files.blood`, run `dev verify guards`.
+- Never put `berth` before `dev`, which queues `verify guards` and `benchmark cli` itself. The
+  other commands take seconds and the queue can take minutes, so they do not wait. `.berth.toml`
+  has the same rules for direct commands.
+- `dev` runs each command from the repository root, wherever you call it. Give paths from there or
+  absolute ones, such as the `PATH` of `benchmark cli`.
 - To compare other executables with this checkout, name each one:
   `dev benchmark cli old=/path/to/zban`. Pass optimized native binaries, not a launcher such
   as the npm `zban` script. The benchmark refuses an executable whose results differ from what
   the generated project requires (`ADR-BENCHMARK-CLI`).
 - In a fresh checkout, install the Blood release that `src/package.blood` pins, then run
   `dev setup`. `dev doctor` names missing programs. On a new machine, also run
-  `pnpm mara --no-daemon code add blood` and the same with `rust` and `yaml`. Release builds
-  on Linux need `musl-dev`, `clang` and `lld`. For the benchmark, run
-  `cargo install hyperfine --version 2.0.0 --locked`.
+  `pnpm mara --no-daemon code add blood` and the same with `yaml`. Release builds
+  on Linux need `musl-dev`, `clang` and `lld`. For the benchmark, put the program of the
+  [Hyperfine 2.0.0 release](https://github.com/sharkdp/hyperfine/releases/tag/v2.0.0) on `PATH`,
+  because Ubuntu's package is version 1.
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
   `dev check --variant assumptions` in a Linux environment that meets this.
@@ -128,7 +124,7 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `gh workflow run targets.yml --ref <branch>`.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
 - After changing a guard in `src/files.blood` against lost or partial writes, add its broken
-  form to `reference/guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
+  form to `scripts/verify-guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
   and `ADR-WRITE-LOCK`.
 
 ## Working on an issue
@@ -170,7 +166,7 @@ pnpm mara --no-daemon query view enforcement-map --limit 100
 ```
 
 Put one marker per comment line above the declaration or check. Use `//`
-in Blood and Rust, and `#` in workflows. In Blood, put it below the `///` lines and above
+in Blood and `#` in workflows. In Blood, put it below the `///` lines and above
 any `@derive`. Register other file families in `.mara/config.toml`.
 
 - `// @mara implements REQ-READY` identifies an implementation boundary.

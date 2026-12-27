@@ -1,4 +1,4 @@
-/// The relation findings of `check`. `verify:cli` compares whole checks with the Rust version.
+/// The relation findings of `check`. `tests/check_tests.blood` runs whole checks.
 namespace zban
 
 /// The findings of a project with one issue for each row: its ID and more header lines.
