@@ -1,7 +1,7 @@
 /// zban. `ADR-BLOOD-BINARY` pins the toolchain.
 Package {
     name: "zban"
-    version: "2.0.0-rc.4"
+    version: "2.0.0-rc.5"
     entry: "zban.main"
     toolchain: "0.0.25"
     deps: [
