@@ -1112,6 +1112,7 @@ test "a removal takes only the kind of entry that it names" {
     }
 }
 
+// @mara verifies REQ-PRESERVE-CONTENT
 test "a real update takes real locks and keeps the file's permissions" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, Pause.Off } {
         let temp = std.r#test.TempDir.with_prefix("zban")?
