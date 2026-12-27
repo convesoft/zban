@@ -143,8 +143,9 @@ function temporaryParent() {
 
   for (const candidate of candidates) {
     // Creates only a missing fallback, and never changes a directory that exists.
-    fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(candidate)) fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
     const dir = fs.realpathSync(candidate);
+    if (!fs.statSync(dir).isDirectory()) continue;
     if (/["\\]/.test(dir)) continue;
     let insideProject = false;
     for (let at = dir; ; at = path.dirname(at)) {

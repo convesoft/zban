@@ -22,7 +22,8 @@ case $target in
 esac
 # Both files get their names only when they are complete, the program last, so a failure leaves no
 # program. A link with such a name is replaced and not followed.
-rm -f "$dir/zban" "$dir/THIRD-PARTY-NOTICES.txt"
+rm -f "$dir/zban"
+rm -f "$dir/THIRD-PARTY-NOTICES.txt"
 new=$(mktemp -d "$dir/.release.XXXXXXXX")
 trap 'rm -rf "$new"' EXIT
 ./blood build --release --target "$target" -o "$new/zban"
