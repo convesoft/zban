@@ -149,10 +149,12 @@ By convention, a finished issue gets a `## Summary of Changes` section and a
 cancelled one gets `## Reasons for Cancelling`. An unfinished issue can carry a
 [handoff note](agents.mara.md#handoffs) for the next session.
 
-Task lines start with `-`, `*`, or `+` followed by `[ ]`, `[x]`, or `[X]`.
-Fenced examples do not count. In a list item, indent the whole block, both fences
-included, like the text of the item, or its examples may count. A single update can
-check the final task, append a summary, and close the issue.
+A task is a list item that starts with `[ ]`, `[x]`, or `[X]`, a space and some text,
+such as `- [ ] Read` or `1. [ ] Read`. zban counts what GitHub shows as a task, so
+examples in code blocks and comments do not count. In a list item, indent the whole
+code block, both fences included, like the text of the item. Otherwise the block ends
+early, and what follows may count or be hidden. A single update can check the final
+task, append a summary, and close the issue.
 
 ## Simultaneous changes
 
@@ -360,14 +362,11 @@ time with the oldest first, then ID.
 | Enforcement | behavioral |
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 
-Count checked and total tasks outside fenced code blocks. Check the final body before
+Count checked and total tasks. A task is what GitHub Flavored Markdown shows as one: a
+list item, also a numbered, nested or quoted one, that starts with a box and text, and is
+in no code block, comment or other HTML. Check the final body before
 setting `done`. Reject unchecked tasks for `done` and open children for either closed
 status unless an update forces the change. Leave children unchanged.
-
-A task in doubt counts. A fenced code block in a list item can end with that item, at
-the first nonblank line indented less than the item's content, or run on to a closing
-fence. Leave out only tasks inside a block both ways. List items are recognised line by
-line without parsing the rest of Markdown, so rare layouts can still be misread.
 
 ---
 

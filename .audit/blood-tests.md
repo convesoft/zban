@@ -6,8 +6,8 @@ the suite against the port. Each one now has a counterpart or a reason to drop i
 | Result | Tests |
 | --- | --- |
 | before: existing tests covered it | 60 |
-| new: at least one counterpart was written for this list | 55 |
-| dropped, with the reason | 6 |
+| new: at least one counterpart was written for this list | 53 |
+| dropped, with the reason | 8 |
 | Total: 4 of group (b) and 117 of group (c) | 121 |
 
 The 47 new tests are in `src/`. Their expected values come from the Rust tests or from running the
@@ -90,26 +90,26 @@ Tests in `tests/suite/` count here when they run with `ZBAN_BIN` set to the port
 | `id::tests::input_ids_match_case_insensitively` | before | "prefixes and IDs follow the Rust version" in `src/id_tests.blood` |
 | `id::tests::prefix_rule` | before | "prefixes and IDs follow the Rust version" in `src/id_tests.blood` |
 | `issue::tests::vocabulary_is_fixed` | **new** | "the guides name exactly the words of the code" in `src/vocabulary_tests.blood`; "the order of a vocabulary is the documented one" in `src/issue_tests.blood` |
-| `lifecycle::tests::checklist_counts_task_items_outside_fences` | before | "checklists and stored text follow the Rust version" in `src/markdown_tests.blood` |
-| `markdown::tests::atx_headings` | before | "atx headings" in `src/handoff_tests.blood` |
-| `markdown::tests::blocks_that_end_with_their_item_agree_with_commonmark` | **new** | "a task item counts wherever CommonMark finds it outside a fenced block" in `src/commonmark_tests.blood`. The scanner is private to its file, so the test appends a task item to each of the 5,000 bodies at 4 columns and compares what `checklist` counts |
-| `markdown::tests::closing_fence_needs_the_same_character_and_enough_length` | **new** | "lines in fenced code blocks are skipped" in `src/markdown_tests.blood` |
-| `markdown::tests::closing_fences_keep_the_margin_of_the_opening_one` | **new** | "closing fences keep the margin of the opening one" in `src/markdown_tests.blood` |
-| `markdown::tests::fenced_code_blocks_are_skipped` | **new** | "lines in fenced code blocks are skipped" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_follow_the_content_of_their_list_item` | **new** | "fences follow the content of their list item" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_in_list_items_and_line_endings` | **new** | "lines in fenced code blocks are skipped" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_indented_by_four_columns_outside_list_items_open_nothing` | **new** | "a fence opens a block at up to three columns of indentation" in `src/markdown_tests.blood` |
-| `markdown::tests::fences_indented_by_up_to_three_columns_open_blocks` | **new** | "a fence opens a block at up to three columns of indentation" in `src/markdown_tests.blood` |
-| `markdown::tests::joining_leaves_one_blank_line` | **new** | "checklists and stored text follow the Rust version" in `src/markdown_tests.blood`; "appending nothing keeps the body as it ends" in `src/markdown_tests.blood` |
+| `lifecycle::tests::checklist_counts_task_items_outside_fences` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood` |
+| `markdown::tests::atx_headings` | before | "headings outside lists, quotes and code count" in `src/handoff_tests.blood` |
+| `markdown::tests::blocks_that_end_with_their_item_agree_with_commonmark` | dropped | The scanner is gone. `md` parses CommonMark itself. It was compared once with `mdast-util-from-markdown` on 40,000 random bodies |
+| `markdown::tests::closing_fence_needs_the_same_character_and_enough_length` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::closing_fences_keep_the_margin_of_the_opening_one` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fenced_code_blocks_are_skipped` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_follow_the_content_of_their_list_item` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_in_list_items_and_line_endings` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_indented_by_four_columns_outside_list_items_open_nothing` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::fences_indented_by_up_to_three_columns_open_blocks` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::joining_leaves_one_blank_line` | **new** | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood`; "appending nothing keeps the body as it ends" in `src/markdown_tests.blood` |
 | `markdown::tests::lines_carry_their_offsets` | before | "headings outside fences carry their offsets" in `src/handoff_tests.blood` |
-| `markdown::tests::short_runs_and_backticks_in_the_info_string_are_not_fences` | **new** | "lines in fenced code blocks are skipped" in `src/markdown_tests.blood` |
-| `markdown::tests::stored_text_ends_with_one_line_feed` | before | "checklists and stored text follow the Rust version" in `src/markdown_tests.blood` |
-| `markdown::tests::task_items` | **new** | "only bullets with a box are task items" in `src/markdown_tests.blood` |
-| `markdown::tests::task_lines_leave_out_only_what_both_readings_leave_out` | **new** | "a doubtful fence never hides a task item" in `src/markdown_tests.blood` |
-| `markdown::tests::unclosed_fence_runs_to_the_end` | **new** | "lines in fenced code blocks are skipped" in `src/markdown_tests.blood` |
-| `markdown::tests::unclosed_fences_are_detected` | before | "unclosed fences are detected" in `src/handoff_tests.blood` |
+| `markdown::tests::short_runs_and_backticks_in_the_info_string_are_not_fences` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::stored_text_ends_with_one_line_feed` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood` |
+| `markdown::tests::task_items` | **new** | "whatever Markdown shows as a task counts" in `src/markdown_tests.blood` |
+| `markdown::tests::task_lines_leave_out_only_what_both_readings_leave_out` | dropped | A task in doubt no longer counts: Blood's `md` decides what a task is (`ADR-BLOOD-DEPENDENCIES`) |
+| `markdown::tests::unclosed_fence_runs_to_the_end` | **new** | "tasks in a fenced block do not count, wherever the block starts and ends" in `src/markdown_tests.blood` |
+| `markdown::tests::unclosed_fences_are_detected` | before | "blocks that would swallow a heading are detected" in `src/handoff_tests.blood` |
 | `operations::tests::a_multiline_search_shows_where_the_match_starts` | before | "a multiline search shows where the match starts" in `src/list_tests.blood` |
-| `operations::tests::appending_joins_after_one_blank_line` | before | "checklists and stored text follow the Rust version" in `src/markdown_tests.blood`; case `update/append`; case `update/append-to-empty` |
+| `operations::tests::appending_joins_after_one_blank_line` | before | "checklists and stored text follow the Rust version or Markdown" in `src/markdown_tests.blood`; case `update/append`; case `update/append-to-empty` |
 | `operations::tests::excerpts_center_the_match_in_the_original_line` | before | "excerpts center the match in the original line" in `src/list_tests.blood` |
 | `operations::tests::replacements_need_exactly_one_occurrence` | before | "a text to replace must occur exactly once" in `src/update_tests.blood` |
 | `store::tests::a_batch_that_names_one_file_twice_writes_nothing` | before | "a batch that names one file twice writes nothing" in `src/files_tests.blood` |
@@ -157,49 +157,3 @@ file, a list marker of ten digits, a cycle of parents, `1__0` as a number in `co
 empty text appended to a body without a line end. All 40 are now caught.
 Two of the new tests are in no row, because no Rust-only test asks for them: "fix moves an open
 issue out of the archive" and "Config refuses two underscores between digits".
-
-## Expected values of `src/commonmark_tests.blood`
-
-This script, run as `python3 oracle.py DIR` in a checkout of the last Rust version
-(`REFERENCE` in `reference/cli.mjs`), writes `DIR/main.rs` from `src/markdown.rs`. As the main file of a crate with `pulldown-cmark` 0.13 it prints the hash of the bodies
-and then the digits in `COUNTED`. It stops if the Rust version counts a task item
-otherwise than `pulldown-cmark` requires.
-
-```python
-import sys
-src=open('src/markdown.rs').read()
-def item(start):
-    i=src.index(start); return src[i:src.index('\n    }\n',i)+7]
-seq=src[src.index('let mut state = 7_u64;'):src.index('for _ in 0..5000 {')]
-main='''
-
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
-'''+item('fn outside_by_commonmark')+item('fn generated_body')+'''
-fn main() {
-    '''+seq+'''
-    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
-    let (mut masks, mut hidden, mut ended) = (Vec::new(), 0, 0);
-    for _ in 0..5000 {
-        let body = generated_body(&mut next);
-        for b in body.bytes().chain([0]) { digest = (digest ^ u64::from(b)).wrapping_mul(0x100_0000_01b3); }
-        let last = body.lines().count();
-        let mut mask = 0;
-        for (bit, column) in [0, 2, 4, 6].into_iter().enumerate() {
-            let probed = format!("{body}{}- [ ] b\\n", " ".repeat(column));
-            // The program leaves a task out only if CommonMark and the other reading both do.
-            let commonmark = outside_by_commonmark(&probed).contains(&last);
-            let counted = commonmark || !ends_in_fence(&body);
-            assert_eq!(task_lines(&probed).filter(|line| line.contains("- [ ] b")).count(), usize::from(counted), "{probed:?}");
-            if counted { mask |= 1 << bit } else { hidden += 1 }
-            if commonmark && ends_in_fence(&body) { ended += 1 }
-        }
-        masks.push(format!("{mask:x}"));
-    }
-    eprintln!("{hidden} hidden, {ended} counted only because the block ends with its item");
-    println!("{digest}");
-    for row in masks.chunks(100) { println!("{}", row.concat()); }
-}
-'''
-head=src[:src.index('#[cfg(test)]')]
-open(sys.argv[1]+'/main.rs','w').write(head.replace('//!','//')+main)
-```

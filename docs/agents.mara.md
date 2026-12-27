@@ -75,7 +75,8 @@ note from stdin and replaces the previous note.
 ```
 
 Use plain bullets. Omit task items, level 1 and 2 headings, and unclosed
-code fences. If several handoff sections exist, fix them by hand first.
+code fences and comments. A line of `---` or `===` right below text makes that text a
+heading, so leave a blank line before it. If several handoff sections exist, fix them by hand first.
 `show` reads the first. Use `--no-handoff` to remove the note.
 
 Ask the next agent to resume the issue and check the recorded state against
@@ -117,7 +118,8 @@ sends a short note.
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 
 A handoff occupies one `## Handoff` section, optionally timestamped, up to the next
-level 1 or 2 heading outside fences. An explicit update replaces or removes it
+level 1 or 2 heading. Headings are those of GitHub Flavored Markdown, underlined ones
+included, outside lists, quotes, code blocks and HTML. An explicit update replaces or removes it
 without changing unrelated text. Reject multiple sections or a note that would read
 back differently. Show the note and time on `show` and the time on `list`. Never
 include notes in the guide.

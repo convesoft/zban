@@ -1,6 +1,6 @@
 /// The handoff note in an issue body (`REQ-HANDOFF`): the section whose heading line is
 /// `## Handoff` or `## Handoff (<timestamp>)`, running to the next level 1 or 2 heading or to the
-/// end of the body. Headings inside fenced code blocks do not count.
+/// end of the body. Headings in code blocks, comments, lists and quotes do not count.
 namespace zban
 
 @derive(Eq, std.Json)
@@ -16,10 +16,14 @@ pub struct Handoff {
 pub fn Handoff.of(body: str) -> Option<Handoff> {
     let sections = handoff_sections(body)
     if sections.is_empty() { return .None }
-    let start = sections[0].text_start
-    while start < sections[0].end && (body.byte(start) == '\r' || body.byte(start) == '\n') { start += 1 }
-    let text = stored(body[start..sections[0].end].clone())
+    let text = stored(without_leading_breaks(body[sections[0].text_start..sections[0].end].clone()))
     .Some(Handoff { written_at: sections[0].written_at.clone(), text })
+}
+
+priv fn without_leading_breaks(text: str) -> str {
+    let start: u64 = 0
+    while start < text.len() && (text.byte(start) == '\r' || text.byte(start) == '\n') { start += 1 }
+    text[start..].clone()
 }
 
 /// `body` with its handoff section replaced in place by a note holding `text`, written at `now`,
@@ -31,16 +35,18 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
     if kept.is_empty() {
         fail Error.new(.Usage, "the handoff text must not be empty; remove the note instead")
     }
-    for heading in headings(kept) {
-        if heading.level <= 2 {
-            let line = debug_text(kept[heading.start..heading.end].clone())
+    // The text is read below its heading, as in the body. On its own it can mean something else,
+    // because `md` skips a byte order mark at the start.
+    let note = "## Handoff ($now)\n\n$kept"
+    for heading in headings(note) {
+        if heading.level <= 2 && heading.start > 0 {
+            let line = debug_text(note[heading.start..heading.end].clone())
             fail invalid_handoff("the handoff text contains the heading $line, which would end the note early; use headings of level 3 or lower")
         }
     }
-    if ends_in_fence(kept) {
-        fail invalid_handoff("the handoff text opens a fenced code block that it does not close, which would carry the note past the next heading")
+    if leaves_block_open(note) {
+        fail invalid_handoff("the handoff text opens a block that it does not close, such as a fenced code block or a comment, which would carry the note past the next heading")
     }
-    let note = "## Handoff ($now)\n\n$kept"
     let sections = handoff_sections(body)
     refuse_several(sections)?
     let written = if sections.is_empty() {
@@ -51,9 +57,10 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
         "${body[0..sections[0].start]}$note\n${body[sections[0].end..]}"
     }
     // Whatever the Markdown around the note does, for example a fenced code block that the body
-    // leaves open before it, the new body must give back exactly this note, or the note is lost
-    // and a later write adds another.
-    if Handoff.of(written) != Handoff.of(note) {
+    // leaves open before it, the new body must give back exactly this note and no other. Otherwise
+    // the note is lost, a later write adds another, or a block of the note hides the tasks after it.
+    let expected = Handoff { written_at: .Some(now.clone()), text: without_leading_breaks(kept) }
+    if handoff_sections(written).len() != 1 || Handoff.of(written) != .Some(expected) {
         fail invalid_handoff("the note would not read back as the issue's handoff, for example because the body leaves a fenced code block open before it; fix the body first")
     }
     written

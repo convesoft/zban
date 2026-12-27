@@ -12,117 +12,89 @@ priv struct BodyRow {
     joined: str = ""
 }
 
-test "checklists and stored text follow the Rust version" {
+/// The rows in which Markdown shows other tasks than the Rust version counted, with their checked and
+/// total tasks. Rust counted a task in doubt after a fence in a list item, one without text or without a
+/// space after the box, and one in indented code. It ignored numbered and quoted ones, those after more
+/// than one space or a tab, and carriage returns, and took Unicode spaces after a fence for blanks.
+priv const OTHER_TASKS: [(u64, u64, u64); 30] = [
+    (109, 0, 0), (110, 0, 0), (121, 0, 0), (122, 0, 0), (164, 3, 6), (165, 3, 7), (166, 4, 7), (167, 3, 6),
+    (168, 0, 3), (169, 0, 4), (170, 1, 4), (171, 0, 3), (177, 0, 2), (178, 1, 2), (180, 0, 0), (181, 0, 1),
+    (182, 1, 1), (183, 0, 0), (184, 0, 1), (185, 0, 2), (186, 1, 2), (187, 0, 1), (188, 0, 0), (189, 0, 0),
+    (190, 0, 0), (191, 0, 0), (192, 0, 0), (193, 0, 0), (194, 0, 0), (195, 0, 0),
+]
+
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "checklists and stored text follow the Rust version or Markdown" {
     let rows = std.json.decode<Vec<BodyRow>>(BODIES_CASES)?
     assert rows.len() == 304
-    for row in rows {
+    for i in 0..rows.len() {
+        let row: view BodyRow = rows[i]
         if row.kind == "checklist" {
-            let progress = checklist(row.body)
-            assert progress.checked == row.checked && progress.total == row.total
+            let expected = Checklist { checked: row.checked, total: row.total }
+            for other in OTHER_TASKS {
+                if other.0 == i { expected = Checklist { checked: other.1, total: other.2 } }
+            }
+            std.test.assert_eq("row $i", checklist(row.body), expected)
         } else if row.kind == "stored" {
             assert stored(row.text) == row.stored
         } else {
-            assert joined(row.body, row.text) == row.joined
+            // Rust dropped any Unicode white space before the text. zban keeps what Markdown reads as text.
+            let is_kept = (i >= 271 && i <= 273) || (i >= 289 && i <= 291) || (i >= 295 && i <= 297)
+            let expected = if is_kept { "${row.body.replace("\n", "")}${row.joined[1..]}" } else { row.joined.clone() }
+            std.test.assert_eq("row $i", joined(row.body, row.text), expected)
         }
     }
 }
 
-/// The lines of `body` outside fenced code blocks that run on to a closing fence. A line belongs to
-/// a block if one is open before the line or after it.
-priv fn outside(body: str) -> Vec<str> {
-    let lines: Vec<str> = []
-    let from: u64 = 0
-    while from < body.len() {
-        let line = line_from(body, from)
-        if !ends_in_fence(body[0..from]) && !ends_in_fence(body[0..line.next]) { lines.push(body[from..line.end].clone()) }
-        from = line.next
-    }
-    lines
-}
-
-priv fn expect_outside(rows: Vec<(str, Vec<str>)>) needs { std.test.Asserts } {
-    for row in rows { std.test.assert_eq(debug_text(row.0), outside(row.0), row.1) }
-}
-
-test "lines in fenced code blocks are skipped" {
-    expect_outside([
-        ("a\n```\nin\n```\nb\n~~~~ rust\nin\n~~~\nstill in\n~~~~~\nc\n", ["a", "b", "c"])
-        // A closing fence needs the same character and enough length.
-        ("````\n```\n~~~~\n```` info\nin\n````\nout\n", ["out"])
-        ("- item\r\n  ```sh\r\n  - [ ] in\r\n  ```\r\nout\r\n", ["- item", "out"])
-        ("a\n```\nb\n", ["a"])
-        // Short runs, and backticks in the info string of a backtick fence, open nothing.
-        ("``\n``` a`b\n~~~ a`b\n", ["``", "``` a`b"])
-    ])
-}
-
-test "a fence opens a block at up to three columns of indentation" {
-    for indent in ["", " ", "  ", "   "] { assert outside("a\n$indent```\nin\n$indent```\nb\n") == ["a", "b"] }
-    for indent in ["    ", "\t", "  \t", "      "] {
-        assert outside("Prose\n$indent```\n- [ ] after\n") == ["Prose", "$indent```", "- [ ] after"]
+// @mara verifies REQ-CLOSE-CHECKLIST
+test "whatever Markdown shows as a task counts" {
+    let rows: [(str, u64, u64); 24] = [
+        ("- [ ] open", 0, 1), ("* [ ] open", 0, 1), ("+ [x] done", 1, 1), ("- [X] done", 1, 1), ("-  [ ] two spaces", 0, 1),
+        ("1. [ ] ordered", 0, 1), ("> - [x] quoted", 1, 1), ("- a\n    * [x] nested\n", 1, 1), ("- - [ ] in an item\r\n", 0, 1),
+        ("- [ ]no space", 0, 0), ("- [ ]", 0, 0), ("- [y] other", 0, 0), ("-[ ] no space", 0, 0), ("[ ] bare", 0, 0),
+        ("text\n\n    - [ ] indented code\n", 0, 0), ("<!--\n- [ ] in a comment\n-->\n", 0, 0),
+        ("```\n- [ ] in\n```\n- [ ] out\n", 0, 1), ("- a\n  ```\n  - [ ] in\n  ```\n- [ ] out\n", 0, 1), ("```\n- [ ] never closed\n", 0, 0),
+        // A fenced block ends with its list item.
+        ("- a\n  ```\n  in\n\n- [ ] b\n", 0, 1), ("- - -\n  ~~~\n~~~\n- [ ] b\n", 0, 1),
+        ("- [ ] a\n- [x] b\n\n# c\n\n- [x] d\n", 2, 3), ("- [x]- [ ] a\n", 0, 0), ("", 0, 0),
+    ]
+    for row in rows {
+        let progress = checklist(row.0)
+        std.test.assert_eq(debug_text(row.0), "${progress.checked}/${progress.total}", "${row.1}/${row.2}")
     }
 }
 
 // @mara verifies REQ-CLOSE-CHECKLIST
-test "fences follow the content of their list item" {
-    expect_outside([
-        ("- a\n  - b\n    ```\n    in\n    ```\nout\n", ["- a", "  - b", "out"])
-        ("1. a\n   - b\n     ~~~\n     in\n     ~~~\n", ["1. a", "   - b"])
-        ("10. a\n    ```\n    in\n    ```\n", ["10. a"])
-        ("- a\n\n  - b\n\n       ```\n       in\n       ```\n", ["- a", "", "  - b", ""])
-        // Up to three columns past the content, which a tab or more spaces after the marker move.
-        ("-\ta\n\t   ```\n\tin\n\t```\n", ["-\ta"])
-        ("-   a\n       ```\n    ```\n", ["-   a"])
-        // A fence or a nested item right after the marker.
-        ("- ```\n  - [ ] in\n  ```\nout\n", ["out"])
-        ("- 1. ```\n     in\n     ```\nout\n", ["out"])
-        // Four columns past the content open nothing.
-        ("- a\n      ```\n- [ ] b\n", ["- a", "      ```", "- [ ] b"])
-        ("-      ```\n- [ ] b\n", ["-      ```", "- [ ] b"])
-        // A line indented less than the content ends the item.
-        ("- a\n\nb\n    ```\n- [ ] c\n", ["- a", "", "b", "    ```", "- [ ] c"])
-        ("- a\n  - b\n  c\n      ```\n", ["- a", "  - b", "  c", "      ```"])
-        // Indented too far, a marker starts no item. The others are no markers.
-        ("a\n    - b\n      ```\n", ["a", "    - b", "      ```"])
-        ("-a\n  ```\n", ["-a"])
-        ("1234567890. a\n    ```\n", ["1234567890. a", "    ```"])
-        ("1234567890. a\n\n            ```\nb\n", ["1234567890. a", "", "            ```", "b"])
-        ("2026-11-12\n    ```\n", ["2026-11-12", "    ```"])
-    ])
-}
-
-test "closing fences keep the margin of the opening one" {
-    expect_outside([
-        // Inside a block, lines start and end no list items.
-        ("- a\n  ```\nb\n  ```\n     ```\nin\n", ["- a"])
-        ("```\n- a\n```\n     ```\nout\n", ["     ```", "out"])
-        // A closing fence may be indented less than the opening one.
-        ("- a\n  - b\n    ```\n    in\n```\nout\n", ["- a", "  - b", "out"])
-        ("```\n    ```\nin\n   ```\nout\n", ["out"])
-    ])
-}
-
-// @mara verifies REQ-CLOSE-CHECKLIST
-test "a doubtful fence never hides a task item" {
-    let rows: [(str, u64); 7] = [
-        // The block ends with its list item, or at the dedented closing fence.
-        ("- a\n  ```\n  in\n\n- [ ] b\n", 1), ("- a\n  ~~~\n  in\n~~~\n- [ ] b\n", 1),
-        // Lines that only look like the start of a list item holding the block.
-        ("- - -\n  ~~~\n~~~\n- [ ] b\n", 1), ("a\n2. b\n   ~~~\n~~~\n- [ ] b\n", 1), ("-\n\n  ~~~\n~~~\n- [ ] b\n", 1),
-        // Both readings agree.
-        ("- a\n  ```\n  - [ ] in\n  ```\n- [ ] b\n", 1), ("```\n- [ ] in\n", 0),
+test "tasks in a fenced block do not count, wherever the block starts and ends" {
+    let rows: [(str, u64); 16] = [
+        ("a\n```\n- [ ] in\n```\n- [ ] b\n~~~~ rust\n- [ ] in\n~~~\n- [ ] in\n~~~~~\n- [ ] c\n", 2),
+        ("````\n```\n~~~~\n```` info\n- [ ] in\n````\n- [ ] b\n", 1),
+        ("- a\r\n  ```sh\r\n  - [ ] in\r\n  ```\r\n- [ ] b\r\n", 1),
+        ("``\n- [ ] b\n", 1),
+        ("``` a`b\n- [ ] b\n", 1),
+        ("- a\n  - b\n    ```\n    - [ ] in\n    ```\n- [ ] c\n", 1),
+        ("1. a\n   - b\n     ~~~\n     - [ ] in\n     ~~~\n", 0),
+        ("-\ta\n\t   ```\n\t- [ ] in\n\t```\n- [ ] b\n", 1),
+        ("- ```\n  - [ ] in\n  ```\n- [ ] b\n", 1),
+        ("- 1. ```\n     - [ ] in\n     ```\n", 0),
+        ("- a\n      ```\n- [ ] b\n", 1),
+        ("-      ```\n- [ ] b\n", 1),
+        ("- a\n\nb\n    ```\n- [ ] c\n", 1),
+        ("1234567890. a\n    ```\n- [ ] b\n", 1),
+        ("```\n    ```\n- [ ] in\n   ```\n- [ ] b\n", 1),
+        ("a\n2. b\n   ~~~\n~~~\n- [ ] c\n", 1),
     ]
     for row in rows { std.test.assert_eq(debug_text(row.0), checklist(row.0).total, row.1) }
+    for indent in ["", " ", "  ", "   "] { assert checklist("a\n${indent}```\n- [ ] in\n${indent}```\n- [ ] b\n").total == 1 }
+    for indent in ["    ", "\t", "  \t", "      "] { assert checklist("Prose\n${indent}```\n- [ ] after\n").total == 1 }
 }
 
-test "only bullets with a box are task items" {
-    let rows: [(str, Option<bool>); 17] = [
-        ("- [ ] open", .Some(false)), ("* [ ] open", .Some(false)), ("+ [ ]", .Some(false)), ("- [x] done", .Some(true)),
-        ("- [X] done", .Some(true)), ("    * [x] nested", .Some(true)), ("\t+ [ ] tab", .Some(false)), ("- [ ]no space after", .Some(false)),
-        ("- [y] other", .None), ("-[ ] no space", .None), ("-  [ ] two spaces", .None), ("1. [ ] ordered", .None), ("> - [ ] quoted", .None),
-        ("[ ] bare", .None), ("- [", .None), ("- é", .None), ("", .None),
-    ]
-    for row in rows { assert task_item(row.0) == row.1 }
+// @mara verifies REQ-BODY-EDITS
+test "appending keeps white space that Markdown reads as text" {
+    for space in ["\u{a0}", "\u{85}", "\u{2003}", "\u{b}", "\u{c}"] {
+        assert joined("<pre$space\n \t\r\n", "- [ ] b") == "<pre$space\n\n- [ ] b\n"
+        assert checklist(joined("<pre$space", "- [ ] b")).total == 1
+    }
 }
 
 test "appending nothing keeps the body as it ends" { assert joined("a\n\n", "") == "a\n\n" && joined("a", "") == "a" }
