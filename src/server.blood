@@ -25,8 +25,7 @@ pub fn serve_mcp(start: str)
     try {
         let config = mcp.Session.Config.new("zban", VERSION.clone())
         config.instructions = .Some(instructions)
-        // As in the Rust version. The package's default of 4 MiB refuses bodies that zban accepts.
-        // Rust counts the line feed, and the package does not.
+        // 16 MiB with the line feed. The package's default of 4 MiB refuses bodies that zban accepts.
         config.max_message_bytes = 16 * 1024 * 1024 - 1
         let tools: Vec<mcp.Tool> = []
         for spec in tool_specs() {

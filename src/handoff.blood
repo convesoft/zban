@@ -16,14 +16,9 @@ pub struct Handoff {
 pub fn Handoff.of(body: str) -> Option<Handoff> {
     let sections = handoff_sections(body)
     if sections.is_empty() { return .None }
-    let text = stored(without_leading_breaks(body[sections[0].text_start..sections[0].end].clone()))
+    let section: view str = body[sections[0].text_start..sections[0].end]
+    let text = stored(section[std.text.skip_bytes(section, 0) { b => ends_line(b) }..])
     .Some(Handoff { written_at: sections[0].written_at.clone(), text })
-}
-
-priv fn without_leading_breaks(text: str) -> str {
-    let start: u64 = 0
-    while start < text.len() && (text.byte(start) == '\r' || text.byte(start) == '\n') { start += 1 }
-    text[start..].clone()
 }
 
 /// `body` with its handoff section replaced in place by a note holding `text`, written at `now`,
@@ -59,7 +54,7 @@ pub fn write_handoff(body: str, text: str, now: str) -> str fails { Error } {
     // Whatever the Markdown around the note does, for example a fenced code block that the body
     // leaves open before it, the new body must give back exactly this note and no other. Otherwise
     // the note is lost, a later write adds another, or a block of the note hides the tasks after it.
-    let expected = Handoff { written_at: .Some(now.clone()), text: without_leading_breaks(kept) }
+    let expected = Handoff { written_at: .Some(now.clone()), text: kept[std.text.skip_bytes(kept, 0) { b => ends_line(b) }..].clone() }
     if handoff_sections(written).len() != 1 || Handoff.of(written) != .Some(expected) {
         fail invalid_handoff("the note would not read back as the issue's handoff, for example because the body leaves a fenced code block open before it; fix the body first")
     }

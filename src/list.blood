@@ -17,18 +17,14 @@ pub struct ListRequest {
     pub priorities: Vec<str> = []
     @cli.Command(long: "tag", value_name: "T")
     pub tags: Vec<str> = []
-    /// Excludes every issue that carries any of these tags, even one that `tags` selects.
     @cli.Command(long: "not-tag", value_name: "T", help: "Leave out issues carrying this tag, even when they match `--tag`")
     pub not_tags: Vec<str> = []
-    /// Matches direct children of this issue only.
     @cli.Command(value_name: "ID", help: "Direct children of this issue")
     pub parent: Option<str> = .None
     @cli.Command(help: "Issues that can be started now")
     pub ready: bool = false
-    /// Found in the title or the body, ignoring case.
     @cli.Command(value_name: "TEXT", help: "Text to find in the title or body, ignoring case")
     pub search: Option<str> = .None
-    /// Includes closed issues.
     @cli.Command(help: "Include closed issues")
     pub all: bool = false
 }
@@ -261,7 +257,7 @@ priv fn excerpt_text(line: str, offset: u64, length: u64) -> str {
     let place: u64 = 0
     let margin: u64 = 0
     for c in line.chars() {
-        if margin == place && is_unicode_space(c) { margin += 1 }
+        if margin == place && std.text.is_whitespace(c) { margin += 1 }
         places.push(place)
         if c == DOTTED_I { places.push(place) }
         place += 1
@@ -290,7 +286,7 @@ priv fn excerpt_text(line: str, offset: u64, length: u64) -> str {
 priv const DOTTED_I: u32 = 0x130
 
 /// `text` for comparisons that ignore case. Both forms of a small sigma become one, so that a
-/// search finds a Greek word in either case. The Rust version tells them apart.
+/// search finds a Greek word in either case.
 // @mara implements REQ-LIST-FILTERS
 // @mara implements ADR-BLOOD-DEPENDENCIES
 pub fn lower_case(text: str) -> str {
