@@ -95,27 +95,18 @@ priv fn check_value(field: str, value: str) fails { cli.Usage } {
     }
 }
 
-/// Puts standard input in place of the one text that is `-`. Fails with `usage` when several are.
+/// Puts standard input in place of the one text that is `-`. Fails with `usage`, before
+/// reading, when several are.
 priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { Error } {
-    let first = ""
     let dash: Option<str> = .Some("-")
     let texts: [(str, bool); 3] = [
         ("--body", request.body == dash), ("--append", request.append == dash), ("--handoff", request.handoff == dash),
     ]
-    for text in texts {
-        if !text.1 { continue }
-        if !first.is_empty() {
-            fail Error.new(.Usage, "$first and ${text.0} both read standard input; at most one option can")
-        }
-        first = text.0.clone()
-        // Read before looking further, as the Rust version does: a failure here comes first.
-        let input: Option<str> = .Some(read_text()?)
-        match first {
-            "--body" => request.body = input
-            "--append" => request.append = input
-            _ => request.handoff = input
-        }
-    }
+    let names: Vec<str> = [text.0.clone() for text in texts if text.1]
+    if names.is_empty() { return }
+    if names.len() > 1 { fail Error.new(.Usage, "${names[0]} and ${names[1]} both read standard input; at most one option can") }
+    let input: Option<str> = .Some(read_text()?)
+    if request.body == dash { request.body = input } else if request.append == dash { request.append = input } else { request.handoff = input }
 }
 
 /// All of standard input.

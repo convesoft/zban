@@ -168,6 +168,7 @@ Append after one blank line when the body has content. Only spaces, tabs and lin
 endings at its end give way for that. Each replacement must
 match exactly once. Validate the entire update before writing any file. A rejected
 edit leaves the body and metadata unchanged. At most one text input can read stdin.
+Refuse several with `usage` before reading it.
 
 ---
 
