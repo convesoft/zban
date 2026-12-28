@@ -6,11 +6,16 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # Everything that can change the result: what the check breaks and runs, and what starts it.
     paths:
       - src/**
       - scripts/blood
       - scripts/verify-guards.mjs
-      - .github/actions/install-blood/**
+      - dev.toml
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/actions/**
       - .github/workflows/guards.yml
 
 permissions:

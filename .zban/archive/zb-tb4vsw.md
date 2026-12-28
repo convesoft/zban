@@ -22,7 +22,7 @@ closed_at: 2026-12-28T08:57:29Z
 
 ## Summary of Changes
 
-- `guards.yml` runs `dev verify guards` in four jobs after a merge to `main` that changes `src/`, the script, `scripts/blood`, the installation of Blood or the workflow.
+- `guards.yml` runs `dev verify guards` in four jobs after a merge to `main` that changes `src/`, the script, `scripts/blood`, `dev.toml`, the packages of pnpm, `.github/actions/` or the workflow.
 - `scripts/verify-guards.mjs` also takes `PART/PARTS`, such as `2/4`. The workflow takes the number of parts from the number of its jobs.
 - ADR-GUARD-CHECK, `AGENTS.md` and the comments in both files describe it.
 

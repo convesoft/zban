@@ -129,11 +129,12 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `scripts/build-release.sh`, run it by hand on the branch and wait for it to pass, because
   the tests of the pull request do not cover these:
   `gh workflow run targets.yml --ref <branch>`.
-- `guards.yml` runs `dev verify guards` after a merge to `main` that changes `src/` or the check itself,
-  not on a pull request. Run it yourself after a change to `src/files.blood`. The workflow splits it
-  into four jobs, `1/4` to `4/4`. Part `2/4` is every fourth guard from the second, so a new guard needs
-  no change there. To repeat one job, run `dev verify guards 2/4`. To repeat one guard, pass a pattern
-  that matches its description, such as `dev verify guards '^move: the lock'`.
+- `guards.yml` runs `dev verify guards` after a merge to `main` that changes `src/` or what runs the
+  check, such as `dev.toml`, not on a pull request. Run it yourself after a change to
+  `src/files.blood`. The workflow splits it into four jobs, `1/4` to `4/4`. Part `2/4` is every fourth
+  guard from the second, so a new guard needs no change there. To repeat one job, run
+  `dev verify guards 2/4`. To repeat one guard, pass a pattern that matches its description, such as
+  `dev verify guards '^move: the lock'`.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
 - After changing a guard in `src/files.blood` against lost or partial writes, add its broken
   form to `scripts/verify-guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
