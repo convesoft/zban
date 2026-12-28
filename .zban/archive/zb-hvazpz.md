@@ -32,4 +32,4 @@ Ruled out:
 - A warning in `list`: `check` is the place for the integrity of the project.
 - A new code word, command or option: `unparseable` already means that an issue file cannot be read.
 
-Checks run: `dev checks` passed (300 test results, 34 contracts). The three new tests and the changed outcomes in `a_linked_issue_is_read_and_a_directory_is_not` and `a_stale_move_by_check_leaves_a_reopened_issue_in_place` failed on the old code. The latter expected the `conflict` that this change removes, and still checks that no update is lost. `dev verify guards` has not run on this change yet. macOS is untested.
+Checks run: `dev checks` passed (301 test results, 34 contracts). The three new tests and the changed outcomes in `a_linked_issue_is_read_and_a_directory_is_not` and `a_stale_move_by_check_leaves_a_reopened_issue_in_place` failed on the old code. The latter expected the `conflict` that this change removes, and still checks that no update is lost. `dev verify guards` caught all 48 guards in three parts. macOS is untested.
