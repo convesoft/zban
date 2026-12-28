@@ -256,18 +256,20 @@ test "show_and_list_report_the_note_and_its_time" {
         assert suite.get(shown, "2.handoff")? == std.json.Value.Null
         assert_handoff_times(root, [(A, .Null), (B, .Str("2026-02-03T04:05:06Z")), (C, .Null)])?
 
-        // Human output shows the age of the note.
+        // Human output shows the age of the note. A day may end during the test.
+        let since = suite.unix_now() - 1_770_091_506
         let human = suite.zban(root, ["show", A, B, C])?.stdout
         std.test.assert_msg(human.contains("\nhandoff: time unknown\n"), human)
-        std.test.assert_msg(human.contains("\nhandoff: 2026-02-03T04:05:06Z, ") && human.contains(" days ago\n"), human)
         std.test.assert_msg(human.split("\nhandoff: ").len() == 3, human)
         let listed = suite.zban(root, ["list"])?.stdout
+        let ages = ["${days / 86_400} days ago" for days in [since, suite.unix_now() - 1_770_091_506]]
+        std.test.assert_msg(ages.any({ age => human.contains("\nhandoff: 2026-02-03T04:05:06Z, $age\n") }), human)
         let found: Vec<str> = []
         for line in listed.lines() {
             for id in [A, B, C] {
                 if !line.starts_with(id) { continue }
                 found.push(id.clone())
-                std.test.assert_msg(if id == B { line.ends_with(" days ago") } else { !line.contains("handoff") }, listed)
+                std.test.assert_msg(if id == B { ages.any({ age => line.ends_with("  handoff $age") }) } else { !line.contains("handoff") }, listed)
             }
         }
         std.test.assert_msg(found == [A, B, C], listed)
@@ -311,8 +313,7 @@ test "prime_and_the_mcp_instructions_carry_no_handoff_notes" {
         let dir = project("Intro.\n")?
         defer dir.close_quiet()
         let root = dir.path()
-        // Compared with the output before the note, not with the snapshots in `tests/snapshots/`,
-        // which only the tests of `prime` read and write.
+        // Compared with the output before the note.
         let before = guides(root)?
         std.test.assert_msg(before.0.starts_with("# zban workflow\n"), before.0)
         std.test.assert_msg(before.1.starts_with("# zban workflow\n"), before.1)

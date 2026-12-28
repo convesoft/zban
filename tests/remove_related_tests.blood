@@ -229,7 +229,7 @@ test "a_failed_removal_writes_none_of_the_other_changes" {
             let (code, document) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A])?
             std.test.assert_msg(code == 0, "$expected: exit status $code: $document")
             std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$expected: $document")
-            std.test.assert_msg(suite.snapshot(dir.path(), [])? != before, "$expected: nothing was written")
+            std.test.assert_eq_str(expected, suite.get_str(suite.shown(dir.path(), E)?, "body")?, "Notes\n\nMore\n")
         }
     }
 }

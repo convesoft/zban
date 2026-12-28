@@ -633,14 +633,17 @@ test "a stale standalone move is a conflict" {
 }
 
 test "a rename that fails midway lists the replaced files and syncs them" {
+    let log = std.sync.Shared.new_mutex<str>("")
+    defer std.sync.Shared.release_mutex(move log)
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
-        provide { FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) }) } {
+        provide { TraceFs(log.share()), FaultyFs(Fault { call: .Rename, path: "b.md", kind: .Other(std.os.EIO) }) } {
             assert update_result(project, batch())
                 == "io: replaced $HOME/a.md (move pending), but cannot replace $HOME/b.md: $EIO_TEXT. $REPAIR. $ADVICE"
         }
         assert state()? == "a.md=new a, b.md=old b, archive/c.md=old c"
     }
+    assert trace_text(log).contains("syncdir .zban\n")
     provide { std.sys.MemFs, CountingRandom, Pause.Off } {
         let project = sample()?
         provide {
