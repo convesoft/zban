@@ -120,7 +120,7 @@ priv fn without_gaps(entry: str) -> Vec<str> {
     let lines: Vec<str> = []
     let text = entry.clone()
     for line in text.split("\n") {
-        let content = trim_blanks(line)
+        let content = std.text.trim_matches(line, " \t")
         if !content.is_empty() && !content.starts_with("#") { lines.push(content) }
     }
     lines

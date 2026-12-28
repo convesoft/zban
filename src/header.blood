@@ -27,8 +27,6 @@ pub struct HeaderError {
     pub message: str
 }
 
-// Reading
-
 priv fn refusal(line: u64, what: str) -> HeaderError {
     HeaderError { message: "invalid header on line $line: $what" }
 }
@@ -105,7 +103,7 @@ priv fn blocks_of(text: str, first_line: u64) -> Vec<Block> fails { HeaderError 
         if end + 1 < line.len() && line[end + 1..] != "\n" {
             fail refusal(number, "remove the carriage return")
         }
-        let is_inside = is_mark(line.byte(0), " \t\r\n#") || line.starts_with("- ") || line.starts_with("-\t") || std.text.trim_end_view(line) == "-"
+        let is_inside = std.bytes.find_byte_opt(" \t\r\n#", line.byte(0)).is_some() || line.starts_with("- ") || line.starts_with("-\t") || std.text.trim_end_view(line) == "-"
         if !is_inside { blocks.push(Block { line: number, start: from, end: next }) }
         else if !blocks.is_empty() { blocks[blocks.len() - 1].end = next }
         else if !line.trim().is_empty() && !line.trim().starts_with("#") {
@@ -147,24 +145,6 @@ priv fn node_of(doc: yaml.Doc, source: str, id: yaml.NodeId) -> Node {
     }
 }
 
-/// Without the spaces and tabs around it. Other white space belongs to a value.
-priv fn trim_blanks(text: str) -> str {
-    let from: u64 = 0
-    let to = text.len()
-    while from < to && (text.byte(from) == ' ' || text.byte(from) == '\t') { from += 1 }
-    while to > from && (text.byte(to - 1) == ' ' || text.byte(to - 1) == '\t') { to -= 1 }
-    text[from..to].clone()
-}
-
-priv fn is_mark(b: u8, marks: str) -> bool {
-    for i in 0..marks.len() {
-        if b == marks.byte(i) { return true }
-    }
-    false
-}
-
-// Writing
-
 /// Formats a string as a YAML scalar: plain when a YAML 1.2 parser reads it back as the same
 /// string, double-quoted otherwise.
 // @mara implements REQ-ONE-FILE
@@ -194,7 +174,7 @@ priv fn plain_round_trips(value: str) -> bool {
 /// Whether `text` has only hexadecimal or octal digits.
 priv fn are_digits(text: str, hexadecimal: bool) -> bool {
     for i in 0..text.len() {
-        if !is_mark(text.byte(i), if hexadecimal { "0123456789abcdefABCDEF" } else { "01234567" }) { return false }
+        if std.bytes.find_byte_opt(if hexadecimal { "0123456789abcdefABCDEF" } else { "01234567" }, text.byte(i)).is_none() { return false }
     }
     true
 }
@@ -218,24 +198,15 @@ priv fn double_quoted(value: str) -> str {
             quoted.push_scalar(c)
         } else if c <= 0xff {
             quoted.push("\\x")
-            push_hex(mut quoted, c, 2)
+            std.text.push_hex_u64_upper(mut quoted, c.to_u64(), 2)
         } else {
             // Every character that needs an escape is below U+10000.
             quoted.push("\\u")
-            push_hex(mut quoted, c, 4)
+            std.text.push_hex_u64_upper(mut quoted, c.to_u64(), 4)
         }
     }
     quoted.push("\"")
     quoted
-}
-
-/// Appends `value` as at least `width` uppercase hexadecimal digits.
-priv fn push_hex(mut text: str, value: u32, width: u32) {
-    let digits = "0123456789ABCDEF"
-    for i in 0..width {
-        let at = ((value >> (4 * (width - 1 - i))) & 15).to_u64()
-        text.push(digits[at..at + 1])
-    }
 }
 
 /// Characters that YAML does not allow unescaped in a scalar, plus line breaks and the byte

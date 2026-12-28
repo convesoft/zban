@@ -10,7 +10,7 @@ pub struct Project {
     pub prefix: str
 }
 
-/// One `*.md` file as read under the shared lock.
+/// One `*.md` file, as read under the shared lock or as just written.
 @derive(Eq)
 pub struct RawFile {
     pub path: str
@@ -167,7 +167,7 @@ priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } fails { Error
 /// if it is still empty, so that `init` can run again.
 pub fn Project.init(directory: str, prefix: str) -> Project
     needs { std.sys.Fs, std.sys.Random, Pause, Removal } fails { Error } {
-    if !is_valid_prefix(prefix) { fail Error.new(.InvalidValue, invalid_prefix(prefix)) }
+    if !is_prefix(prefix) { fail Error.new(.InvalidValue, invalid_prefix(prefix)) }
     let project = Project { root: resolve_dir(directory)?, prefix: prefix.clone() }
     let dir = project.dir()
     try { std.sys.Fs.create_dir_mode(dir, NEW_DIR_MODE)? } catch {

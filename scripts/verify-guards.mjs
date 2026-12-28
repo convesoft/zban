@@ -65,7 +65,7 @@ const GUARDS = [
   ['init: only an empty directory is removed', 'let _ = try Removal.empty_dir(dir)\n', 'let _ = try std.sys.Fs.remove_tree(dir)\n'],
   ['init: the configuration is synced', 'sync_after([project.dir()], "wrote $path")?', ''],
   ['init: the project directory is synced', 'sync_after([project.root.clone()], "created $dir")?', ''],
-  ['init: an invalid prefix is refused first', 'if !is_valid_prefix(prefix) {', 'if false {'],
+  ['init: an invalid prefix is refused first', 'if !is_prefix(prefix) {', 'if false {'],
   ['removal: a file, never a directory', 'std.os.unlink_bytes(path.view_of())?', 'if (try std.os.unlink_bytes(path.view_of())).is_err() { std.os.rmdir_bytes(path.view_of())? }'],
   ['removal: a directory, never a file', 'std.os.rmdir(path)?', 'if (try std.os.rmdir(path)).is_err() { std.os.unlink(path)? }'],
   ['init: a file in the place of the directory stays', 'let _ = try Removal.empty_dir(dir)\n', 'let _ = try std.sys.Fs.remove(dir)\n'],
