@@ -97,7 +97,7 @@ with `--json`. A completed `check` returns findings even when it exits 1.
 | `text_not_found`, `text_ambiguous`, `invalid_handoff` | No match, multiple matches, or an invalid note |
 | `unchecked_items`, `open_children`, `referenced` | Unfinished work on close or an incoming link on delete |
 | `conflict` | A file changed before the update wrote anything, before `check --fix` could move it or before `delete` could remove it. Show the issue again before retrying. |
-| `io` | File error. If zban reports [applied changes](issues.mara.md#simultaneous-changes), do not repeat the command. |
+| `io` | File error. If zban reports [applied changes](issues.mara.md#simultaneous-changes), do not repeat the command. The same goes for a command that finished although its output could not be written. That error goes to standard error, also with `--json`. |
 
 After usage checks, `create` and `update` check field values and ID syntax
 before loading the project. Next come the update target, body edits,
@@ -123,6 +123,8 @@ Except for `mcp`, `--json` writes one document to stdout with the documented
 title-only matches, and blank first matching lines.
 Failures return a stable code and nonzero exit status.
 Usage errors exit 2. Operation failures and checks with errors exit 1.
+If standard output cannot be written, exit 1 with an `io` error on standard error
+that says whether the command finished. A closed pipe is no error and keeps the exit status.
 
 ---
 
