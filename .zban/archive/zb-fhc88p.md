@@ -31,3 +31,5 @@ Ruled out: retargeting the link. It would need a new link under a temporary name
 A link to another issue file still breaks when that file moves, which is filed as zb-hvazpz.
 
 Checks run: `dev checks`, and `dev verify guards` in disjoint parts, because a restart stopped the first run (48 of 48 guards caught).
+
+After the first review: when the file cannot be inspected, `move_file` fails with `io` and moves nothing. A link whose target cannot be read as UTF-8, even an absolute one, also stays, because Blood gives no text for it. The message now says that the link may lead elsewhere, which is true for both. `dev checks` passed again (297 results, 33 contracts).

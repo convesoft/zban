@@ -549,6 +549,10 @@ test "a relative link stays where it leads and an absolute one moves" {
             let up: str = if archived { "../.." } else { ".." }
             std.sys.Fs.symlink("$up/$name.md", file.path)?
             assert place_result(project, file, !archived) == file.path
+            // Whether it is a link must be known before it moves.
+            provide { FaultyFs(Fault { call: .Stat, path: file.path.clone(), kind: .Other(std.os.EIO) }) } {
+                assert place_result(project, file, !archived) == "io: ${file.path}: $EIO_TEXT"
+            }
             assert std.sys.Fs.read_link(file.path)? == "$up/$name.md" && text_at(file.path) == "old $name"
 
             std.sys.Fs.remove(file.path)?

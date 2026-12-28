@@ -46,7 +46,7 @@ const GUARDS = [
   ['move: the lock', LOCK_IN_MOVE, unlocked(LOCK_IN_MOVE)],
   ['move: the comparison with the bytes read', 'check_unchanged(file, is_written)?', ''],
   ['move: a taken name is refused', '    if is_taken(target)? {\n        fail Error.new(\n            .AmbiguousId', '    if false {\n        fail Error.new(\n            .AmbiguousId'],
-  ['move: a relative link stays', 'if is_relative_link(file.path) { return file.clone() }', ''],
+  ['move: a relative link stays', 'if is_relative_link(file.path)? { return file.clone() }', ''],
   ['move: the directories are synced, the destination first', 'sync_dirs([parent_dir(placed.path), parent_dir(file.path)])', 'sync_dirs([parent_dir(file.path), parent_dir(placed.path)])'],
   ['move: an error after a write says what was written', 'if written.is_empty() { fail e }', 'if !written.is_empty() { fail e }'],
   ['create: an ID in the other directory is taken', 'if twin is .Some(path) && is_taken(path)? { return false }', ''],
