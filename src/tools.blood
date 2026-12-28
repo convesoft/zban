@@ -1,5 +1,4 @@
-/// The tools of the MCP server (`REQ-MCP-STDIO`). The texts and schemas are those of the Rust
-/// version, and a schema's properties are the only accepted arguments of its tool.
+/// The tools of the MCP server (`REQ-MCP-STDIO`). A schema's properties are its tool's only arguments.
 namespace zban
 
 pub struct ToolSpec {

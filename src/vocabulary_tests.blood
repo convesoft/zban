@@ -105,7 +105,4 @@ test "the ID alphabet and length give 2^30 IDs" {
     let ids: u64 = 1
     for _ in 0..ID_RANDOM_LEN { ids *= ID_ALPHABET.len() }
     assert ids == 1_073_741_824
-    // Expected collisions, in millionths: a thousand draws against a thousand taken IDs.
-    let expected = 1000 * 1000 * 1_000_000 / ids
-    assert expected > 900 && expected < 1100
 }

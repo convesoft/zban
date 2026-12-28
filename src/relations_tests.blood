@@ -1,5 +1,4 @@
-/// Relations and readiness, without a file system. Expected values are those of the Rust tests that
-/// these replaced and of the Rust program.
+/// Relations and readiness, without a file system.
 namespace zban
 
 priv const NO_SUCH: str = "zb-000000"
@@ -9,7 +8,7 @@ priv fn dated(name: str, status: str, kind: str, fields: str, second: str) -> Ra
     raw_text(name, "---\ntitle: T\nstatus: $status\ntype: $kind\n${fields}created_at: 2026-01-01T00:00:${second}Z\n---\n")
 }
 
-/// The project of the Rust tests: A blocks B, which is the parent of D. G is below the epics H and
+/// The project of these tests: A blocks B, which is the parent of D. G is below the epics H and
 /// K, and K is blocked by J. T and then T1 are below the draft F. Q is below the closed Z. S and V
 /// name the unreadable Y, and P names an unknown issue.
 priv fn relation_files() -> Vec<RawFile> {

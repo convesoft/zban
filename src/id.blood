@@ -11,9 +11,9 @@ priv const ID_RANDOM_LEN: u64 = 6
 /// letter.
 // @mara implements REQ-MERGE-SAFE-IDS
 pub fn is_prefix(value: str) -> bool {
-    if value.is_empty() || value.len() > 8 || !std.text.is_ascii_lower(value.byte(0)) { return false }
+    if value.is_empty() || value.len() > PREFIX_MAX_LEN || !std.text.is_ascii_lower(value.byte(0)) { return false }
     for i in 0..value.len() {
-        if !std.text.is_ascii_lower(value.byte(i)) && !is_ascii_digit(value.byte(i)) { return false }
+        if !std.text.is_ascii_lower(value.byte(i)) && !std.text.is_ascii_digit(value.byte(i)) { return false }
     }
     true
 }
@@ -25,7 +25,7 @@ pub fn parse_id(prefix: str, value: str) -> Option<str> {
     if value.len() != start + ID_RANDOM_LEN || !value.starts_with(prefix) { return .None }
     if value.byte(prefix.len()) != '-' { return .None }
     for i in start..value.len() {
-        if !is_id_char(value.byte(i)) { return .None }
+        if std.bytes.find_byte_opt(ID_ALPHABET, value.byte(i)).is_none() { return .None }
     }
     .Some(value.clone())
 }
@@ -52,12 +52,3 @@ pub fn generate_id(prefix: str) -> str needs { std.sys.Random } fails { Error } 
     for byte in random_bytes(4)? { bits = (bits << 8) | byte.to_u32() }
     id_from_bits(prefix, bits)
 }
-
-priv fn is_id_char(b: u8) -> bool {
-    for i in 0..ID_ALPHABET.len() {
-        if ID_ALPHABET.byte(i) == b { return true }
-    }
-    false
-}
-
-priv fn is_ascii_digit(b: u8) -> bool { b >= '0' && b <= '9' }
