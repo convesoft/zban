@@ -169,12 +169,14 @@ test "a_linked_issue_is_read_and_a_directory_is_not" {
         assert suite.read(root, ".zban/zb-aaaaaa.md")? == behind.replace("type: task\n", "type: task\npriority: high\n")
         assert suite.read(root, "elsewhere.md")? == behind
         let (status, checked) = suite.check_json(root, ["--fix"])?
-        assert status == 0 && suite.get_list(checked, "findings")?.len() == 0
+        assert status == 1 && suite.get_list(checked, "findings")?.len() == 1
+        assert suite.get_str(checked, "findings.0.path")? == "$root/.zban/zb-bbbbbb.md"
     }
 }
 
 /// A link whose target cannot be examined may lead to an issue, so it is reported like a file that
-/// cannot be read. A link that leads nowhere or to a directory is still no issue.
+/// cannot be read. A link that leads nowhere or to a directory is still no issue. The first of these is
+/// left to the tests of `check`.
 // @mara verifies REQ-DAMAGED-DATA
 test "a_link_whose_target_cannot_be_examined_is_reported" {
     provide { std.sys.Host } {
@@ -185,8 +187,6 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
             ("zb-aaaaaa", "../locked/issue.md"),
             // To itself, which root cannot follow either.
             ("zb-bbbbbb", "zb-bbbbbb.md"),
-            ("zb-cccccc", "nowhere"),
-            ("zb-dddddd", "config.toml/below"),
             ("zb-eeeeee", "../locked"),
         ] {
             std.sys.Fs.symlink(target, "$root/${suite.open(id)}")?
@@ -214,9 +214,7 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
             }
         }
         for id in expected { std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "unreadable") }
-        for id in ["zb-cccccc", "zb-dddddd", "zb-eeeeee"] {
-            std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "not_found")
-        }
+        std.test.assert_eq_str("a directory", suite.error_code(root, ["show", "zb-eeeeee"])?, "not_found")
     }
 }
 

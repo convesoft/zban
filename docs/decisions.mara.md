@@ -522,6 +522,27 @@ Rejected: refusing only the operations that write, because `list` and `show` wou
 
 ---
 
+<a id="01MAY0Q84T979W01NKZ49F115R"></a>
+
+### Report a link that leads nowhere in the check
+
+| Type | Decision |
+| --- | --- |
+| ID | ADR-REPORT-BROKEN-LINKS |
+| Status | Accepted |
+| Contributes to | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
+| Contributes to | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
+| Justifies | [REQ-CHECK](issues.mara.md#01M764FJ3ZBK44WBWNMZ4ZK98W) |
+| Enforcement | behavioral |
+
+An issue file can be a symbolic link to another one. When that file moves, for example because its issue closes, the link leads nowhere. `check` then reports `unparseable`, only for a name that is an issue ID, because editors such as Emacs create other links that lead nowhere on purpose. This needs no new command, option or code word.
+
+After its repairs, `check --fix` reads the project again, because its own moves can break links.
+
+Rejected: refusing the move, because `git mv`, a deletion or a merge breaks a link as well. Rejected: accepting it, because `No problems found.` would hide a lost issue. Rejected: rewriting the link, because an interruption between the move and the new link needs guards of its own. Rejected: a warning in `list`, because `check` is the place for the integrity of the project.
+
+---
+
 ## Risks
 
 ---

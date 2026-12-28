@@ -93,6 +93,73 @@ test "a_finding_on_a_file_that_fix_moves_is_reported_at_its_new_path" {
     }
 }
 
+/// What a check reports of the links that lead nowhere at `paths`, given by path relative to `root`.
+priv fn broken_links(root: str, paths: [str]) -> Vec<(str, str, str)> {
+    [("$root/$path", "error", "unparseable") for path in paths]
+}
+
+/// A link can lose its issue file to a move by zban, to Git or to a deletion. `list` and `show` do not
+/// miss it, so `check` must. Other names are not zban's concern: Emacs marks a file that it edits with
+/// a link that leads nowhere on purpose.
+// @mara verifies REQ-CHECK
+// @mara verifies ADR-REPORT-BROKEN-LINKS
+test "check_reports_an_issue_link_that_leads_nowhere" {
+    provide { std.sys.Host } {
+        for is_absolute in [false, true] {
+            let dir = suite.project([(suite.open("zb-bbbbbb"), suite.issue("Target", "todo", "task", "", 1, ""))])?
+            defer dir.close_quiet()
+            let root = dir.path()
+            let zban = "$root/.zban"
+            std.sys.Fs.make_dir_all("$zban/archive")?
+            let target: str = if is_absolute { "$zban/zb-bbbbbb.md" } else { "zb-bbbbbb.md" }
+            std.sys.Fs.symlink(target, "$zban/zb-aaaaaa.md")?
+            assert_check(root, [], 0, suite.parse(r#"{"findings": []}"#)?)?
+
+            std.sys.Fs.symlink("alice@host.4711:1798300000", "$zban/.#zb-bbbbbb.md")?
+            std.sys.Fs.symlink("nowhere", "$zban/notes.md")?
+            std.sys.Fs.symlink("nowhere", "$zban/archive/zb-cccccc.md")?
+            std.sys.Fs.symlink("config.toml/below", "$zban/zb-dddddd.md")?
+            let _ = suite.ok(root, ["update", "zb-bbbbbb", "--status", "done"])?
+            let (status, checked) = suite.check_json(root, [])?
+            assert status == 1
+            let expected: Vec<str> = [suite.archived("zb-cccccc"), suite.open("zb-aaaaaa"), suite.open("zb-dddddd")]
+            std.test.assert_eq("the findings", summary(checked)?, broken_links(root, expected))
+            let message = suite.get_str(checked, "findings.0.message")?
+            std.test.assert_msg(message.contains("leads nowhere"), message)
+
+            let listing = suite.ok(root, ["list", "--all"])?
+            assert suite.ids(listing)? == ["zb-bbbbbb"] && suite.get_list(listing, "warnings")?.len() == 0
+            for id in ["zb-aaaaaa", "zb-cccccc", "zb-dddddd"] { std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "not_found") }
+        }
+    }
+}
+
+/// A repair moves the target of two links, one that it reads before the target and one after it. It
+/// reports what it leaves on disk, as the next check does.
+// @mara verifies REQ-CHECK
+// @mara verifies ADR-REPORT-BROKEN-LINKS
+test "fix_reports_the_links_that_its_own_move_breaks" {
+    provide { std.sys.Host } {
+        for is_absolute in [false, true] {
+            let text = suite.issue("Target", "done", "task", "", 1, "")
+            let dir = suite.project([(suite.open("zb-bbbbbb"), text.clone())])?
+            defer dir.close_quiet()
+            let root = dir.path()
+            let target: str = if is_absolute { "$root/.zban/zb-bbbbbb.md" } else { "zb-bbbbbb.md" }
+            for id in ["zb-aaaaaa", "zb-cccccc"] { std.sys.Fs.symlink(target, "$root/${suite.open(id)}")? }
+
+            let (status, checked) = suite.check_json(root, ["--fix"])?
+            assert status == 1
+            // An absolute link moves too. The later one is broken before its turn.
+            let first: str = if is_absolute { suite.archived("zb-aaaaaa") } else { suite.open("zb-aaaaaa") }
+            std.test.assert_eq("the findings", summary(checked)?, broken_links(root, [first, suite.open("zb-cccccc")]))
+            assert suite.read(root, suite.archived("zb-bbbbbb"))? == text
+            assert_check(root, ["--fix"], 1, checked)?
+            assert_check(root, [], 1, checked)?
+        }
+    }
+}
+
 // Interrupted writes, stopped at the pause point of a debug build (`ADR-DEBUG-PAUSE-POINT`) and killed
 // there, which a release build cannot do.
 
@@ -149,6 +216,34 @@ priv fn interrupted_project(root: str) -> Interrupted needs { suite.World } fail
 /// What a check reports of `temporary` files and nothing else.
 priv fn reported(temporary: [str]) -> Vec<(str, str, str)> {
     [(path.clone(), "warning", "temporary_file") for path in temporary]
+}
+
+/// Another program deletes a misplaced file after a repair has read it. The repair goes on with the
+/// next file and reports the state on disk. `write_pause` has the test of a file that changed.
+// @mara verifies REQ-CHECK
+@tag("pause")
+test "fix_goes_on_after_a_file_that_vanished_since_it_was_read" {
+    provide { std.sys.Host } {
+        let closed = suite.issue("Closed", "done", "task", "", 1, "")
+        let dir = suite.project([(suite.open("zb-aaaaaa"), closed.clone()), (suite.open("zb-bbbbbb"), closed.clone())])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let fixer = suite.start(root, .Some(pauses.path()), ["check", "--fix", "--json"])?
+        defer fixer.end()
+        for id in ["zb-aaaaaa", "zb-bbbbbb"] {
+            let source = fixer.paused()?
+            suite.require(source == "$root/${suite.open(id)}", source)?
+            if id == "zb-aaaaaa" { std.sys.Fs.remove(source)? }
+            fixer.resume()?
+        }
+        let output = fixer.finish()?
+        std.test.assert_msg(output.code == 0, "$output")
+        assert suite.document(output)? == suite.parse(r#"{"findings": []}"#)?
+        assert suite.names("$root/.zban")? == ["archive", "config.toml"]
+        assert suite.names("$root/.zban/archive")? == ["zb-bbbbbb.md"]
+    }
 }
 
 // @mara verifies REQ-CHECK

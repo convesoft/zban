@@ -146,9 +146,9 @@ test "fix stops at a file that it cannot delete or move" {
             let failed = try check("/w", true)
             assert failed is .Err(e) && e.message == "/w/.zban/.zban-0123456789abcdef.tmp: Permission denied (os error 13)"
         }
-        // One that another process has just deleted counts as deleted.
+        // One that another process has just deleted is no failure. Here the file is still there.
         provide { FaultyRemoval(Fault { call: .Remove, kind: .NotFound }) } {
-            assert codes(check("/w", true)?, ".tmp") == ""
+            assert codes(check("/w", true)?, ".tmp") == "temporary_file"
         }
         std.sys.Fs.write("/w/.zban/zb-hhhhhh.md", raw_issue("zb-hhhhhh", "done", "", "").bytes)?
         provide { FaultyFs(Fault { call: .Rename, kind: .Denied }) } {

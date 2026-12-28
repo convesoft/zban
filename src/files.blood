@@ -24,6 +24,8 @@ pub struct RawFile {
 /// The files of one load, each list ordered by path.
 pub struct Loaded {
     pub issues: Vec<RawFile>
+    /// The paths of the `*.md` links that lead nowhere.
+    pub dangling: Vec<str>
     /// Temporary files that interrupted writes left. Their names may be other bytes than text.
     pub temporary: Vec<std.path.OsPath>
 }
@@ -246,6 +248,7 @@ pub fn Project.archive_dir(project: Project) -> str { std.path.join(project.dir(
 // @mara implements ADR-READ-AHEAD
 pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs, std.sys.Clock } fails { Error } {
     let issues: Vec<RawFile> = []
+    let dangling: Vec<str> = []
     let temporary: Vec<std.path.OsPath> = []
     {
         let lock = lock_project(project, .Shared)?
@@ -258,8 +261,12 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs, std.sys.Cloc
         let start = std.sys.Clock.now()
         for i in 0..entries.len() {
             let entry: view Listed = entries[i]
-            if entry.name.ends_with(".md") && is_issue_kind(entry) {
-                issues.push(read_listed(entry))
+            if entry.name.ends_with(".md") {
+                match is_issue_kind(entry) {
+                    .Some(true) => issues.push(read_listed(entry))
+                    .Some(false) => {}
+                    .None => dangling.push(entry.path.clone())
+                }
             } else if is_temporary_file(entry) {
                 temporary.push(entry.raw.clone())
             }
@@ -272,7 +279,7 @@ pub fn Project.load(project: Project) -> Loaded needs { std.sys.Fs, std.sys.Cloc
             start = now
         }
     }
-    Loaded { issues, temporary }
+    Loaded { issues, dangling, temporary }
 }
 
 /// Where `file` moves to so that it is in the archive exactly when `archive`, or `.None` when it
@@ -776,26 +783,27 @@ pub fn is_relative_link(path: str) -> bool needs { std.sys.Fs } fails { Error } 
 
 /// Whether `path` is a regular file, or a link to one. Only a path that is not there is none.
 priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } fails { Error } {
-    try { is_file_behind(std.path.OsPath.from_str(path))? } catch { e => fail Error.io(path, e.kind) }
+    try { is_file_behind(std.path.OsPath.from_str(path))? ?? false } catch { e => fail Error.io(path, e.kind) }
 }
 
-priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    try { std.sys.Fs.stat_follow_os(path)?.kind is .File } catch {
+/// `is_regular_file`, or `.None` when nothing is there.
+priv fn is_file_behind(path: std.path.OsPath) -> Option<bool> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { .Some(std.sys.Fs.stat_follow_os(path)?.kind is .File) } catch {
         e => {
-            if e.kind is .NotFound || e.kind is .NotDir { return false }
+            if e.kind is .NotFound || e.kind is .NotDir { return .None }
             fail e
         }
     }
 }
 
 /// Every `*.md` file is an issue, whatever its name. An entry that cannot be examined may be one, so
-/// it counts, and reading it then gives the reason.
+/// it counts, and reading it then gives the reason. `.None` is a link that leads nowhere.
 // @mara implements REQ-DAMAGED-DATA
-priv fn is_issue_kind(entry: Listed) -> bool needs { std.sys.Fs } {
+priv fn is_issue_kind(entry: Listed) -> Option<bool> needs { std.sys.Fs } {
     match entry.kind {
-        .File => true
-        .Dir => false
-        .Symlink | .Other => is_file_behind(entry.raw) ?? true
+        .File => .Some(true)
+        .Dir => .Some(false)
+        .Symlink | .Other => is_file_behind(entry.raw) catch { _ => .Some(true) }
     }
 }
 

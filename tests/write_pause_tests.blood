@@ -23,10 +23,9 @@ test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
         let reopened = suite.read(root, ".zban/zb-aaaaaa.md")?
         child.resume()?
         let output = child.finish()?
-        std.test.assert_msg(output.code != 0, "$output")
-        let printed = suite.document(output)?
-        assert suite.get_str(printed, "error.code")? == "conflict"
-        assert suite.get_str(printed, "error.message")?.contains("retry")
+        // The check reads the project again, and the reopened issue is where it belongs.
+        std.test.assert_msg(output.code == 0, "$output")
+        assert suite.get_list(suite.document(output)?, "findings")?.len() == 0
         assert suite.read(root, ".zban/zb-aaaaaa.md")? == reopened
         assert !std.sys.Fs.exists("$root/.zban/archive/zb-aaaaaa.md")?
     }
