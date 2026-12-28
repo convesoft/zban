@@ -55,7 +55,7 @@ pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock
     }
 }
 
-/// Moves each misplaced file and keeps `files` ordered by path.
+/// Moves each misplaced file.
 priv fn place_all(project: Project, mut files: Vec<IssueFile>) needs { std.sys.Fs, Pause } fails { Error } {
     for i in 0..files.len() {
         let .Some(issue) = files[i].issue else { continue }
@@ -67,7 +67,6 @@ priv fn place_all(project: Project, mut files: Vec<IssueFile>) needs { std.sys.F
             .Err(e) => if e.code != .AmbiguousId { fail e }
         }
     }
-    files.sort_by { a, b => compare_paths(std.path.OsPath.from_str(a.raw.path).view_of(), std.path.OsPath.from_str(b.raw.path).view_of()) }
 }
 
 priv fn findings(project: Project, graph: Graph, temporary: Vec<std.path.OsPath>) -> Vec<Finding> needs { std.sys.Fs } {
@@ -150,8 +149,7 @@ pub fn Graph.problems(graph: Graph) -> Vec<RelationProblem> {
     found
 }
 
-/// A finding for each issue on a cycle through `parent` and `blocked_by`, naming a shortest such
-/// cycle. Where several are equally short, the Rust version may name another one.
+/// A finding for each issue on a cycle through `parent` and `blocked_by`, naming a shortest one.
 priv fn cycle_problems(graph: Graph) -> Vec<RelationProblem> {
     let found: Vec<RelationProblem> = []
     for id in issues_near_cycles(graph) {

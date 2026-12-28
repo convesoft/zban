@@ -1,0 +1,46 @@
+# Breaks each guard against lost or partial writes and requires that a test in src/ notices it
+# (ADR-GUARD-CHECK). It runs after a merge, so no pull request waits for it.
+name: Guards
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # Everything that can change the result: what the check breaks and runs, and what starts it.
+    paths:
+      - src/**
+      - scripts/blood
+      - scripts/verify-guards.mjs
+      - dev.toml
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/actions/**
+      - .github/workflows/guards.yml
+
+permissions:
+  contents: read
+
+# No `concurrency`: a shared group would cancel a waiting run even without `cancel-in-progress`, and
+# each merge needs its own result.
+
+jobs:
+  guards:
+    name: Break each guard (${{ matrix.part }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each job breaks every fourth guard of the list in the script, so a new guard needs no change
+        # here. For more or fewer jobs, change only this list: the number of jobs is the number of parts.
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.part }}/${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-blood
+      - uses: ./.github/actions/install-tools
+      - run: dev verify guards "$PART"

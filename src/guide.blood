@@ -110,7 +110,7 @@ and every command takes `-C DIR` to act as if started in `DIR`.
   misplaced files and deletes leftover temporary files.
 "###
 
-/// The server instructions inside a project: the workflow guide as the Rust version renders it.
+/// The server instructions inside a project: the workflow guide.
 // @mara implements REQ-AGENT-GUIDE
 // @mara implements REQ-MCP-STDIO
 pub const MCP_GUIDE: str = r###"# zban workflow

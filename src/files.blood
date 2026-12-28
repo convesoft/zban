@@ -124,7 +124,7 @@ pub fn Project.discover(start: str) -> Project needs { std.sys.Fs } fails { Erro
 /// `project_not_found` when there is none.
 pub fn find_root(start: str) -> str needs { std.sys.Fs } fails { Error } {
     let top = resolve_dir(start)?
-    let .Some(root) = nearest_root(top) else {
+    let .Some(root) = nearest_root(top)? else {
         fail Error.new(
             .ProjectNotFound,
             "no $DIR/$CONFIG in $top or any parent directory; run `zban init` to create a project",
@@ -149,11 +149,13 @@ priv fn resolve_dir(start: str) -> str needs { std.sys.Fs } fails { Error } {
     }
 }
 
-/// The nearest directory at or above `top` that holds `.zban/config.toml`.
-priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } {
+/// The nearest directory at or above `top` that holds `.zban/config.toml`. One that cannot be
+/// examined may be the nearest project, so it is an error and not passed over.
+// @mara implements REQ-ONE-FILE
+priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
     let root = top.clone()
     loop {
-        if is_regular_file(config_path(root)) { return .Some(root) }
+        if is_regular_file(config_path(root))? { return .Some(root) }
         let above = std.path.parent(root) ?? ""
         if above.is_empty() || above == root { return .None }
         root = above
@@ -199,12 +201,13 @@ priv fn write_config(project: Project) needs { std.sys.Fs, std.sys.Random, Pause
     sync_after([project.dir()], "wrote $path")?
 }
 
-/// The `.zban/` directory of the nearest project above this one's root. Commands run inside this
-/// project no longer find that project.
-pub fn Project.enclosing_dir(project: Project) -> Option<str> needs { std.sys.Fs } {
-    let above = std.path.parent(project.root) ?? ""
-    if above.is_empty() || above == project.root { return .None }
-    let .Some(root) = nearest_root(above) else { return .None }
+/// The `.zban/` directory of the nearest project above `directory`. Commands run inside a project
+/// in `directory` do not find that project.
+pub fn enclosing_dir(directory: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
+    let inner = resolve_dir(directory)?
+    let above = std.path.parent(inner) ?? ""
+    if above.is_empty() || above == inner { return .None }
+    let .Some(root) = nearest_root(above)? else { return .None }
     .Some(std.path.join(root, DIR))
 }
 
@@ -761,9 +764,14 @@ priv fn is_taken(path: str) -> bool needs { std.sys.Fs } fails { Error } {
 
 priv fn is_missing(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
 
-/// Whether `path` is a regular file, or a link to one.
-priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
-    is_file_behind(std.path.OsPath.from_str(path))
+/// Whether `path` is a regular file, or a link to one. Only a path that is not there is none.
+priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } fails { Error } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch {
+        e => {
+            if e.kind is .NotFound || e.kind is .NotDir { return false }
+            fail Error.io(path, e.kind)
+        }
+    }
 }
 
 priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } {

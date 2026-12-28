@@ -305,7 +305,7 @@ pub fn check_tag(tag: str) fails { Error } {
         && !tag.contains("--")
     for i in 0..tag.len() {
         let b = tag.byte(i)
-        valid = valid && (std.text.is_ascii_lower(b) || is_ascii_digit(b) || b == '-')
+        valid = valid && (std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || b == '-')
     }
     if !valid {
         fail Error.new(.InvalidValue, "invalid tag ${debug_text(tag)}: use words of ASCII lowercase letters (a-z) and ASCII digits (0-9) joined by single hyphens, starting with a letter")
@@ -331,7 +331,7 @@ pub fn debug_text(text: str) -> str {
             quoted.push("\\0")
         } else if is_invisible(c) {
             quoted.push("\\u{")
-            push_lower_hex(mut quoted, c)
+            std.text.push_hex_u64(mut quoted, c.to_u64(), 1)
             quoted.push("}")
         } else {
             quoted.push_scalar(c)
@@ -347,23 +347,9 @@ priv fn is_invisible(c: std.text.Char) -> bool {
     if c >= 0x20 && c < 0x7f { return false }
     // Hangul vowels and trailing consonants take no cell of their own but are letters.
     if (c >= 0x1160 && c <= 0x11ff) || (c >= 0xd7b0 && c <= 0xd7ff) { return false }
-    std.text.char_width(c) == 0 || is_unicode_space(c) || c == 0xad || (c >= 0xe000 && c <= 0xf8ff)
+    std.text.char_width(c) == 0 || std.text.is_whitespace(c) || c == 0xad || (c >= 0xe000 && c <= 0xf8ff)
         || c >= 0xe0000
 }
-
-priv fn push_lower_hex(mut text: str, value: u32) {
-    let digits = "0123456789abcdef"
-    let shift: u32 = 28
-    while shift > 0 && value >> shift == 0 { shift -= 4 }
-    loop {
-        let at = ((value >> shift) & 15).to_u64()
-        text.push(digits[at..at + 1])
-        if shift == 0 { break }
-        shift -= 4
-    }
-}
-
-// Reading
 
 /// Byte offsets in an issue file. The header starts at byte 4.
 @derive(Copy)
@@ -512,8 +498,6 @@ priv fn FieldReader.list(mut r: FieldReader, key: str, convert: str -> Result<st
     }
     .Some(values)
 }
-
-// Writing
 
 priv fn push_field(mut text: str, key: str, value: str) {
     text.push(key)

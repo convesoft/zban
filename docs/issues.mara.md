@@ -204,6 +204,7 @@ files, including those a running write may still need.
 
 Read each issue from one UTF-8 Markdown file with a YAML header. Use the nearest
 `.zban/` and only the `*.md` files directly in it and its `archive/`.
+Stop with `io` when a `.zban/` on the way up cannot be examined.
 Validate the [header](#editing-the-header) on write. Use no database or index.
 
 ---

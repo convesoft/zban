@@ -316,12 +316,8 @@ pub fn Graph.check(graph: Graph, id: str, before: Issue, after: Issue) fails { E
         }
         graph.check_target(reference)?
     }
-    let new_blocker = after.blocked_by.any({ blocker => !known.contains("blocked_by $blocker") })
-    if before.parent == after.parent && !new_blocker { return }
-    // Listing order breaks ties between siblings. Each issue keeps its blocker order.
-    let order = graph.listing()
     check_cycles(graph, id, known, after)?
-    check_blocked_by_ancestor(graph, order, id, before, after)?
+    check_blocked_by_ancestor(graph, id, before, after)?
 }
 
 /// Fails unless `reference` names one readable issue.
@@ -351,8 +347,7 @@ priv fn check_cycles(graph: Graph, id: str, known: Set<str>, after: Issue) fails
 }
 
 /// A shortest path from issue `from` to issue `to` over the edges of `edges_of`, both included,
-/// or nothing without one. The edges of `to` itself cannot be on it. Among several shortest paths
-/// the Rust version may name another one.
+/// or nothing without one. The edges of `to` itself cannot be on it.
 priv fn path_between(graph: Graph, from: str, to: str) -> Vec<str> {
     let reached: Vec<str> = [from.clone()]
     // The index in `reached` from which each ID was reached.
@@ -385,12 +380,13 @@ priv fn path_between(graph: Graph, from: str, to: str) -> Vec<str> {
 
 /// Fails when the request makes an issue blocked by one of its own ancestors: issue `id` itself
 /// through a new blocker or parent, or one of its descendants through a new parent of `id`.
-priv fn check_blocked_by_ancestor(graph: Graph, order: Vec<str>, id: str, before: Issue, after: Issue) fails { Error } {
+priv fn check_blocked_by_ancestor(graph: Graph, id: str, before: Issue, after: Issue) fails { Error } {
     refuse_ancestor(graph, id, id, before, after, before, after)?
     // The ancestors of `id`'s descendants change only with its parent.
     if before.parent == after.parent { return }
     let children: Map<str, Vec<str>> = Map.new()
-    for child in order {
+    // Listing order breaks ties between siblings.
+    for child in graph.listing() {
         if graph.issue(child) is .Some(issue) && issue.parent is .Some(parent) {
             let siblings = children.remove(parent) ?? []
             siblings.push(child.clone())
