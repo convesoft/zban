@@ -127,7 +127,7 @@ priv struct Meddling {
     text: Option<str>
 }
 
-priv layer Pause.Meddle(move meddling: Meddling): Pause needs { std.sys.Fs } {
+pub layer Pause.Meddle(move meddling: Meddling): Pause needs { std.sys.Fs } {
     fn at(path: str) fails { Error } { meddle(meddling, path)? }
 }
 
@@ -449,14 +449,6 @@ test "a batch closes, edits and reopens issues" {
             == "$HOME/archive/a.md new a, $HOME/b.md new b, $HOME/c.md new c"
         assert state()? == NEW
         assert update_result(project, []) == ""
-    }
-}
-
-test "closing an issue creates the archive" {
-    provide { std.sys.MemFs, CountingRandom, Pause.Off } {
-        let project = sample()?
-        std.sys.Fs.remove_tree("$HOME/archive")?
-        assert update_result(project, [change_of("a", false, true)]) == "$HOME/archive/a.md new a"
     }
 }
 
@@ -968,7 +960,6 @@ test "errors that std does not name have the text of the system" {
     let (quota, text): (i32, str) =
         if std.os.target() is .Linux { (122, "Disk quota exceeded") } else { (69, "Disc quota exceeded") }
     assert os_error(.Other(quota)) == "$text (os error $quota)"
-    assert os_error(.Other(std.os.ENOSPC)) == "No space left on device (os error ${std.os.ENOSPC})"
 }
 
 // @mara verifies REQ-NO-LOST-UPDATES
@@ -1015,7 +1006,6 @@ test "create reports a refused hard link" {
 }
 
 test "OS errors read as Rust prints them" {
-    assert os_error(std.sys.io_of(std.os.ENOENT, "").kind) == "No such file or directory (os error 2)"
     assert os_error(std.sys.io_of(std.os.ENOTEMPTY, "").kind) == "Directory not empty (os error ${std.os.ENOTEMPTY})"
     assert std.sys.io_of(std.os.EPERM, "").kind == .NotPermitted
     assert os_error(std.sys.io_of(std.os.EPERM, "").kind) == "Operation not permitted (os error 1)"

@@ -3,8 +3,9 @@
 //
 //   node scripts/verify-guards.mjs [PATTERN]      only guards whose description matches PATTERN
 //
-// Prints one line for each guard and exits with 1 when the tests miss one. Takes about 10 s a guard, so
-// run two halves at once, such as '^(stage|create)' and '^(?!stage|create)'.
+// Prints one line for each guard and exits with 1 when the tests miss one. All of them take about 21 min
+// in one call, or 8 min in three at once, such as '^(load|stage|update|lock)', '^(move|create)' and
+// '^(?!load|stage|update|lock|move|create)'.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -61,7 +62,7 @@ const GUARDS = [
   ['init: only an empty directory is removed', 'let _ = try Removal.empty_dir(dir)\n', 'let _ = try std.sys.Fs.remove_tree(dir)\n'],
   ['init: the configuration is synced', 'sync_after([project.dir()], "wrote $path")?', ''],
   ['init: the project directory is synced', 'sync_after([project.root.clone()], "created $dir")?', ''],
-  ['init: an invalid prefix is refused first', 'if !is_valid_prefix(prefix) {', 'if false {'],
+  ['init: an invalid prefix is refused first', 'if !is_prefix(prefix) {', 'if false {'],
   ['removal: a file, never a directory', 'std.os.unlink_bytes(path.view_of())?', 'if (try std.os.unlink_bytes(path.view_of())).is_err() { std.os.rmdir_bytes(path.view_of())? }'],
   ['removal: a directory, never a file', 'std.os.rmdir(path)?', 'if (try std.os.rmdir(path)).is_err() { std.os.unlink(path)? }'],
   ['init: a file in the place of the directory stays', 'let _ = try Removal.empty_dir(dir)\n', 'let _ = try std.sys.Fs.remove(dir)\n'],

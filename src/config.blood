@@ -67,7 +67,7 @@ pub fn Config.parse(text: str) -> Config fails { ConfigError } {
     }
     match prefix {
         .Some(.Text(value)) => {
-            if !is_valid_prefix(value) {
+            if !is_prefix(value) {
                 fail ConfigError { message: invalid_prefix(value) }
             }
             Config { prefix: value.clone() }
@@ -82,25 +82,9 @@ pub fn Config.render(config: Config) -> str {
     "format_version = $FORMAT_VERSION\nprefix = \"${config.prefix}\"\n"
 }
 
-priv fn is_valid_prefix(value: str) -> bool {
-    if value.is_empty() || value.len() > PREFIX_MAX_LEN { return false }
-    for i in 0..value.len() {
-        let b = value.byte(i)
-        let letter = b >= 'a' && b <= 'z'
-        if !letter && (i == 0 || !is_digit_byte(b)) { return false }
-    }
-    true
-}
-
-/// The message for a prefix that `is_valid_prefix` refuses.
+/// The message for a prefix that `is_prefix` refuses.
 priv fn invalid_prefix(value: str) -> str {
     "invalid prefix ${debug_text(value)}: use 1-$PREFIX_MAX_LEN lowercase ASCII letters or digits, starting with a letter"
-}
-
-priv fn is_digit_byte(b: u8) -> bool { b >= '0' && b <= '9' }
-
-priv fn is_key_byte(b: u8) -> bool {
-    is_digit_byte(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '-'
 }
 
 priv fn skip_space(text: str, from: u64) -> u64 {
@@ -128,7 +112,7 @@ priv fn config_line(raw: str) -> Option<ConfigEntry> fails { ConfigError } {
         key = quoted.text.clone()
         at = quoted.end
     } else {
-        let end = std.text.skip_bytes(line, at) { b => is_key_byte(b) }
+        let end = std.text.skip_bytes(line, at) { b => std.text.is_ascii_alnum(b) || b == '_' || b == '-' }
         if end == at { fail ConfigError { message: "expected a key" } }
         key = line[at..end].clone()
         at = end
@@ -181,10 +165,10 @@ priv fn config_integer(token: str) -> Option<i64> {
     let signed = token.starts_with("+") || token.starts_with("-")
     let digits: str = if signed { token[1..].clone() } else { token.clone() }
     let n = digits.len()
-    if n == 0 || !is_digit_byte(digits.byte(0)) || !is_digit_byte(digits.byte(n - 1)) { return .None }
+    if n == 0 || !std.text.is_ascii_digit(digits.byte(0)) || !std.text.is_ascii_digit(digits.byte(n - 1)) { return .None }
     if digits.contains("__") || (n > 1 && digits.byte(0) == '0') { return .None }
     for i in 0..n {
-        if !is_digit_byte(digits.byte(i)) && digits.byte(i) != '_' { return .None }
+        if !std.text.is_ascii_digit(digits.byte(i)) && digits.byte(i) != '_' { return .None }
     }
     let plain = digits.replace("_", "")
     let text: str = if token.starts_with("-") { "-$plain" } else { plain }
