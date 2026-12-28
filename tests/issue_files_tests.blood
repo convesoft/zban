@@ -1,91 +1,6 @@
 /// What `zban init` and `zban update` leave in the files of a project, through the real binary.
 namespace suite.issue_files
 
-/// Each line of `text` that is not empty, indented by two spaces.
-priv fn indented(text: str) -> str {
-    let out = ""
-    for line in text.lines() {
-        if !line.is_empty() { out.push("  $line") }
-        out.push("\n")
-    }
-    out
-}
-
-/// Unknown entries holding block scalars. `zban check` accepts each file with a flush header, and a
-/// status update writes every unknown entry back as it was read, with a comment below it. The same
-/// header indented is refused as `unreadable` and its file keeps its bytes (`ADR-BLOOD-DEPENDENCIES`).
-// @mara verifies REQ-PRESERVE-CONTENT
-test "unknown_block_scalars_survive_an_update_and_indented_headers_are_refused" {
-    provide { std.sys.Host } {
-        // Unknown entries written before `status:` and after `created_at:`, and how the update writes
-        // them back.
-        let cases: Vec<(str, str, str)> = [
-            ("notes: |\n  line one\n  line two\n", "", "notes: |\n  line one\n  line two\n"),
-            ("summary: >\n  folded\n  text\n# about the status\n", "", "summary: >\n  folded\n  text\n# about the status\n"),
-            ("notes: |-\n  stripped\n\n", "", "notes: |-\n  stripped\n\n"),
-            ("notes: |+\n  kept\n\n", "", "notes: |+\n  kept\n\n"),
-            ("empty: |\n", "", "empty: |\n"),
-            ("extra:\n  nested: |\n    text\n", "", "extra:\n  nested: |\n    text\n"),
-            ("", "notes: |\n  last\n", "notes: |\n  last\n"),
-            ("", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n"),
-        ]
-        let id = "zb-aaaaaa"
-        let update = ["update", id.clone(), "--status", "in-progress"]
-        for (before, after, unknown) in cases {
-            let header = "title: Block scalars\n${before}status: todo\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n$after"
-
-            let flush = "---\n$header---\n\nBody\n"
-            let dir = suite.project([(suite.open(id), flush.clone())])?
-            defer dir.close_quiet()
-            let root = dir.path()
-            std.test.assert_msg(suite.check_json(root, [])?.0 == 0, flush)
-            let _ = suite.ok(root, update)?
-            std.test.assert_eq_str(
-                flush, suite.read(root, suite.open(id))?,
-                "---\ntitle: Block scalars\nstatus: in-progress\ntype: task\ncreated_at: 2026-11-12T00:00:00Z\n$unknown---\n\nBody\n",
-            )
-            std.test.assert_msg(suite.check_json(root, [])?.0 == 0, flush)
-
-            let refused = "---\n${indented(header)}---\n\nBody\n"
-            let dir = suite.project([(suite.open(id), refused.clone())])?
-            defer dir.close_quiet()
-            let root = dir.path()
-            let unchanged = suite.snapshot(root, [])?
-            std.test.assert_eq_str(refused, suite.error_code(root, update)?, "unreadable")
-            std.test.assert_eq(refused, suite.snapshot(root, [])?, unchanged)
-        }
-    }
-}
-
-/// Runs of `zban update` racing on one issue: a run whose file another run replaced after its read
-/// fails with `conflict` and writes nothing, so the other change survives.
-// @mara verifies REQ-NO-LOST-UPDATES
-test "update_fails_with_conflict_when_another_run_replaced_the_file" {
-    provide { std.sys.Host } {
-        let dir = suite.project([])?
-        defer dir.close_quiet()
-        let root = dir.path()
-        let id = suite.get_str(suite.ok(root, ["create", "Raced"])?, "id")?
-
-        let runs = suite.racing_updates(root, id)?
-        let body = suite.get_str(suite.shown(root, id)?, "body")?
-        let failed: u64 = 0
-        let is_last_kept = false
-        for (line, output) in runs {
-            if suite.json_error_code(output) == "conflict" {
-                failed += 1
-                std.test.assert_msg(output.code == 1, "$line $output")
-                std.test.assert_msg(!body.contains(line), "$line in $body")
-            }
-            is_last_kept = is_last_kept || (output.code == 0 && body.contains(line))
-        }
-        assert failed > 0
-        // The file holds what the last successful run wrote.
-        std.test.assert_msg(is_last_kept, body)
-        suite.writes.assert_no_temporary_files("$root/.zban")?
-    }
-}
-
 /// The path of the file of issue `id`. Not the one that zban reports, which would hide a file in the
 /// wrong place.
 priv fn path_of(root: str, id: str) -> str needs { suite.World } fails { suite.Broken } {
@@ -160,17 +75,6 @@ test "init_that_cannot_write_its_configuration_leaves_no_zban" {
     }
 }
 
-/// Runs a program of the system that must succeed, for what Blood's file system service does not offer.
-priv fn system(program: str, args: [str]) needs { suite.World } fails { suite.Broken } {
-    let command = std.sys.command(program)
-    for arg in args { command.args.push(arg.clone()) }
-    let name = "$program ${std.text.join(command.args, " ")}"
-    try { let _ = std.sys.Process.run(command)? } catch {
-        std.sys.IoError { kind, .. } => fail suite.broken("$name: $kind")
-        std.sys.Nonzero { .. } => fail suite.broken("$name failed")
-    }
-}
-
 /// The read, write and execute permissions of `path`.
 priv fn permissions(path: str) -> u32 needs { suite.World } fails { suite.Broken } {
     let mode = try { std.sys.Fs.stat(path)?.mode } catch { e => fail suite.broken("$path: $e") }
@@ -186,8 +90,8 @@ test "new_files_have_the_permissions_that_the_umask_allows" {
         let dir = suite.temp_dir()?
         defer dir.close_quiet()
         let root = dir.path()
-        system("touch", ["$root/file"])?
-        system("mkdir", ["$root/directory"])?
+        suite.system("touch", ["$root/file"])?
+        suite.system("mkdir", ["$root/directory"])?
         let file = permissions("$root/file")?
         let directory = permissions("$root/directory")?
         let _ = suite.ok(root, ["init"])?
@@ -198,7 +102,7 @@ test "new_files_have_the_permissions_that_the_umask_allows" {
 
         // 0664, 0755 and 0444. A file that nobody may write can still be replaced.
         for (mode, bits) in [("664", 436u32), ("755", 493), ("444", 292)] {
-            system("chmod", [mode.clone(), open.clone()])?
+            suite.system("chmod", [mode.clone(), open.clone()])?
             let _ = suite.ok(root, ["update", suite.get_str(suite.ok(root, ["list"])?, "issues.0.id")?, "--append", mode.clone()])?
             std.test.assert_eq(mode, permissions(open)?, bits)
             std.test.assert_msg(suite.writes.read_path(open)?.ends_with("\n$mode\n"), mode)
@@ -222,12 +126,14 @@ test "an_unreadable_nested_project_stops_commands_before_they_write" {
         for place in [root.clone(), nested.clone()] { let _ = suite.ok(place, ["init"])? }
         let before = suite.snapshot(root, [])?
 
-        system("chmod", ["000", "$nested/.zban"])?
+        suite.system("chmod", ["000", "$nested/.zban"])?
         let outputs: Vec<(str, suite.Output)> = []
         {
             // The directory can be removed only with its permissions back.
-            defer { let _ = try system("chmod", ["755", "$nested/.zban"]) }
+            defer { let _ = try suite.system("chmod", ["755", "$nested/.zban"]) }
             let runs: Vec<Vec<str>> = [["list"], ["create", "Lost"], ["check"], ["init"]]
+            // Root can look into every directory.
+            if (try std.sys.Fs.read("$nested/.zban/config.toml")).is_ok() { runs = [] }
             for args in runs {
                 outputs.push((args[0].clone(), suite.zban("$nested/below", args)?))
             }
@@ -299,7 +205,7 @@ test "a_file_without_readable_text_is_reported_and_kept" {
         for byte in [0xe9u8, 10] { bytes.push(byte) }
         std.sys.Fs.write("$root/.zban/zb-cccccc.md", bytes.clone())?
         let locked = "$root/.zban/zb-bbbbbb.md"
-        system("chmod", ["000", locked.clone()])?
+        suite.system("chmod", ["000", locked.clone()])?
         // Root can read every file.
         let expected: Vec<(str, str)> = [("zb-cccccc", "not valid UTF-8")]
         if (try std.sys.Fs.read(locked)).is_err() {

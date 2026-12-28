@@ -14,7 +14,7 @@ Replace the Rust `zban` with a Blood binary that behaves the same, on the four c
 
 - The installed Rust `zban` stays in use until the last step.
 - `pnpm run verify:cli` runs from the start for each command that a step ports, on the native binary and on the static Linux binary.
-- Each step also ports the matching tests of `.audit/rust-only-tests.md` or records why one is not needed. `verify:cli` and the executable tests alone let a broken version pass.
+- Each step also ports the matching tests of the list of Rust-only tests (removed when the port was finished, see `git show aa025ba:.audit/rust-only-tests.md`) or records why one is not needed. `verify:cli` and the executable tests alone let a broken version pass.
 - Another agent reviews each step. The port of `src/store.rs` gets the stricter review.
 
 ## Steps, in order

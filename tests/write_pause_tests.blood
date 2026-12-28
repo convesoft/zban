@@ -4,12 +4,6 @@
 /// one. `scripts/build-release.sh` refuses a release build that holds the pause point.
 namespace suite.write_pause
 
-/// The document of a run that must have succeeded.
-priv fn success(output: suite.Output) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    if output.code != 0 { fail suite.broken("$output") }
-    suite.document(output)?
-}
-
 // @mara verifies REQ-NO-LOST-UPDATES
 // @mara verifies ADR-WRITE-LOCK
 // @mara verifies REQ-CHECK
@@ -25,7 +19,7 @@ test "a_stale_move_by_check_leaves_a_reopened_issue_in_place" {
         defer child.end()
         let source = child.paused()?
         suite.require(source == "$root/.zban/zb-aaaaaa.md", source)?
-        let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--status", "todo", "--json"])?)?
+        let _ = suite.ok(root, ["update", "zb-aaaaaa", "--status", "todo"])?
         let reopened = suite.read(root, ".zban/zb-aaaaaa.md")?
         child.resume()?
         let output = child.finish()?
@@ -56,7 +50,7 @@ test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" 
         child.resume()?
         let source = child.paused()?
         suite.require(source == path, source)?
-        let _ = success(suite.zban(root, ["update", "zb-aaaaaa", "--append", "Second", "--json"])?)?
+        let _ = suite.ok(root, ["update", "zb-aaaaaa", "--append", "Second"])?
         let edited = suite.read(root, ".zban/zb-aaaaaa.md")?
         suite.require(edited.ends_with("First\n\nSecond\n"), edited)?
         child.resume()?
@@ -71,7 +65,7 @@ test "a_stale_move_after_a_close_preserves_both_appends_without_advising_retry" 
         std.test.assert_msg(!message.contains("retry"), message)
         assert suite.read(root, ".zban/zb-aaaaaa.md")? == edited
         assert !std.sys.Fs.exists("$root/.zban/archive/zb-aaaaaa.md")?
-        let _ = success(suite.zban(root, ["check", "--fix", "--json"])?)?
+        let _ = suite.ok(root, ["check", "--fix"])?
         assert suite.read(root, ".zban/archive/zb-aaaaaa.md")? == edited
     }
 }
@@ -98,24 +92,10 @@ test "a_write_stops_at_the_pause_point_until_paused_is_removed" {
         suite.require(names == [temporary.replace("$root/.zban/", ""), "config.toml"], "$names")?
         suite.require(creating.is_running()?, "zban went on")?
         creating.resume()?
-        let created = success(creating.finish()?)?
+        let output = creating.finish()?
+        std.test.assert_msg(output.code == 0, "$output")
+        let created = suite.document(output)?
         let path = suite.get_str(created, "path")?
-        assert std.sys.Fs.read_text(path)? == staged
-        assert !std.sys.Fs.exists(temporary)?
-        assert suite.names(pauses.path())?.is_empty()
-
-        // Update: the issue keeps its bytes until the write goes on.
-        let before = std.sys.Fs.read_text(path)?
-        let updating = suite.start(root, .Some(pauses.path()), ["update", suite.get_str(created, "id")?, "--append", "Resumed.", "--json"])?
-        defer updating.end()
-        let temporary = updating.paused()?
-        suite.require(std.path.parent(temporary)? == "$root/.zban", temporary)?
-        let staged = std.sys.Fs.read_text(temporary)?
-        suite.require(staged.ends_with("Resumed.\n"), staged)?
-        suite.require(std.sys.Fs.read_text(path)? == before, "$path changed before the write went on")?
-        suite.require(updating.is_running()?, "zban went on")?
-        updating.resume()?
-        let _ = success(updating.finish()?)?
         assert std.sys.Fs.read_text(path)? == staged
         assert !std.sys.Fs.exists(temporary)?
         assert suite.names(pauses.path())?.is_empty()

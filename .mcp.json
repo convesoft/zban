@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "mara": {
+      "command": "mara",
+      "args": ["mcp"]
+    },
     "zban": {
       "command": "zban",
       "args": ["mcp"]

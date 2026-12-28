@@ -76,7 +76,7 @@ pub fn run_json(dir: str, args: [str]) -> (i64, std.json.Value) needs { World } 
 /// Runs a command that must succeed, and returns its JSON document.
 pub fn ok(dir: str, args: [str]) -> std.json.Value needs { World } fails { Broken } {
     let (code, value) = run_json(dir, args)?
-    if code != 0 { fail broken("exit status $code: $value") }
+    if code != 0 { fail broken("zban ${std.text.join([arg.clone() for arg in args], " ")}: exit status $code: $value") }
     value
 }
 
@@ -120,6 +120,15 @@ pub fn ids(value: std.json.Value) -> Vec<str> needs { World } fails { Broken } {
     let found: Vec<str> = []
     for i in 0..issues.len() { found.push(get_str(issues, "$i.id")?) }
     found
+}
+
+/// The issue `id` in a `list` or `show` document.
+pub fn issue_of(document: std.json.Value, id: str) -> std.json.Value needs { World } fails { Broken } {
+    let issues = get_list(document, "issues")?
+    for i in 0..issues.len() {
+        if get_str(issues, "$i.id")? == id { return get(issues, "$i")? }
+    }
+    fail broken("no $id in $document")
 }
 
 /// The IDs that `list` with `args` prints.
