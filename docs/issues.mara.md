@@ -254,8 +254,8 @@ another. Creation must reject a taken name. See
 
 Before moving or deleting an issue, compare its bytes with those last read or
 written. Leave a changed file in place. A stale deletion fails with `conflict`.
-If the source of a move changed or vanished and the destination is free,
-`check --fix` reports `conflict`.
+If the source of a move changed or vanished, `check --fix` goes on with the next file
+and reports what is on disk afterwards.
 
 ---
 

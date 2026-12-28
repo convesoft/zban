@@ -34,8 +34,7 @@ pub fn Checked.has_errors(checked: Checked) -> bool {
 ///
 /// With `fix`, each misplaced file first moves into the directory that its status requires, unless
 /// that name is taken or the file is a relative link, and each leftover temporary file is deleted.
-/// The project is then read again, because a move can break a link to the moved file, and the findings
-/// are those of the second read.
+/// The findings are those of a new check afterwards, because a move can break a link to the moved file.
 // @mara implements REQ-CHECK
 pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock, Pause, Removal } fails { Error } {
     let root = find_root(start)?
@@ -46,7 +45,7 @@ pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock
                 let Loaded { issues, temporary, .. } = move loaded
                 place_all(project, read_files(project.prefix, issues))?
                 for path in temporary { delete_temporary(path)? }
-                loaded = project.load()?
+                return check(root, false)?
             }
             Checked { findings: findings(project, move loaded) }
         }

@@ -21,7 +21,7 @@ An issue file can be a symbolic link to another issue file, such as `.zban/zb-aa
 Decision: report the link (`ADR-REPORT-BROKEN-LINKS`, `REQ-CHECK`).
 
 - `check` reports a link that leads nowhere as `unparseable`, only when its name is an issue ID. Lock files of Emacs, such as `.#zb-aaaaaa.md`, stay silent.
-- `check --fix` reads the project again after its repairs and reports what is on disk, because its own moves can break links. A file that changed or vanished since the first read no longer ends the run with `conflict`. The second read reports its state.
+- `check --fix` runs a new check after its repairs and reports what is on disk, because its own moves can break links. A file that changed or vanished since the first read no longer ends the run with `conflict` (`REQ-NO-LOST-UPDATES`). The new check reports its state, by the configuration that is there then.
 - `list`, `show` and `update` behave as before. The user guide and the error table say so.
 
 Ruled out:
@@ -32,4 +32,4 @@ Ruled out:
 - A warning in `list`: `check` is the place for the integrity of the project.
 - A new code word, command or option: `unparseable` already means that an issue file cannot be read.
 
-Checks run: `dev checks` passed (301 test results, 34 contracts). The three new tests and the changed outcomes in `a_linked_issue_is_read_and_a_directory_is_not` and `a_stale_move_by_check_leaves_a_reopened_issue_in_place` failed on the old code. The latter expected the `conflict` that this change removes, and still checks that no update is lost. `dev verify guards` caught all 48 guards in three parts. macOS is untested.
+Checks run: `dev checks` passed (302 test results, 34 contracts). The three new tests of links and vanished files and the changed outcomes in `a_linked_issue_is_read_and_a_directory_is_not` and `a_stale_move_by_check_leaves_a_reopened_issue_in_place` failed on the old code. The latter expected the `conflict` that this change removes, and still checks that no update is lost. `dev verify guards` caught all 48 guards in three parts. macOS is untested.

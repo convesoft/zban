@@ -246,6 +246,29 @@ test "fix_goes_on_after_a_file_that_vanished_since_it_was_read" {
     }
 }
 
+/// Another program changes the ID prefix while a repair runs. The findings are those of the new prefix,
+/// as in the next check.
+// @mara verifies REQ-CHECK
+@tag("pause")
+test "fix_reports_by_the_configuration_that_is_there_afterwards" {
+    provide { std.sys.Host } {
+        let dir = suite.project([(suite.open("zb-aaaaaa"), suite.issue("Closed", "done", "task", "", 1, ""))])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let pauses = suite.temp_dir()?
+        defer pauses.close_quiet()
+        let fixer = suite.start(root, .Some(pauses.path()), ["check", "--fix", "--json"])?
+        defer fixer.end()
+        let _ = fixer.paused()?
+        suite.write_files(root, [(".zban/config.toml", suite.CONFIG.replace("zb", "xy"))])?
+        fixer.resume()?
+        let output = fixer.finish()?
+        let expected: Vec<(str, str, str)> = [("$root/${suite.archived("zb-aaaaaa")}", "error", "invalid_filename")]
+        std.test.assert_eq("the findings", summary(suite.document(output)?)?, expected)
+        assert_check(root, [], 1, suite.document(output)?)?
+    }
+}
+
 // @mara verifies REQ-CHECK
 @tag("pause")
 test "check_reports_and_fix_deletes_exactly_what_interrupted_writes_leave" {
