@@ -425,6 +425,49 @@ test "a_misplaced_file_whose_target_is_taken_stays_and_is_reported" {
     }
 }
 
+/// An archive that cannot be entered is not a taken name. A name that is taken still reads as one.
+// @mara verifies REQ-CHECK
+test "a_misplaced_file_names_why_it_cannot_move" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            (".zban/zb-aaaaaa.md", issue("done", "")),
+            (".zban/archive/zb-bbbbbb.md", issue("done", "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let archive = "$root/.zban/archive"
+        let place = ".zban/zb-aaaaaa.md: error: the status done belongs in .zban/archive/, but"
+        let before = suite.snapshot(root, [])?
+
+        suite.system("chmod", ["600", archive.clone()])?
+        let outputs: Vec<suite.Output> = []
+        {
+            // The directory can be removed only with its permissions back.
+            defer { let _ = try suite.system("chmod", ["755", archive.clone()]) }
+            // Root can enter every directory.
+            if (try std.sys.Fs.read("$archive/zb-bbbbbb.md")).is_err() {
+                outputs.push(suite.zban(root, ["check"])?)
+                outputs.push(suite.zban(root, ["check", "--fix"])?)
+            }
+        }
+        if outputs.len() == 2 {
+            let (checked, fixed) = (outputs[0].clone(), outputs[1].clone())
+            std.test.assert_msg(checked.code == 1, "$checked")
+            std.test.assert_msg(checked.stdout.contains("$place $archive/zb-aaaaaa.md: Permission denied (os error 13) [misplaced]\n"), "$checked")
+            std.test.assert_msg(!checked.stdout.contains("already exists"), "$checked")
+            std.test.assert_msg(fixed.code == 1, "$fixed")
+            std.test.assert_msg(fixed.stderr.contains("$archive/zb-aaaaaa.md: Permission denied"), "$fixed")
+            std.test.assert_msg(fixed.stderr.contains("[io]"), "$fixed")
+        }
+        assert suite.snapshot(root, [])? == before
+
+        suite.write_files(root, [(".zban/archive/zb-aaaaaa.md", issue("done", ""))])?
+        let taken = suite.zban(root, ["check"])?
+        std.test.assert_msg(taken.code == 1, "$taken")
+        std.test.assert_msg(taken.stdout.contains("$place a file with this name already exists there [misplaced]\n"), "$taken")
+    }
+}
+
 /// A relative link would lead nowhere from the other directory, and the issue would be gone.
 // @mara verifies REQ-CHECK
 test "a_misplaced_relative_link_stays_and_is_reported_and_an_absolute_one_moves" {
