@@ -57,6 +57,13 @@ test "values may take every form of YAML" {
     assert parse_header("tags: ['a, b', # why\n  c]\n", 2)?[0].value == .Sequence(items)
 }
 
+// @mara verifies REQ-ONE-FILE
+test "a list may stand in the first column with a tab after each dash" {
+    let entries = parse_header("tags:\n-\ta\n-\tb\nstatus: todo\n", 2)?
+    let items: Vec<Node> = [.Scalar("a"), .Scalar("b")]
+    assert entries.len() == 2 && entries[0].value == .Sequence(items) && entries[0].text == "tags:\n-\ta\n-\tb\n"
+}
+
 priv fn header_message(text: str) -> str {
     try {
         parse_header(text, 2)?
