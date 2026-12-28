@@ -15,8 +15,8 @@ run = "scripts/blood build"
 weight = "light"
 
 # dev runs steps side by side unless one needs the other. `check`, `test` and `verify contracts` write
-# the same Blood stores, and Blood stops a check when a test starts on its store. The last two also
-# write src/out/zban-debug. So each needs the one before it.
+# the same Blood stores, and Blood stops a check when a test starts on its store. So the other two need
+# `check`. Both run every test and write src/out/zban-debug, so no task may need both.
 [task.test]
 run = "scripts/test.sh"
 needs = ["check"]
@@ -31,7 +31,7 @@ run = "pnpm run check:assumptions"
 
 [task.verify.variant.contracts]
 run = "pnpm run verify:contracts"
-needs = ["test"]
+needs = ["check"]
 weight = "light"
 
 [task.verify.variant.guards]
@@ -42,11 +42,11 @@ run = "pnpm run benchmark:cli"
 weight = "exclusive"
 
 # What must pass before a change is done. The assumptions only read, so they run beside the others.
+# `verify contracts` runs every test, so `test` is not in the list.
 [task.checks]
 needs = [
   "check",
   { task = "check", variant = "assumptions" },
-  "test",
   { task = "verify", variant = "contracts" },
 ]
 
