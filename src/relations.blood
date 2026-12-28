@@ -224,7 +224,7 @@ pub fn Graph.open_children(graph: Graph, id: str) -> Vec<str> {
     children
 }
 
-/// The state `state` that a request gives issue `id`.
+/// The parent that a request gives issue `id`.
 priv struct Edited {
     id: str
     parent: Option<str>

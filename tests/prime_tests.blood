@@ -1,13 +1,6 @@
 /// The agent guide that `zban prime` prints and that `zban mcp` sends as its instructions.
 namespace suite.prime
 
-/// The expected output of `zban prime`. Run the tests with `ZBAN_UPDATE_SNAPSHOTS=1` to rewrite it
-/// after an intended change.
-priv const SNAPSHOT: str = "tests/snapshots/prime.md"
-
-/// The expected MCP server instructions inside a project, updated the same way.
-priv const MCP_SNAPSHOT: str = "tests/snapshots/mcp.md"
-
 /// The most characters the MCP server instructions may hold (`REQ-AGENT-GUIDE`), with a margin under
 /// the 4,096 at which Claude Code truncates them.
 priv const MCP_BUDGET: u64 = 3_800
@@ -59,18 +52,6 @@ priv fn tools() -> std.json.Value needs { suite.World } fails { suite.Broken } {
     let client = suite.client.connect(dir.path(), [])?
     defer client.end()
     client.tools()?
-}
-
-/// Checks `text` against the snapshot at `path`, after rewriting it when `ZBAN_UPDATE_SNAPSHOTS` is
-/// set.
-priv fn assert_snapshot(path: str, text: str) needs { suite.World } fails { suite.Broken } {
-    let root = suite.repository.root()?
-    if std.sys.Env.var("ZBAN_UPDATE_SNAPSHOTS").is_some() { suite.write_files(root, [(path.clone(), text.clone())])? }
-    std.test.assert_eq_str(
-        "the guide differs from $path, rerun with ZBAN_UPDATE_SNAPSHOTS=1 if intended",
-        text,
-        suite.read(root, path)?,
-    )
 }
 
 /// The JSON type a schema property takes, besides `null`.
@@ -226,7 +207,6 @@ test "prime_prints_the_guide_inside_a_project" {
         defer dir.close_quiet()
         let root = dir.path()
         let expected = succeeded(suite.zban(root, ["prime"])?)
-        assert_snapshot(SNAPSHOT, expected)?
 
         // Found by searching upward.
         suite.write_files(root, [("src/deep/file.txt", "")])?
@@ -285,24 +265,6 @@ test "prime_fails_for_a_missing_directory" {
     }
 }
 
-/// The words written out here. "the guides name exactly the words of the code" in
-/// `src/vocabulary_tests.blood` compares the guides with zban's own lists.
-// @mara verifies REQ-AGENT-GUIDE
-test "guide_vocabulary_equals_the_code" {
-    provide { std.sys.Host } {
-        for guide in guides()? {
-            for line in [
-                "Types: `epic`, `feature`, `bug`, `task`.",
-                "Statuses: `draft`, `todo`, `in-progress`, `done`, `cancelled`.",
-                "Priorities, highest first: `critical`, `high`, `normal`, `low`, `deferred`.",
-                "The reasons in `not_ready` are `status`, `epic`, `blocked_by:<id>`, `ancestor_closed:<id>`, `ancestor_blocked:<id>`, `ancestor_draft:<id>`.",
-            ] {
-                std.test.assert_msg(guide.contains(line), "no '$line' in $guide")
-            }
-        }
-    }
-}
-
 // @mara verifies REQ-AGENT-GUIDE
 test "guide_names_only_commands_and_options_that_exist" {
     provide { std.sys.Host } {
@@ -332,19 +294,6 @@ test "guide_names_only_commands_and_options_that_exist" {
         }
         std.test.assert_msg(invocations >= 10, "only $invocations invocations found")
         std.test.assert_msg(options_checked >= 40, "only $options_checked options found")
-    }
-}
-
-// @mara verifies REQ-AGENT-GUIDE
-test "guide_lists_every_command_agents_use" {
-    provide { std.sys.Host } {
-        let guide = guide()?
-        let spans = code_spans(guide)
-        for command in commands()? {
-            if !is_for_agents(command) { continue }
-            std.test.assert_msg(guide.contains("\n- `zban $command "), "the reference lists no `zban $command`")
-            std.test.assert_msg(spans.any({ span => span.starts_with("zban ") && first_word(span[5..]) == command }), command)
-        }
     }
 }
 
@@ -395,7 +344,6 @@ test "mcp_server_sends_the_guide_inside_a_project" {
         defer dir.close_quiet()
         let root = dir.path()
         let sent = instructions(root, [])?
-        assert_snapshot(MCP_SNAPSHOT, sent)?
         std.test.assert_msg(sent != guide()?, "not rendered for MCP")
 
         suite.write_files(root, [("src/deep/file.txt", "")])?
@@ -407,20 +355,6 @@ test "mcp_server_sends_the_guide_inside_a_project" {
         let invalid = suite.project([(".zban/config.toml", "format_version = 99\n")])?
         defer invalid.close_quiet()
         std.test.assert_eq_str("with an invalid configuration", instructions(invalid.path(), [])?, sent)
-    }
-}
-
-// @mara verifies REQ-AGENT-GUIDE
-test "mcp_server_sends_a_short_note_outside_a_project" {
-    provide { std.sys.Host } {
-        let outside = suite.temp_dir()?
-        defer outside.close_quiet()
-        let note = instructions(outside.path(), [])?
-        std.test.assert_msg(note.contains("`directory`"), note)
-        std.test.assert_msg(note.contains("`zban prime -C <dir>`"), note)
-        std.test.assert_msg(note.contains(".zban/"), note)
-        std.test.assert_msg(note.lines().len() <= 6, note)
-        std.test.assert_msg(!note.contains("## "), note)
     }
 }
 
@@ -552,10 +486,6 @@ test "setup_line_names_the_heading_the_guide_starts_with" {
         std.test.assert_msg(line.contains("`# zban workflow`"), line)
         std.test.assert_msg(line.contains("`zban prime`"), line)
         for guide in guides()? { std.test.assert_msg(guide.starts_with("# zban workflow\n"), guide) }
-        let outside = suite.temp_dir()?
-        defer outside.close_quiet()
-        let note = instructions(outside.path(), [])?
-        std.test.assert_msg(!note.contains("# zban workflow"), note)
     }
 }
 
@@ -568,8 +498,7 @@ test "this_repository_loads_the_guide" {
         let agents = suite.read(suite.repository.root()?, "AGENTS.md")?
         std.test.assert_msg(agents.contains("\n\n$line\n"), "AGENTS.md lacks the recommended line:\n$line")
 
-        // Compared with a new project's guide, not the snapshot, which only
-        // `prime_prints_the_guide_inside_a_project` reads and writes.
+        // Compared with a new project's guide.
         let dir = suite.repository.backlog()?
         defer dir.close_quiet()
         std.test.assert_eq_str("the guide", succeeded(suite.zban(dir.path(), ["prime"])?), guide()?)

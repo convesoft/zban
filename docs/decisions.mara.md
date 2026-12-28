@@ -441,7 +441,7 @@ Refuse a project whose path is not valid UTF-8 with a clear error, because Blood
 
 Read the values of issue headers with `yaml`. zban itself only splits the header at the lines that start a top-level key, because it keeps the lines of unknown keys as written (REQ-PRESERVE-CONTENT) and `yaml` gives no positions. The keys that `yaml` finds must be the keys at these lines, in the same order, and nothing but blank lines and comments may come before the first one, so that no text of an unknown key can hide another key or be lost. A header with quoted or indented keys or in braces is therefore refused, and so is a carriage return within a line, which YAML takes for the end of the line. Anchors, aliases and tags are refused because unknown keys move to the end on a rewrite, and a byte order mark because `yaml` lets it pass. Before the Rust version left the repository, about 40,000 generated headers were compared with it: whatever zban read was the same issue. zban writes headers itself, in the form of the Rust version, and asks `yaml` whether a value may stay without quotes, except that it quotes every hexadecimal and octal integer, because `yaml` takes those beyond 64 bits for text.
 
-Read the tasks (REQ-CLOSE-CHECKLIST) and headings (REQ-HANDOFF) of a body with `md`, so that zban counts what GitHub shows. The body itself stays opaque text: `md` only gives positions, and zban never writes Markdown from its result. `md` 0.0.24 misses a task nested in a list item that holds nothing but a link definition (`- [a]: b`). Accepted, because no issue has one.
+Read the tasks (REQ-CLOSE-CHECKLIST) and headings (REQ-HANDOFF) of a body with `md`, so that zban counts what GitHub shows. The body itself stays opaque text: `md` only gives positions, and zban never writes Markdown from its result.
 
 Rejected: a scanner of our own for fences and list items, which 2.0.0-rc.1 had. It read lines instead of Markdown, so it had to count tasks in doubt, and it was about 110 lines longer.
 
@@ -618,7 +618,7 @@ case and a scope decision before extending v1.
 | Threatens | [GOAL-REPO-ISSUES](product.mara.md#01M764FJ3Z3R4W2ZGMT5P434J0) |
 | Threatens | [GOAL-SMALL-TOOL](product.mara.md#01M764FJ3Z3P69KAH9C5ZFPZWD) |
 
-Blood is pre-alpha. The port met a target that does not compile, valid code that the compiler refuses, and a check that accepts code which a build refuses. An upgrade can demand changes across the code. Until a release ships the Blood version on all targets, the released Rust version stays usable: both read and write the same issue files.
+Blood is pre-alpha. The port met a target that does not compile, valid code that the compiler refuses, and a check that accepts code which a build refuses. An upgrade can demand changes across the code. The released Rust version 1.0.0 stays usable as a fallback: both read and write the same issue files.
 
 ---
 

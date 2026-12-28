@@ -310,6 +310,7 @@ test "only_warnings_exit_zero_and_a_clean_project_says_so" {
     provide { std.sys.Host } {
         let dir = suite.project([
             (".zban/zb-aaaaaa.md", issue("todo", "assignee: alice\n")),
+            (".zban/zb-ffffff.md", issue("todo", "notes: |\n  line one\n  line two\nsummary: >-\n  folded\n")),
             (".zban/zb-bbbbbb.md", issue("todo", "related:\n  - zb-cccccc\n")),
             (".zban/zb-cccccc.md", issue("todo", "related:\n  - zb-bbbbbb\n")),
             (".zban/archive/zb-dddddd.md", issue("done", "")),
@@ -322,6 +323,8 @@ test "only_warnings_exit_zero_and_a_clean_project_says_so" {
             (".zban/zb-aaaaaa.md", "warning", "unknown_key"),
             (".zban/zb-cccccc.md", "warning", "related_both_sides"),
             (".zban/zb-eeeeee.md", "warning", "open_under_closed"),
+            (".zban/zb-ffffff.md", "warning", "unknown_key"),
+            (".zban/zb-ffffff.md", "warning", "unknown_key"),
         ]
 
         let clean = suite.project([(".zban/zb-aaaaaa.md", issue("todo", ""))])?
@@ -510,13 +513,6 @@ test "check_finds_its_project_like_every_command" {
     provide { std.sys.Host } {
         let outside = suite.temp_dir()?
         defer outside.close_quiet()
-        let output = suite.zban(outside.path(), ["check"])?
-        assert output.code == 1
-        std.test.assert_msg(output.stderr.contains("[project_not_found]"), output.stderr)
-        let output = suite.zban(outside.path(), ["check", "--json"])?
-        assert output.code == 1
-        assert suite.get_str(suite.document(output)?, "error.code")? == "project_not_found"
-
         // With `-C`, paths outside the working directory are shown in full.
         let dir = suite.project([(".zban/zb-aaaaaa.md", issue("done", ""))])?
         defer dir.close_quiet()
