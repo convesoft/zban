@@ -2,10 +2,12 @@
 // checks that a test in src/ then fails.
 //
 //   node scripts/verify-guards.mjs [PATTERN]      only guards whose description matches PATTERN
-//   node scripts/verify-guards.mjs PART/PARTS     such as 1/4, every fourth guard from the first
+//   node scripts/verify-guards.mjs PART/PARTS     such as 2/4, every fourth guard from the second
 //
 // Prints one line for each guard and exits with 1 when the tests miss one. Takes about 10 s a guard, so
-// run the parts at once, such as 1/2 and 2/2. Together they have each guard once.
+// run the parts at once, such as 1/2 and 2/2. Together they have each guard once, also after a guard is
+// added. guards.yml runs four parts. A guard's part can change when the list does, so rerun a single one
+// by its description.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

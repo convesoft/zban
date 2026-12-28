@@ -42,7 +42,7 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 | `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 3 s, then 1 s | No | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs pnpm and a host that Mara supports (see below). It uses the zban that `package.json` pins, so raise that pin when the issue format changes. | 2 s | No | None |
 | `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Runs `dev check` first. For a failed test it prints only the place, name and state, so run `dev test NAME` for the rest. Needs all of the above. | Like `dev checks` | Yes | The rows of each Mara query as JSON in `target/contracts/`. |
-| `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | Yes | None |
+| `dev verify guards [PATTERN]` or `[PART/PARTS]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once: `1/3`, `2/3` and `3/3` | Yes | None |
 | `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | No | None. Markdown tables go to the terminal. |
 | `dev checks` | `dev check`, then `dev verify contracts`, which runs every test. `dev check --variant assumptions` runs beside them. | 39 s, then 31 s | Yes | See above |
 | `dev build` | `scripts/blood build`: a debug build in `src/zban`. Needs Blood. | 1 s | No | None |
@@ -129,6 +129,11 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   `scripts/build-release.sh`, run it by hand on the branch and wait for it to pass, because
   the tests of the pull request do not cover these:
   `gh workflow run targets.yml --ref <branch>`.
+- `guards.yml` runs `dev verify guards` after a merge to `main` that changes `src/` or the check itself,
+  not on a pull request. Run it yourself after a change to `src/files.blood`. The workflow splits it
+  into four jobs, `1/4` to `4/4`. Part `2/4` is every fourth guard from the second, so a new guard needs
+  no change there. To repeat one job, run `dev verify guards 2/4`. To repeat one guard, pass a pattern
+  that matches its description, such as `dev verify guards '^move: the lock'`.
 - No CI job runs on macOS for now. Report macOS as untested unless you ran the checks on a Mac.
 - After changing a guard in `src/files.blood` against lost or partial writes, add its broken
   form to `scripts/verify-guards.mjs`. Start from `REQ-NO-LOST-UPDATES`, `REQ-PRESERVE-CONTENT`
@@ -236,7 +241,7 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge.
 - You may push your issue branch and open its pull request without asking.
 - Enable squash auto-merge, also without asking, only when the review has cleared
   the current head. GitHub then merges it once the required checks pass.
-  Do not wait for the static builds of `targets.yml`, neither before the merge nor after it.
+  Do not wait for `targets.yml` or `guards.yml`, neither before the merge nor after it.
   Only another Blood release or a change to `scripts/build-release.sh` needs a passed run
   before auto-merge (see [Verification](#verification)). A failure on `main` stops no other
   work and needs no revert. Fix it in a pull request of its own.

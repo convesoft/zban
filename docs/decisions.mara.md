@@ -494,7 +494,7 @@ Rejected: testing every operation on the in-memory file system, because each run
 | Justifies | [REQ-NO-LOST-UPDATES](issues.mara.md#01M76XFGSJMTW8EQ1TN4W3KV1F) |
 | Supersedes | [ADR-REFERENCE-CHECK](#01MASY1QMJ7CJWFX9205C40HDX) |
 
-`scripts/verify-guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test in `src/` then fails. Run it after a change to `src/files.blood`, and add the broken form of a new guard.
+`scripts/verify-guards.mjs` breaks each guard against lost or partial writes, one at a time in a scratch copy, and requires that a test in `src/` then fails. Run it after a change to `src/files.blood`, and add the broken form of a new guard. `guards.yml` also runs it after each merge that can change its result, because a change to a test can lose a guard too. It takes minutes, so no pull request waits for it.
 
 The tests in `tests/` are not enough: a build that skips the check before a delete, ignores refused hard links or never syncs directories passes them. The tests in `src/` cover these, and a passing test alone does not show that it would notice a missing guard.
 

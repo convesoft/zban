@@ -5,7 +5,7 @@ name: Guards
 on:
   workflow_dispatch:
   push:
-    branches: [main, chore/guards-in-ci] # TEMPORARY: the branch, to measure
+    branches: [main, chore/guards-in-ci] # TEMPORARY
     paths:
       - src/**
       - scripts/blood
@@ -21,15 +21,17 @@ permissions:
 
 jobs:
   guards:
-    name: Break each guard (${{ matrix.part }})
+    name: Break each guard (${{ matrix.part }}/${{ strategy.job-total }})
     strategy:
       fail-fast: false
       matrix:
-        part: [1/4, 2/4, 3/4, 4/4]
+        # Each job breaks every fourth guard of the list in the script, so a new guard needs no change
+        # here. For more or fewer jobs, change only this list: the number of jobs is the number of parts.
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      PART: ${{ matrix.part }}
+      PART: ${{ matrix.part }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v7
         with:
