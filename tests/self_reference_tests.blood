@@ -71,12 +71,7 @@ priv fn Surface.show(mut s: Surface, id: str) -> std.json.Value needs { suite.Wo
 
 /// The issue `id` as `list --all` returns it.
 priv fn Surface.listed(mut s: Surface, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    let listed = s.run(["list", "--all"], "list_issues", r#"{"all":true}"#)?
-    let ids = suite.ids(listed)?
-    for i in 0..ids.len() {
-        if ids[i] == id { return suite.get(listed, "issues.$i")? }
-    }
-    fail suite.broken("$id is not listed: $listed")
+    suite.issue_of(s.run(["list", "--all"], "list_issues", r#"{"all":true}"#)?, id)?
 }
 
 /// Runs a mutation and checks that its result matches the fields it shares with the issue in a `show`

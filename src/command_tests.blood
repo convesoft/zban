@@ -138,6 +138,7 @@ test "an update writes both issues and shows the closed one in the archive" {
     }
 }
 
+// @mara verifies REQ-BODY-EDITS
 test "standard input stands for one text" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off, std.sys.Stdio.Capture, RemovalInFs } {
         put_linked()?
@@ -149,6 +150,13 @@ test "standard input stands for one text" {
         assert run_command(["update", "zb-aaaaaa", "--body", "-", "--append", "-", "-C", "/none"]) == 2
         assert std.sys.Stdio.Capture.stderr_text()?
             == "error: --body and --append both read standard input; at most one option can [usage]\n"
+        // It also comes before any read: the next command still gets the whole input.
+        std.sys.Stdio.Capture.feed_text("Unread\n")
+        for pair in ["--body - --append -", "--body - --handoff -", "--append - --handoff -"] {
+            assert run_command("update zb-aaaaaa $pair -C /w".split(" ")) == 2
+        }
+        assert run_command(["update", "zb-aaaaaa", "--body", "-", "-C", "/w"]) == 0
+        assert text_at("/w/.zban/zb-aaaaaa.md").ends_with("---\n\nUnread\n")
     }
 }
 

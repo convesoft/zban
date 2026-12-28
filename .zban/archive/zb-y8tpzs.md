@@ -41,8 +41,10 @@ Each break below was made in a scratch copy of the program. The named test faile
 | `tests/issue_files_tests.blood`, new files have the permissions | Files ask for `0644` or directories for `0755` (two breaks) |
 | `tests/remove_related_tests.blood`, a failed removal | An append beside a link removal is dropped |
 
-Corrected texts: the test counts in `AGENTS.md`, ADR-BLOOD-DEPENDENCIES, RISK-PRE-ALPHA-LANGUAGE, and comments in `.mara/rules/grounding.dl`, `bench/cli.mjs`, `src/relations.blood`, `tests/mcp_errors_tests.blood` and `tests/handoff_tests.blood`. A body with a task below a list item that holds only a link definition now counts one task, so the exception in ADR-BLOOD-DEPENDENCIES is gone.
+Corrected texts: ADR-BLOOD-DEPENDENCIES, RISK-PRE-ALPHA-LANGUAGE, and comments in `.mara/rules/grounding.dl`, `bench/cli.mjs`, `src/relations.blood`, `tests/mcp_errors_tests.blood` and `tests/handoff_tests.blood`. A body with a task below a list item that holds only a link definition now counts one task, so the exception in ADR-BLOOD-DEPENDENCIES is gone.
 
 Checks: `mara project fix`, `schema validate` and `project validate` without errors, and `dev checks`.
 
 Ruled out: one exact age in the handoff test, because a day may end while it runs. It accepts the age before and after the calls.
+
+The test counts in `AGENTS.md` were removed on `main` by #179 or #180, so this change no longer touches that file. The test of file modes runs with umask 000 and 022, because a zban that adds permissions back shows only under the second.

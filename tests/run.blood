@@ -27,8 +27,7 @@ pub fn zban_bin() -> str needs { World } fails { Broken } {
     let .Some(path) = std.sys.Env.var_non_empty("ZBAN_BIN") else {
         fail broken("ZBAN_BIN names no zban to test: run scripts/test.sh, which builds one and sets it")
     }
-    let is_file = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch { _ => false }
-    if !path.starts_with("/") || !is_file {
+    if !path.starts_with("/") || !suite.entries.is_file(path) {
         fail broken("ZBAN_BIN must be the absolute path of an existing executable, not $path")
     }
     path
@@ -166,6 +165,17 @@ pub fn zban_with_input(dir: str, args: [str], input: str) -> Output needs { Worl
     defer running.end()
     running.feed(input)?
     running.finish()?
+}
+
+/// Runs a program of the system that must succeed, for what Blood's file system service does not offer.
+pub fn system(program: str, args: [str]) needs { World } fails { Broken } {
+    let command = std.sys.command(program)
+    for arg in args { command.args.push(arg.clone()) }
+    let name = "$program ${std.text.join(command.args, " ")}"
+    try { let _ = std.sys.Process.run(command)? } catch {
+        std.sys.IoError { kind, .. } => fail broken("$name: $kind")
+        std.sys.Nonzero { .. } => fail broken("$name failed")
+    }
 }
 
 /// Updates issue `id` from several zban at once, each appending its own line with

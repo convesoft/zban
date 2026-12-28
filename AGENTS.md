@@ -8,7 +8,7 @@ else, run `zban prime` and follow its output.
 Use the zban MCP server configured in `.mcp.json`, which starts `zban mcp` from
 `PATH`. In a worktree, pass `directory` on every MCP call or start the session
 in that worktree. Without MCP, use the `zban` command line. Both run the `zban`
-on your `PATH`, installed from a GitHub release (see `README.md`). Use a build of
+on your `PATH`, installed as `README.md` describes. Use a build of
 this checkout (see [Commands](#commands)) only to try out an unreleased change to
 zban itself that the task depends on, such as a new option or a changed issue
 format. The installed `zban` reads and writes the same issue format as `main`. The
@@ -38,15 +38,15 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
-| `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Runs `dev check` first. Needs pnpm and Blood. | 28 s, then 29 s | All in `src/`, then all in `tests/` | None. Results go to the terminal. |
-| `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 3 s, then 1 s | None | None |
-| `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs pnpm and a host that Mara supports (see below). It uses the zban that `package.json` pins, so raise that pin when the issue format changes. | 2 s | None | None |
-| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Runs `dev check` and `dev test` first. Needs all of the above. | Like `dev checks` | All in `src/`, then all in `tests/` | The rows of each Mara query as JSON in `target/contracts/`. |
-| `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | 47 guards | None |
-| `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | None | None. Markdown tables go to the terminal. |
-| `dev checks` | `dev check`, `dev check --variant assumptions`, `dev test` and `dev verify contracts`. The second runs beside the others, which run in that order. | 46 s, then 39 s | See above | See above |
-| `dev build` | `scripts/blood build`: a debug build in `src/zban`. Needs Blood. | 1 s | None | None |
-| `dev setup` | Prepares a fresh checkout: the packages of pnpm and Blood. Needs pnpm and Blood. | 1 s with warm caches | None | None |
+| `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Needs Blood. | 28 s, then 29 s | Yes | None. Results go to the terminal. |
+| `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 3 s, then 1 s | No | None |
+| `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs pnpm and a host that Mara supports (see below). It uses the zban that `package.json` pins, so raise that pin when the issue format changes. | 2 s | No | None |
+| `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Runs `dev check` first. For a failed test it prints only the place, name and state, so run `dev test NAME` for the rest. Needs all of the above. | Like `dev checks` | Yes | The rows of each Mara query as JSON in `target/contracts/`. |
+| `dev verify guards [PATTERN]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once with patterns that share no guard | Yes | None |
+| `dev benchmark cli [NAME=PATH...]` | `pnpm run benchmark:cli`: release build, then the time and peak memory of each command on 100, 1,000 and 10,000 issues. Needs pnpm, Blood, musl, Node 26 and Hyperfine 2 on `PATH`. | 3 min with one other executable | No | None. Markdown tables go to the terminal. |
+| `dev checks` | `dev check`, then `dev verify contracts`, which runs every test. `dev check --variant assumptions` runs beside them. | 39 s, then 31 s | Yes | See above |
+| `dev build` | `scripts/blood build`: a debug build in `src/zban`. Needs Blood. | 1 s | No | None |
+| `dev setup` | Prepares a fresh checkout: the packages of pnpm and Blood. Needs pnpm and Blood. | 1 s with warm caches | No | None |
 
 - Run Blood only through `scripts/blood`, such as `scripts/blood check`. It keeps one store
   per checkout, so worktrees do not wait for each other. `scripts/blood build` writes
@@ -84,10 +84,11 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   as the npm `zban` script. The benchmark refuses an executable whose results differ from what
   the generated project requires (`ADR-BENCHMARK-CLI`).
 - In a fresh checkout, install the Blood release that `src/package.blood` pins, then run
-  `dev setup`. `dev doctor` names missing programs. On a new machine, also run
-  `pnpm mara --no-daemon code add blood` and the same with `yaml`. Release builds
-  on Linux need `musl-dev`, `clang` and `lld`. For the benchmark, put the program of the
-  [Hyperfine 2.0.0 release](https://github.com/sharkdp/hyperfine/releases/tag/v2.0.0) on `PATH`,
+  `dev setup`. `dev doctor` names missing programs that `dev setup`, `dev build`, `dev checks` and the
+  MCP servers need. The table lists the tools of every command. On a new machine, also run
+  `pnpm mara --no-daemon code add blood` and the same with `yaml`. Every build
+  needs `clang`. Release builds on Linux also need `musl-dev` and `lld`. For the benchmark, put the
+  program of the [Hyperfine 2.0.0 release](https://github.com/sharkdp/hyperfine/releases/tag/v2.0.0) on `PATH`,
   because Ubuntu's package is version 1.
 - Mara needs Node 26.1.0 or later and Linux on x64 or
   arm64 with glibc 2.35 or later and Landlock. On another host, such as macOS, run
@@ -153,9 +154,11 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 
 ## Mara
 
-Use the repository's `@convesoft/mara` through `pnpm mara`. Run `pnpm mara prime`
-for the workflow. Inspect `pnpm mara schema list` and `pnpm mara schema get <name>`
-before choosing a type or relation.
+Use the Mara MCP server configured in `.mcp.json`, which starts `mara mcp` from `PATH`. In a
+worktree, pass `project` on every MCP call or start the session in that worktree. The commands
+below are the form without MCP. `pnpm mara` runs the version that `package.json` pins, as the
+checks and CI do, so keep the one on `PATH` at that version. Run `pnpm mara prime` for the
+workflow. Inspect `pnpm mara schema list` and `pnpm mara schema get <name>` before choosing a type or relation.
 
 1. Find the items linked to one repository path. If the result is empty, try
    its parent directory and `pnpm mara search <term>`.

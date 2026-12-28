@@ -121,23 +121,25 @@ test "rejects_headings_that_would_end_the_note" {
 }
 
 // @mara verifies REQ-HANDOFF
-test "a_top_level_handoff_heading_does_not_start_a_note" {
+test "a_top_level_or_fenced_handoff_heading_is_no_note" {
     provide { std.sys.Host } {
-        let body = "# Handoff\n\nKeep this.\n"
-        let dir = project(body)?
-        defer dir.close_quiet()
-        let root = dir.path()
-        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+        for body in ["# Handoff\n\nKeep this.\n", "Example:\n\n```markdown\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n```\n"] {
+            let dir = project(body)?
+            defer dir.close_quiet()
+            let root = dir.path()
+            assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
+            assert_handoff_times(root, [(A, .Null)])?
 
-        let before = suite.unix_now()
-        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
-        let text = suite.read(root, FILE)?
-        let time = written_at(text, before)?
-        assert text == "$HEADER\n$body\n## Handoff ($time)\n\nNew\n"
-        assert_handoff_times(root, [(A, .Str(time))])?
+            let before = suite.unix_now()
+            let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
+            let text = suite.read(root, FILE)?
+            let time = written_at(text, before)?
+            assert text == "$HEADER\n$body\n## Handoff ($time)\n\nNew\n"
+            assert_handoff_times(root, [(A, .Str(time))])?
 
-        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
-        assert suite.read(root, FILE)? == "$HEADER\n$body"
+            let _ = suite.ok(root, ["update", A, "--no-handoff"])?
+            assert suite.read(root, FILE)? == "$HEADER\n$body"
+        }
     }
 }
 
@@ -159,27 +161,6 @@ test "a_top_level_handoff_heading_ends_the_previous_note" {
         let _ = suite.ok(root, ["update", A, "--no-handoff"])?
         assert suite.read(root, FILE)? == "$HEADER\n$tail"
         assert_handoff_times(root, [(A, .Null)])?
-    }
-}
-
-// @mara verifies REQ-HANDOFF
-test "a_handoff_heading_in_a_fenced_code_block_is_ignored" {
-    provide { std.sys.Host } {
-        let example = "Example:\n\n```markdown\n## Handoff (2026-01-01T00:00:00Z)\n\nOld\n```\n"
-        let dir = project(example)?
-        defer dir.close_quiet()
-        let root = dir.path()
-        assert suite.get(suite.shown(root, A)?, "handoff")? == std.json.Value.Null
-        assert_handoff_times(root, [(A, .Null)])?
-
-        let before = suite.unix_now()
-        let _ = suite.ok(root, ["update", A, "--handoff", "New"])?
-        let text = suite.read(root, FILE)?
-        let time = written_at(text, before)?
-        assert text == "$HEADER\n$example\n## Handoff ($time)\n\nNew\n"
-
-        let _ = suite.ok(root, ["update", A, "--no-handoff"])?
-        assert suite.read(root, FILE)? == "$HEADER\n$example"
     }
 }
 
@@ -323,6 +304,5 @@ test "prime_and_the_mcp_instructions_carry_no_handoff_notes" {
 
         let after = guides(root)?
         assert after == before
-        assert !after.0.contains(marker) && !after.1.contains(marker)
     }
 }

@@ -166,12 +166,12 @@ test "commands_outside_a_project_fail_with_project_not_found" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?
         defer dir.close_quiet()
-        let commands: Vec<Vec<str>> = [["list"], ["show", A], ["create", "New"], ["update", A, "-s", "done"], ["delete", A]]
+        let commands: Vec<Vec<str>> = [["list"], ["show", A], ["create", "New"], ["update", A, "-s", "done"], ["delete", A], ["check"]]
         for args in commands {
             let name = std.text.join(args, " ")
             std.test.assert_eq_str(name, suite.error_code(dir.path(), args)?, "project_not_found")
             let output = suite.zban(dir.path(), args)?
-            std.test.assert_msg(output.stderr.contains("[project_not_found]"), "$name: $output")
+            std.test.assert_msg(output.code == 1 && output.stderr.contains("[project_not_found]"), "$name: $output")
         }
         assert suite.names(dir.path())?.is_empty()
     }

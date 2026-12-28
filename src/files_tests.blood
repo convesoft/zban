@@ -127,7 +127,7 @@ priv struct Meddling {
     text: Option<str>
 }
 
-priv layer Pause.Meddle(move meddling: Meddling): Pause needs { std.sys.Fs } {
+pub layer Pause.Meddle(move meddling: Meddling): Pause needs { std.sys.Fs } {
     fn at(path: str) fails { Error } { meddle(meddling, path)? }
 }
 

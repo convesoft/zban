@@ -17,7 +17,6 @@ priv struct Case {
     code: str
 }
 
-/// The comments name the code each request got before values were checked first.
 // @mara verifies REQ-SURFACE-PARITY
 test "the_first_fault_in_the_documented_order_wins_on_both_surfaces" {
     provide { std.sys.Host } {
@@ -33,13 +32,11 @@ test "the_first_fault_in_the_documented_order_wins_on_both_surfaces" {
         let cases: Vec<Case> = [
             // Values come before the issue is looked up.
             Case { args: ["update", UNKNOWN, "--add-blocked-by", "nonsense"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "add_blocked_by": ["nonsense"]}"#, code: "invalid_reference" },
-            // Was `not_found`.
             Case { args: ["update", UNKNOWN, "--status", "nope"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "status": "nope"}"#, code: "invalid_value" },
             Case { args: ["update", UNKNOWN, "--type", "nope"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "type": "nope"}"#, code: "invalid_value" },
             Case { args: ["update", UNKNOWN, "--priority", "nope"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "priority": "nope"}"#, code: "invalid_value" },
             Case { args: ["update", UNKNOWN, "--title", ""], tool: "update_issue", arguments: r#"{"id": "zb-000000", "title": ""}"#, code: "invalid_value" },
             Case { args: ["update", UNKNOWN, "--add-tag", "Bad Tag"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "add_tag": ["Bad Tag"]}"#, code: "invalid_value" },
-            // Was `not_found`.
             Case { args: ["update", UNKNOWN, "--remove-tag", "Bad Tag"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "remove_tag": ["Bad Tag"]}"#, code: "invalid_value" },
             Case { args: ["update", UNKNOWN, "--remove-tag", "good-tag"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "remove_tag": ["good-tag"]}"#, code: "not_found" },
             // A malformed ID is not found only once the values pass.
@@ -50,21 +47,17 @@ test "the_first_fault_in_the_documented_order_wins_on_both_surfaces" {
             // The named issue comes before the body edits and the relations.
             Case { args: ["update", UNKNOWN, "--replace-old", "absent", "--replace-new", "x", "--add-blocked-by", "zb-111111"], tool: "update_issue", arguments: r#"{"id": "zb-000000", "replace_old": ["absent"], "replace_new": ["x"], "add_blocked_by": ["zb-111111"]}"#, code: "not_found" },
             // Values, body edits and relations come before the closing rules.
-            // Was `unchecked_items`, as were the next three.
             Case { args: ["update", A, "--type", "nope", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "type": "nope", "status": "done"}"#, code: "invalid_value" },
             Case { args: ["update", A, "--priority", "nope", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "priority": "nope", "status": "done"}"#, code: "invalid_value" },
             Case { args: ["update", A, "--add-tag", "Bad Tag", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "add_tag": ["Bad Tag"], "status": "done"}"#, code: "invalid_value" },
             Case { args: ["update", A, "--remove-tag", "Bad Tag", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "remove_tag": ["Bad Tag"], "status": "done"}"#, code: "invalid_value" },
             Case { args: ["update", A, "--remove-tag", "good-tag", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "remove_tag": ["good-tag"], "status": "done"}"#, code: "unchecked_items" },
-            // Was `unchecked_items`.
             Case { args: ["update", A, "--title", "a\nb", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "title": "a\nb", "status": "done"}"#, code: "invalid_value" },
             Case { args: ["update", A, "--add-blocked-by", UNKNOWN, "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "add_blocked_by": ["zb-000000"], "status": "done"}"#, code: "invalid_reference" },
             Case { args: ["update", A, "--replace-old", "absent", "--replace-new", "x", "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "replace_old": ["absent"], "replace_new": ["x"], "status": "done"}"#, code: "text_not_found" },
             Case { args: ["update", A, "--status", "done"], tool: "update_issue", arguments: r#"{"id": "zb-aaaaaa", "status": "done"}"#, code: "unchecked_items" },
-            // Was `open_children`.
             Case { args: ["update", E, "--priority", "nope", "--status", "cancelled"], tool: "update_issue", arguments: r#"{"id": "zb-eeeeee", "priority": "nope", "status": "cancelled"}"#, code: "invalid_value" },
             Case { args: ["update", E, "--status", "cancelled"], tool: "update_issue", arguments: r#"{"id": "zb-eeeeee", "status": "cancelled"}"#, code: "open_children" },
-            // Was `unchecked_items`, as were the next two.
             Case { args: ["create", "", "-s", "done", "--body", "- [ ] x"], tool: "create_issue", arguments: r#"{"title": "", "status": "done", "body": "- [ ] x"}"#, code: "invalid_value" },
             Case { args: ["create", "x", "-s", "done", "--body", "- [ ] x", "--tag", "Bad Tag"], tool: "create_issue", arguments: r#"{"title": "x", "status": "done", "body": "- [ ] x", "tags": ["Bad Tag"]}"#, code: "invalid_value" },
             Case { args: ["create", "x", "-s", "done", "--body", "- [ ] x", "--parent", UNKNOWN], tool: "create_issue", arguments: r#"{"title": "x", "status": "done", "body": "- [ ] x", "parent": "zb-000000"}"#, code: "invalid_reference" },

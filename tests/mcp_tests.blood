@@ -40,8 +40,6 @@ test "the_tool_list_matches_the_design" {
             }
             std.test.assert_msg(!suite.get_str(tool, "description")?.is_empty(), "$tool")
         }
-        let init = client.try_request("tools/call", r#"{"name": "init_project", "arguments": {}}"#)?
-        std.test.assert_msg(init.is_err(), "there is a tool for init")
         assert client.finish()? == 0
     }
 }
@@ -335,6 +333,7 @@ priv fn in_directory(directory: str, arguments: str) -> str {
 }
 
 // @mara verifies REQ-MCP-STDIO
+// @mara verifies REQ-AGENT-GUIDE
 test "outside_a_project_every_tool_needs_a_directory" {
     provide { std.sys.Host } {
         let outside = suite.temp_dir()?

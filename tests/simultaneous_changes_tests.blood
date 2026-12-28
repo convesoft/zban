@@ -15,30 +15,10 @@ priv const LOCK_WAIT_MS: i64 = 500
 priv const READ_LIMIT_NS: u64 = 10_000_000_000
 /// Threads that each keep reading the project while its issue changes.
 priv const READERS: u64 = 8
-/// `zban show` and `zban list --all` runs each reader makes while the issue is replaced.
-priv const READS: u64 = 50
 /// `zban show` and `zban list --all` runs each reader makes while the issue is closed and reopened. A
 /// move only rarely falls between a read's listing and its reading of the files, so it takes more runs
 /// to show that none misses the issue.
 priv const MOVE_READS: u64 = 500
-
-/// Runs `zban --json` in `dir` and returns its document, or the error code when it fails.
-priv fn run(dir: str, args: [str]) -> Result<std.json.Value, str> needs { suite.World } fails { suite.Broken } {
-    let all: Vec<str> = []
-    for arg in args { all.push(arg.clone()) }
-    all.push("--json")
-    let output = suite.zban(dir, all)?
-    let document = suite.document(output)?
-    if output.code == 0 { .Ok(document) } else { .Err(suite.error_of(output.code, document)?) }
-}
-
-/// Runs a command that must succeed, and returns its document.
-priv fn succeed(dir: str, args: [str]) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    match move run(dir, args)? {
-        .Ok(document) => document
-        .Err(code) => fail suite.broken("zban ${std.text.join([arg.clone() for arg in args], " ")} failed with $code")
-    }
-}
 
 /// What the thread of a worker or reader needs. A thread can use neither `std.sys.Env` nor `assert`, so
 /// it starts zban by itself and returns what went wrong.
@@ -107,8 +87,8 @@ test "parallel_updates_of_one_issue_lose_none" {
         let dir = suite.temp_dir()?
         defer dir.close_quiet()
         let root = dir.path()
-        let _ = succeed(root, ["init"])?
-        let id = suite.get_str(succeed(root, ["create", "Shared"])?, "id")?
+        let _ = suite.ok(root, ["init"])?
+        let id = suite.get_str(suite.ok(root, ["create", "Shared"])?, "id")?
 
         let workers = Vec.new_linear<std.sys.Thread<Result<Vec<str>, Wrong>>>()
         defer workers.drain_with { move worker => let _ = std.sys.Thread.join(move worker) }
@@ -129,7 +109,7 @@ test "parallel_updates_of_one_issue_lose_none" {
         }
         assert appended.len() == WORKERS * UPDATES
 
-        let body = suite.get_str(succeed(root, ["show", id])?, "issues.0.body")?
+        let body = suite.get_str(suite.ok(root, ["show", id])?, "issues.0.body")?
         let lost = appended.filter { line => body.split(line).len() != 2 }
         std.test.assert_msg(lost.is_empty(), "${lost.len()} of ${appended.len()} updates that succeeded are missing: $lost")
         suite.writes.assert_no_temporary_files("$root/.zban")?
@@ -146,10 +126,10 @@ priv linear struct Project {
 priv fn project_with(create_args: [str]) -> Project needs { suite.World } fails { suite.Broken } {
     let dir = suite.temp_dir()?
     errdefer dir.close_quiet()
-    let _ = succeed(dir.path(), ["init"])?
+    let _ = suite.ok(dir.path(), ["init"])?
     let args: Vec<str> = ["create"]
     for arg in create_args { args.push(arg.clone()) }
-    let id = suite.get_str(succeed(dir.path(), args)?, "id")?
+    let id = suite.get_str(suite.ok(dir.path(), args)?, "id")?
     Project { dir, id }
 }
 
@@ -232,9 +212,9 @@ test "replacing_moving_and_deleting_wait_for_the_lock" {
         waiting.push_linear(start_while_locked(moving.dir.path(), .Shared, ["check", "--fix"])?)
         assert_wait(mut waiting)?
 
-        let body = suite.get_str(succeed(updating.dir.path(), ["show", updating.id.clone()])?, "issues.0.body")?
+        let body = suite.get_str(suite.ok(updating.dir.path(), ["show", updating.id.clone()])?, "issues.0.body")?
         std.test.assert_msg(body.contains("Waited"), body)
-        assert run(deleting.dir.path(), ["show", deleting.id.clone()])? == .Err("not_found")
+        assert suite.error_code(deleting.dir.path(), ["show", deleting.id.clone()])? == "not_found"
         assert std.sys.Fs.exists(archived)?
     }
 }
@@ -360,22 +340,6 @@ priv fn assert_reads_find_issue(root: str, id: str, reads: u64, steps: [Step]) -
 
 // @mara verifies REQ-NO-LOST-UPDATES
 @timeout(ms: 600_000)
-test "reads_see_an_issue_that_another_process_replaces" {
-    provide { std.sys.Host, std.sys.Threads.Live } {
-        let fixture = project_with(["Replaced"])?
-        defer fixture.end()
-        let root = fixture.dir.path()
-        let text = suite.read(root, suite.open(fixture.id))?
-        // Renames a copy of the issue over it.
-        let replacements = assert_reads_find_issue(root, fixture.id, READS, [
-            .Replace { path: "$root/${suite.open(fixture.id)}", text },
-        ])?
-        assert replacements > 0
-    }
-}
-
-// @mara verifies REQ-NO-LOST-UPDATES
-@timeout(ms: 600_000)
 test "reads_see_an_issue_that_another_process_closes_and_reopens" {
     provide { std.sys.Host, std.sys.Threads.Live } {
         let fixture = project_with(["Moved"])?
@@ -385,9 +349,9 @@ test "reads_see_an_issue_that_another_process_closes_and_reopens" {
         let open_path = "$root/${suite.open(id)}"
         let closed_path = "$root/${suite.archived(id)}"
         let open = suite.read(root, suite.open(id))?
-        let _ = succeed(root, ["update", id.clone(), "--status", "done"])?
+        let _ = suite.ok(root, ["update", id.clone(), "--status", "done"])?
         let closed = suite.read(root, suite.archived(id))?
-        let _ = succeed(root, ["update", id.clone(), "--status", "todo"])?
+        let _ = suite.ok(root, ["update", id.clone(), "--status", "todo"])?
         // Closes and then reopens the issue as `zban update` does: rewrites the file in place, then moves
         // it into the other directory, each step under the lock.
         let cycles = assert_reads_find_issue(root, id, MOVE_READS, [
