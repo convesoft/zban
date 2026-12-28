@@ -331,8 +331,9 @@ pub fn Project.replace_and_place(project: Project, changes: Vec<Change>) -> Vec<
     written
 }
 
-/// Moves a file into the archive or out of it, unless it is there already. Fails with
-/// `ambiguous_id` when the target name is taken, or `conflict` if the file changed or vanished.
+/// Moves a file into the archive or out of it, unless it is there already or is a relative link,
+/// which would lead elsewhere from there. Fails with `ambiguous_id` when the target name is taken, or
+/// `conflict` if the file changed or vanished.
 // @mara implements REQ-AUTO-ARCHIVE
 pub fn Project.place(project: Project, file: RawFile, archive: bool) -> RawFile
     needs { std.sys.Fs, Pause } fails { Error } {
@@ -493,6 +494,7 @@ priv fn move_file(project: Project, file: RawFile, archive: bool, is_written: bo
     defer std.sys.Fs.close_quiet(move lock)
     let .Some(target) = project.destination(file, archive)? else { return file.clone() }
     check_unchanged(file, is_written)?
+    if is_relative_link(file.path) { return file.clone() }
     make_dir(parent_dir(target))?
     try { std.sys.Fs.rename(file.path, target)? } catch {
         e => {
@@ -760,6 +762,14 @@ priv fn is_taken(path: str) -> bool needs { std.sys.Fs } fails { Error } {
 }
 
 priv fn is_missing(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
+
+/// Whether `path` is a symbolic link whose target depends on the directory of the link. One whose
+/// target cannot be read counts as such, because moving it could break it.
+pub fn is_relative_link(path: str) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.lstat(path)
+    if !(found is .Ok(stat) && stat.kind is .Symlink) { return false }
+    !(std.sys.Fs.read_link(path) ?? "").starts_with("/")
+}
 
 /// Whether `path` is a regular file, or a link to one.
 priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {

@@ -136,6 +136,32 @@ test "a_linked_issue_is_read_and_a_directory_is_not" {
     }
 }
 
+/// Closing or reopening a linked issue writes a file of its own into the other directory, so the target
+/// of the link does not matter.
+// @mara verifies REQ-AUTO-ARCHIVE
+test "a_linked_issue_closes_and_reopens" {
+    provide { std.sys.Host } {
+        for is_absolute in [false, true] {
+            let dir = suite.project([
+                ("open.md", suite.issue("Open", "todo", "task", "", 1, "")),
+                ("closed.md", suite.issue("Closed", "done", "task", "", 2, "")),
+                (".zban/archive/zb-cccccc.md", suite.issue("Other", "done", "task", "", 3, "")),
+            ])?
+            defer dir.close_quiet()
+            let root = dir.path()
+            let (up, up_two): (str, str) = if is_absolute { (root.clone(), root.clone()) } else { ("..", "../..") }
+            std.sys.Fs.symlink("$up/open.md", "$root/.zban/zb-aaaaaa.md")?
+            std.sys.Fs.symlink("$up_two/closed.md", "$root/.zban/archive/zb-bbbbbb.md")?
+            for (id, status) in [("zb-aaaaaa", "done"), ("zb-bbbbbb", "todo"), ("zb-aaaaaa", "todo"), ("zb-bbbbbb", "done")] {
+                let _ = suite.ok(root, ["update", id.clone(), "-s", status.clone()])?
+                let path: str = if status == "done" { suite.archived(id) } else { suite.open(id) }
+                assert suite.get_str(suite.shown(root, id)?, "path")? == "$root/$path"
+                assert suite.check_json(root, [])?.0 == 0
+            }
+        }
+    }
+}
+
 /// Several checkouts can share one backlog through a link to its `.zban/`, unlike one to its archive.
 // @mara verifies ADR-REFUSE-LINKED-ARCHIVE
 test "a_linked_project_directory_is_used" {
