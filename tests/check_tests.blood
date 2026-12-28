@@ -425,6 +425,39 @@ test "a_misplaced_file_whose_target_is_taken_stays_and_is_reported" {
     }
 }
 
+/// A relative link would lead nowhere from the other directory, and the issue would be gone.
+// @mara verifies REQ-CHECK
+test "a_misplaced_relative_link_stays_and_is_reported_and_an_absolute_one_moves" {
+    provide { std.sys.Host } {
+        let dir = suite.project([
+            ("closed.md", issue("done", "")),
+            ("open.md", issue("todo", "")),
+            (".zban/archive/zb-eeeeee.md", issue("done", "")),
+        ])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        std.sys.Fs.symlink("../closed.md", "$root/.zban/zb-aaaaaa.md")?
+        std.sys.Fs.symlink("../../open.md", "$root/.zban/archive/zb-bbbbbb.md")?
+        std.sys.Fs.symlink("$root/closed.md", "$root/.zban/zb-cccccc.md")?
+        std.sys.Fs.symlink("$root/open.md", "$root/.zban/archive/zb-dddddd.md")?
+
+        let runs: Vec<Vec<str>> = [["check", "--fix"], ["check"]]
+        for args in runs {
+            let output = suite.zban(root, args)?
+            std.test.assert_eq_str(
+                "the findings", output.stdout,
+                ".zban/archive/zb-bbbbbb.md: error: the status todo belongs in .zban/, but the file is a link that may lead elsewhere from there; move it by hand and check its target [misplaced]\n.zban/zb-aaaaaa.md: error: the status done belongs in .zban/archive/, but the file is a link that may lead elsewhere from there; move it by hand and check its target [misplaced]\n",
+            )
+            assert output.code == 1
+        }
+        assert std.sys.Fs.read_link("$root/.zban/zb-aaaaaa.md")? == "../closed.md"
+        assert std.sys.Fs.read_link("$root/.zban/archive/zb-bbbbbb.md")? == "../../open.md"
+        assert std.sys.Fs.read_link("$root/.zban/archive/zb-cccccc.md")? == "$root/closed.md"
+        assert std.sys.Fs.read_link("$root/.zban/zb-dddddd.md")? == "$root/open.md"
+        for id in ["zb-aaaaaa", "zb-bbbbbb", "zb-cccccc", "zb-dddddd"] { let _ = suite.shown(root, id)? }
+    }
+}
+
 // @mara verifies REQ-CHECK
 test "json_lists_each_finding_with_its_absolute_path" {
     provide { std.sys.Host } {

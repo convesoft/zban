@@ -538,6 +538,32 @@ test "a taken destination is refused before anything is written" {
     }
 }
 
+// @mara verifies REQ-CHECK
+test "a relative link stays where it leads and an absolute one moves" {
+    provide { std.sys.MemFs, Pause.Off } {
+        let project = sample()?
+        for name in ["a", "c"] {
+            let archived = name == "c"
+            let file = file_of(name, archived)
+            std.sys.Fs.rename(file.path, "/p/$name.md")?
+            let up: str = if archived { "../.." } else { ".." }
+            std.sys.Fs.symlink("$up/$name.md", file.path)?
+            assert place_result(project, file, !archived) == file.path
+            // Whether it is a link must be known before it moves.
+            provide { FaultyFs(Fault { call: .Stat, path: file.path.clone(), kind: .Other(std.os.EIO) }) } {
+                assert place_result(project, file, !archived) == "io: ${file.path}: $EIO_TEXT"
+            }
+            assert std.sys.Fs.read_link(file.path)? == "$up/$name.md" && text_at(file.path) == "old $name"
+
+            std.sys.Fs.remove(file.path)?
+            std.sys.Fs.symlink("/p/$name.md", file.path)?
+            let target = file_of(name, !archived).path
+            assert place_result(project, file, !archived) == target
+            assert std.sys.Fs.read_link(target)? == "/p/$name.md" && text_at(file.path) == "-"
+        }
+    }
+}
+
 test "a taken name that cannot be checked is never replaced" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         let project = sample()?

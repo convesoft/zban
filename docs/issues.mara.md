@@ -184,7 +184,8 @@ If you request a damaged issue by ID, the command fails.
 | Error | `invalid_config`, `invalid_filename`, `unparseable`, `missing_field`, `invalid_value`, `duplicate_id`, `invalid_reference`, `cycle`, `misplaced` |
 
 Fix `invalid_config` first and rerun the check. Wait for writes to finish
-before `zban check --fix`. It moves misplaced files and deletes `.zban-*.tmp`
+before `zban check --fix`. It moves misplaced files, except relative symbolic
+links, which would break in the other directory, and deletes `.zban-*.tmp`
 files, including those a running write may still need.
 
 ## Requirements
@@ -413,5 +414,5 @@ if at least one such file remains.
 
 Report findings in path and code order with severity, code, absolute path, and
 message. Only errors fail the check. With `--fix`, move misplaced files without
-replacing a target, delete leftover temporary files, and report remaining findings at
-their current paths.
+replacing a target or breaking a relative symbolic link, delete leftover temporary
+files, and report remaining findings at their current paths.
