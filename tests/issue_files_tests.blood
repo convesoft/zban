@@ -173,6 +173,53 @@ test "a_linked_issue_is_read_and_a_directory_is_not" {
     }
 }
 
+/// A link whose target cannot be examined may lead to an issue, so it is reported like a file that
+/// cannot be read. A link that leads nowhere or to a directory is still no issue.
+// @mara verifies REQ-DAMAGED-DATA
+test "a_link_whose_target_cannot_be_examined_is_reported" {
+    provide { std.sys.Host } {
+        let dir = suite.project([("locked/issue.md", suite.issue("Locked", "todo", "task", "", 1, ""))])?
+        defer dir.close_quiet()
+        let root = dir.path()
+        for (id, target) in [
+            ("zb-aaaaaa", "../locked/issue.md"),
+            // To itself, which root cannot follow either.
+            ("zb-bbbbbb", "zb-bbbbbb.md"),
+            ("zb-cccccc", "nowhere"),
+            ("zb-dddddd", "config.toml/below"),
+            ("zb-eeeeee", "../locked"),
+        ] {
+            std.sys.Fs.symlink(target, "$root/${suite.open(id)}")?
+        }
+
+        suite.system("chmod", ["000", "$root/locked"])?
+        // The directory can be removed only with its permissions back.
+        defer { let _ = try suite.system("chmod", ["755", "$root/locked"]) }
+        // Root can look into every directory.
+        let is_locked = (try std.sys.Fs.read("$root/locked/issue.md")).is_err()
+        let expected: Vec<str> = if is_locked { ["zb-aaaaaa", "zb-bbbbbb"] } else { ["zb-bbbbbb"] }
+        let listing = suite.ok(root, ["list"])?
+        std.test.assert_eq("listed", suite.ids(listing)?, if is_locked { [] } else { ["zb-aaaaaa"] })
+        let (status, checked) = suite.check_json(root, [])?
+        assert status == 1
+        for reports in [suite.get_list(listing, "warnings")?, suite.get_list(checked, "findings")?] {
+            std.test.assert_eq("reports", reports.len(), expected.len())
+            for i in 0..expected.len() {
+                let report = suite.get(reports, "$i")?
+                assert suite.get_str(report, "code")? == "unparseable"
+                std.test.assert_eq_str("path", suite.get_str(report, "path")?, "$root/${suite.open(expected[i])}")
+                let message = suite.get_str(report, "message")?
+                std.test.assert_msg(message.starts_with("cannot read the file: "), message)
+                std.test.assert_msg(expected[i] != "zb-aaaaaa" || message.contains("Permission denied"), message)
+            }
+        }
+        for id in expected { std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "unreadable") }
+        for id in ["zb-cccccc", "zb-dddddd", "zb-eeeeee"] {
+            std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "not_found")
+        }
+    }
+}
+
 /// Closing or reopening a linked issue writes a file of its own into the other directory, so the target
 /// of the link does not matter.
 // @mara verifies REQ-AUTO-ARCHIVE

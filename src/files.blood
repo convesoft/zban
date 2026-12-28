@@ -776,25 +776,26 @@ pub fn is_relative_link(path: str) -> bool needs { std.sys.Fs } fails { Error } 
 
 /// Whether `path` is a regular file, or a link to one. Only a path that is not there is none.
 priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } fails { Error } {
-    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .File } catch {
+    try { is_file_behind(std.path.OsPath.from_str(path))? } catch { e => fail Error.io(path, e.kind) }
+}
+
+priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.stat_follow_os(path)?.kind is .File } catch {
         e => {
             if e.kind is .NotFound || e.kind is .NotDir { return false }
-            fail Error.io(path, e.kind)
+            fail e
         }
     }
 }
 
-priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } {
-    let found = try std.sys.Fs.stat_follow_os(path)
-    found is .Ok(stat) && stat.kind is .File
-}
-
-/// Every `*.md` file is an issue, whatever its name.
+/// Every `*.md` file is an issue, whatever its name. An entry that cannot be examined may be one, so
+/// it counts, and reading it then gives the reason.
+// @mara implements REQ-DAMAGED-DATA
 priv fn is_issue_kind(entry: Listed) -> bool needs { std.sys.Fs } {
     match entry.kind {
         .File => true
         .Dir => false
-        .Symlink | .Other => is_file_behind(entry.raw)
+        .Symlink | .Other => is_file_behind(entry.raw) ?? true
     }
 }
 
