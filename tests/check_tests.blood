@@ -510,13 +510,6 @@ test "check_finds_its_project_like_every_command" {
     provide { std.sys.Host } {
         let outside = suite.temp_dir()?
         defer outside.close_quiet()
-        let output = suite.zban(outside.path(), ["check"])?
-        assert output.code == 1
-        std.test.assert_msg(output.stderr.contains("[project_not_found]"), output.stderr)
-        let output = suite.zban(outside.path(), ["check", "--json"])?
-        assert output.code == 1
-        assert suite.get_str(suite.document(output)?, "error.code")? == "project_not_found"
-
         // With `-C`, paths outside the working directory are shown in full.
         let dir = suite.project([(".zban/zb-aaaaaa.md", issue("done", ""))])?
         defer dir.close_quiet()

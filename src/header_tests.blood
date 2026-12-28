@@ -8,7 +8,7 @@ priv struct ScalarRow { value: str, scalar: str }
 // @mara verifies REQ-PRESERVE-CONTENT
 test "scalars are written as in the Rust version" {
     let rows = std.json.decode<Vec<ScalarRow>>(SCALARS_CASES)?
-    assert rows.len() == 166
+    assert rows.len() == 164
     for row in rows { std.test.assert_eq(row.value, scalar(row.value), row.scalar) }
 }
 

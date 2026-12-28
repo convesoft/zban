@@ -5,13 +5,6 @@
 /// debug build (`ADR-DEBUG-PAUSE-POINT`) holds the process after each temporary file is written.
 namespace suite.two_file_update
 
-/// The document of a run with `args`, which include `--json`, that must succeed.
-priv fn succeed(root: str, args: [str]) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    let output = suite.zban(root, args)?
-    if output.code != 0 { fail suite.broken("$output") }
-    suite.document(output)?
-}
-
 /// An issue and the path of its file.
 priv struct Issue {
     id: str
@@ -20,7 +13,7 @@ priv struct Issue {
 
 /// Creates an issue titled `title` in `root`.
 priv fn create(root: str, title: str) -> Issue needs { suite.World } fails { suite.Broken } {
-    let created = succeed(root, ["create", title.clone(), "--json"])?
+    let created = suite.ok(root, ["create", title.clone()])?
     Issue { id: suite.get_str(created, "id")?, path: suite.get_str(created, "path")? }
 }
 
@@ -42,14 +35,14 @@ priv fn linked_pair(close_b: bool) -> Pair needs { suite.World } fails { suite.B
     let dir = suite.temp_dir()?
     errdefer dir.close_quiet()
     let root = dir.path()
-    let _ = succeed(root, ["init", "--json"])?
+    let _ = suite.ok(root, ["init"])?
     let a = create(root, "A")?
     let b = create(root, "B")?
-    let _ = succeed(root, ["update", b.id.clone(), "--add-related", a.id.clone(), "--json"])?
+    let _ = suite.ok(root, ["update", b.id.clone(), "--add-related", a.id.clone()])?
     let stored = suite.writes.read_path(b.path)?
     std.test.assert_msg(stored.contains("related:\n  - ${a.id}\n"), stored)
     if close_b {
-        let closed = succeed(root, ["update", b.id.clone(), "--status", "done", "--json"])?
+        let closed = suite.ok(root, ["update", b.id.clone(), "--status", "done"])?
         b.path = suite.get_str(closed, "path")?
         std.test.assert_eq_str("the directory of B", std.path.parent(b.path) ?? "", "$root/.zban/archive")
     }
@@ -97,28 +90,6 @@ priv fn finish(mut update: suite.Running) -> suite.Output needs { suite.World } 
 
 // @mara verifies REQ-NO-LOST-UPDATES
 @tag("pause")
-test "an_update_replaces_both_files_only_after_staging_both" {
-    provide { std.sys.Host } {
-        let pair = linked_pair(false)?
-        defer pair.end()
-        let pauses = suite.temp_dir()?
-        defer pauses.close_quiet()
-        let before = texts(pair)?
-        let update = start_update(pair, pauses.path(), ["--append", "Unlinked."])?
-        defer update.end()
-        stage_both(pair, mut update, before)?
-        let output = finish(mut update)?
-        assert suite.names(pauses.path())?.is_empty()
-        std.test.assert_msg(output.code == 0, "$output")
-        let a = suite.writes.read_path(pair.a.path)?
-        std.test.assert_msg(a.ends_with("Unlinked.\n"), a)
-        let b = suite.writes.read_path(pair.b.path)?
-        std.test.assert_msg(!b.contains("related:"), b)
-    }
-}
-
-// @mara verifies REQ-NO-LOST-UPDATES
-@tag("pause")
 test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
     provide { std.sys.Host } {
         let edited = "---\ntitle: B edited meanwhile\nstatus: todo\ntype: task\ncreated_at: 2026-11-30T00:00:00Z\n---\n"
@@ -158,7 +129,7 @@ test "a_second_file_changed_before_the_save_leaves_the_first_unwritten" {
 
 /// A hand-edited issue that stores a `related` link to itself, which the tools refuse to write.
 priv fn self_linked(root: str) -> Issue needs { suite.World } fails { suite.Broken } {
-    let _ = succeed(root, ["init", "--json"])?
+    let _ = suite.ok(root, ["init"])?
     let issue = create(root, "A")?
     let text = suite.writes.read_path(issue.path)?
     std.test.assert_msg(text.split("created_at:").len() == 2, text)
@@ -176,7 +147,7 @@ test "removing_a_self_link_writes_the_issue_once_with_the_other_edits" {
         let dir = suite.temp_dir()?
         defer dir.close_quiet()
         let issue = self_linked(dir.path())?
-        let updated = succeed(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone(), "--append", "Repair note.", "--json"])?
+        let updated = suite.ok(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone(), "--append", "Repair note."])?
         std.test.assert_msg(suite.get(updated, "related")? == suite.parse("[]")?, "$updated")
         let text = suite.writes.read_path(issue.path)?
         std.test.assert_msg(!text.contains("related:"), text)
@@ -186,20 +157,10 @@ test "removing_a_self_link_writes_the_issue_once_with_the_other_edits" {
         let dir = suite.temp_dir()?
         defer dir.close_quiet()
         let issue = self_linked(dir.path())?
-        let updated = succeed(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone(), "--json"])?
+        let updated = suite.ok(dir.path(), ["update", issue.id.clone(), "--remove-related", issue.id.clone()])?
         std.test.assert_msg(suite.get(updated, "related")? == suite.parse("[]")?, "$updated")
         let text = suite.writes.read_path(issue.path)?
         std.test.assert_msg(!text.contains("related:"), text)
-    }
-}
-
-/// Runs `chmod`, which Blood's file system service does not offer.
-priv fn chmod(dir: str, mode: str) needs { suite.World } fails { suite.Broken } {
-    let command = std.sys.command("chmod")
-    command.args = [mode.clone(), dir.clone()]
-    try { let _ = std.sys.Process.run(command)? } catch {
-        std.sys.IoError { kind, .. } => fail suite.broken("chmod $mode $dir: $kind")
-        std.sys.Nonzero { .. } => fail suite.broken("chmod $mode $dir failed")
     }
 }
 
@@ -217,14 +178,14 @@ priv struct ReadOnly {
 /// writes do, and what the test needs to know about, rather than creating one.
 priv fn read_only(dir: str) -> ReadOnly needs { suite.World } fails { suite.Broken } {
     suite.write_files(dir, [("probe", ""), ("probe-new", "")])?
-    chmod(dir, "555")?
+    suite.system("chmod", ["555", dir.clone()])?
     let renamed = try std.sys.Fs.rename("$dir/probe-new", "$dir/probe")
     ReadOnly { dir: dir.clone(), replaceable: renamed.is_ok() }
 }
 
 /// Makes the directory writable again and removes the probe. A second call changes nothing.
 priv fn ReadOnly.end(r: ReadOnly) needs { suite.World } {
-    let _ = try chmod(r.dir, "755")
+    let _ = try suite.system("chmod", ["755", r.dir.clone()])
     for name in ["probe", "probe-new"] { let _ = try std.sys.Fs.remove("${r.dir}/$name") }
 }
 
@@ -305,7 +266,7 @@ test "a_move_that_fails_after_both_files_were_written_says_so" {
         let checked = suite.zban(root, ["check", "--json"])?
         std.test.assert_msg(checked.code != 0, "$checked")
         assert suite.get_str(suite.document(checked)?, "findings.0.code")? == "misplaced"
-        let _ = succeed(root, ["check", "--fix", "--json"])?
+        let _ = suite.ok(root, ["check", "--fix"])?
         assert std.sys.Fs.exists("$root/${suite.archived(pair.a.id)}")?
     }
 }

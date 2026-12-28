@@ -2,11 +2,6 @@
 /// in memory.
 namespace zban
 
-/// `Pause.Meddle` of `files_tests.blood` for this file: a dotted name is private to its own file.
-priv layer Pause.Interfere(move meddling: Meddling): Pause needs { std.sys.Fs } {
-    fn at(path: str) fails { Error } { meddle(meddling, path)? }
-}
-
 // @mara verifies REQ-ONE-FILE
 test "discovery walks up to the nearest configuration" {
     provide { std.sys.MemFs } {
@@ -114,7 +109,7 @@ test "a move blocked by a file named archive reports the saved contents" {
         put("$dir/a.md", "old a")?
         let project = Project { root: std.path.parent(dir)?, prefix: "zb" }
         let file = RawFile { path: "$dir/a.md", archived: false, bytes: std.bytes.of_str("old a"), unreadable: .None }
-        provide { Pause.Interfere(Meddling { at: "a.md", path: "$dir/archive", text: .Some("theirs") }) } {
+        provide { Pause.Meddle(Meddling { at: "a.md", path: "$dir/archive", text: .Some("theirs") }) } {
             assert update_result(project, [Change { file, bytes: std.bytes.of_str("new a"), archive: true }])
                 == "io: wrote $dir/a.md, but then the move failed: $dir/archive: File exists (os error 17). $REPAIR. $ADVICE"
         }
