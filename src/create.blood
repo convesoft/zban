@@ -45,8 +45,10 @@ pub struct CreateRequest {
 /// Creates a project in `directory`.
 pub fn init(directory: str, prefix: Option<str>) -> Initialized
     needs { std.sys.Fs, std.sys.Random, Pause, Removal } fails { Error } {
+    // Before anything is created, because this can fail.
+    let enclosing = enclosing_dir(directory)?
     let project = Project.init(directory, prefix ?? DEFAULT_PREFIX)?
-    Initialized { path: project.dir(), prefix: project.prefix.clone(), enclosing: project.enclosing_dir() }
+    Initialized { path: project.dir(), prefix: project.prefix.clone(), enclosing }
 }
 
 /// Creates one issue. Reports faults in a fixed order: the values, the relations, then the closing

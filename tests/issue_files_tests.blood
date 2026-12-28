@@ -206,6 +206,41 @@ test "new_files_have_the_permissions_that_the_umask_allows" {
     }
 }
 
+/// A nested `.zban/` that cannot be examined may hold the nearest project, so every command stops there
+/// instead of using the project above it. One that is missing is no such failure.
+// @mara verifies REQ-ONE-FILE
+test "an_unreadable_nested_project_stops_commands_before_they_write" {
+    provide { std.sys.Host } {
+        let dir = suite.temp_dir()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let nested = "$root/nested"
+        std.sys.Fs.make_dir_all("$nested/below")?
+        // A file of that name holds no configuration, so the search goes on above it.
+        suite.write_files("$nested/below", [(".zban", "")])?
+        std.test.assert_eq_str("no project", suite.error_code("$nested/below", ["list"])?, "project_not_found")
+        for place in [root.clone(), nested.clone()] { let _ = suite.ok(place, ["init"])? }
+        let before = suite.snapshot(root, [])?
+
+        system("chmod", ["000", "$nested/.zban"])?
+        let outputs: Vec<(str, suite.Output)> = []
+        {
+            // The directory can be removed only with its permissions back.
+            defer { let _ = try system("chmod", ["755", "$nested/.zban"]) }
+            let runs: Vec<Vec<str>> = [["list"], ["create", "Lost"], ["check"], ["init"]]
+            for args in runs {
+                outputs.push((args[0].clone(), suite.zban("$nested/below", args)?))
+            }
+        }
+        for (command, output) in outputs {
+            std.test.assert_msg(output.code == 1, "$command: $output")
+            std.test.assert_msg(output.stderr.contains("[io]"), "$command: $output")
+            std.test.assert_msg(output.stderr.contains("$nested/.zban/config.toml: Permission denied"), "$command: $output")
+        }
+        assert suite.snapshot(root, [])? == before
+    }
+}
+
 /// A link to a file counts as that file, and an update replaces the link and not the file behind it. A
 /// link that leads nowhere and a directory are no issues.
 // @mara verifies REQ-ONE-FILE
