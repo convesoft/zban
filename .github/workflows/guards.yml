@@ -1,0 +1,33 @@
+# Breaks each guard against lost or partial writes and requires that a test in src/ notices it
+# (ADR-GUARD-CHECK). It runs after a merge, so no pull request waits for it.
+name: Guards
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, chore/guards-in-ci] # TEMPORARY: the branch, to measure
+    paths:
+      - src/**
+      - scripts/blood
+      - scripts/verify-guards.mjs
+      - .github/actions/install-blood/**
+      - .github/workflows/guards.yml
+
+permissions:
+  contents: read
+
+# No `concurrency`: a shared group would cancel a waiting run even without `cancel-in-progress`, and
+# each merge needs its own result.
+
+jobs:
+  guards:
+    name: Break each guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-blood
+      - uses: ./.github/actions/install-tools
+      - run: dev verify guards
