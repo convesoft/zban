@@ -14,8 +14,12 @@ programs = ["blood", "clang", "hyperfine", "ld.lld", "node", "pnpm", "zban"]
 run = "scripts/blood build"
 weight = "light"
 
+# dev runs steps side by side unless one needs the other. `check`, `test` and `verify contracts` write
+# the same Blood stores, and Blood stops a check when a test starts on its store. The last two also
+# write src/out/zban-debug. So each needs the one before it.
 [task.test]
 run = "scripts/test.sh"
+needs = ["check"]
 weight = "light"
 
 [task.check]
@@ -27,6 +31,7 @@ run = "pnpm run check:assumptions"
 
 [task.verify.variant.contracts]
 run = "pnpm run verify:contracts"
+needs = ["test"]
 weight = "light"
 
 [task.verify.variant.guards]
@@ -36,7 +41,7 @@ run = "pnpm run verify:guards"
 run = "pnpm run benchmark:cli"
 weight = "exclusive"
 
-# What must pass before a change is done, the fast ones first.
+# What must pass before a change is done. The assumptions only read, so they run beside the others.
 [task.checks]
 needs = [
   "check",
