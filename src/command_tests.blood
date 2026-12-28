@@ -207,10 +207,14 @@ test "each tool runs its operation and refuses arguments that it does not name" 
             ("list_issues", r#"{"tag":["x"]}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `tag`"}}"#)
             ("show_issues", r#"{"ids":["zb-bbbbbb"]}"#, r#"{"issues":[{"id":"zb-bbbbbb""#)
             ("show_issues", "{}", r#"{"error":{"code":"usage","message":"invalid arguments: missing field `ids`"}}"#)
+            ("show_issues", r#"{"nope":1}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `nope`"}}"#)
             ("create_issue", r#"{"title":"New","type":"bug","status":"draft"}"#, r#"{"id":"zb-"#)
+            ("create_issue", r#"{"nope":1}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `nope`"}}"#)
             ("delete_issue", r#"{"id":"zb-aaaaaa"}"#, r#"{"error":{"code":"referenced""#)
             ("delete_issue", r#"{"id":"zb-bbbbbb"}"#, r#"{"id":"zb-bbbbbb""#)
+            ("delete_issue", r#"{"nope":1}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `nope`"}}"#)
             ("check_issues", "{}", r#"{"findings":[]}"#)
+            ("check_issues", r#"{"nope":1}"#, r#"{"error":{"code":"usage","message":"invalid arguments: unknown field `nope`"}}"#)
             ("check_issues", r#"{"directory":5}"#, r#"{"error":{"code":"usage","message":"invalid arguments: `directory`: expected str"}}"#)
         ]
         for row in rows {

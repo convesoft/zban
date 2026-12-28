@@ -165,7 +165,7 @@ test "create_and_list_take_tags_and_not_tags_and_refuse_the_singular" {
     }
 }
 
-/// Usage failures that only MCP has: a relative `directory`, and tools that do not exist.
+/// A relative `directory` is a usage failure that only MCP has.
 // @mara verifies REQ-MCP-STDIO
 test "a_relative_directory_is_rejected" {
     provide { std.sys.Host } {

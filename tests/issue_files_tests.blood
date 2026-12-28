@@ -87,25 +87,27 @@ priv fn permissions(path: str) -> u32 needs { suite.World } fails { suite.Broken
 // @mara verifies REQ-PRESERVE-CONTENT
 test "new_files_have_the_permissions_that_the_umask_allows" {
     provide { std.sys.Host } {
-        let dir = suite.temp_dir()?
-        defer dir.close_quiet()
-        let root = dir.path()
-        suite.system("touch", ["$root/file"])?
-        suite.system("mkdir", ["$root/directory"])?
-        let file = permissions("$root/file")?
-        let directory = permissions("$root/directory")?
-        let _ = suite.ok(root, ["init"])?
-        let open = suite.get_str(suite.ok(root, ["create", "Open"])?, "path")?
-        let closed = suite.get_str(suite.ok(root, ["create", "Closed", "-s", "done"])?, "path")?
-        for path in ["$root/.zban", "$root/.zban/archive"] { std.test.assert_eq(path, permissions(path)?, directory) }
-        for path in ["$root/.zban/config.toml", open.clone(), closed.clone()] { std.test.assert_eq(path, permissions(path)?, file) }
+        // Without a umask, every permission that zban asks for shows. With one, it must not add any back.
+        for umask in ["000", "022"] {
+            let dir = suite.temp_dir()?
+            defer dir.close_quiet()
+            let root = dir.path()
+            let script = r#"unset ZBAN_TEST_PAUSE; umask "$2"; cd "$1" && touch file && mkdir directory && "$0" init && "$0" create Open && "$0" create Closed -s done"#
+            suite.system("sh", ["-c", script, suite.zban_bin()?, root.clone(), umask.clone()])?
+            let file = permissions("$root/file")?
+            let directory = permissions("$root/directory")?
+            let open = suite.get_str(suite.ok(root, ["list"])?, "issues.0.path")?
+            let closed = "$root/.zban/archive/${suite.names("$root/.zban/archive")?[0]}"
+            for path in ["$root/.zban", "$root/.zban/archive"] { std.test.assert_eq(path, permissions(path)?, directory) }
+            for path in ["$root/.zban/config.toml", open.clone(), closed.clone()] { std.test.assert_eq(path, permissions(path)?, file) }
 
-        // 0664, 0755 and 0444. A file that nobody may write can still be replaced.
-        for (mode, bits) in [("664", 436u32), ("755", 493), ("444", 292)] {
-            suite.system("chmod", [mode.clone(), open.clone()])?
-            let _ = suite.ok(root, ["update", suite.get_str(suite.ok(root, ["list"])?, "issues.0.id")?, "--append", mode.clone()])?
-            std.test.assert_eq(mode, permissions(open)?, bits)
-            std.test.assert_msg(suite.writes.read_path(open)?.ends_with("\n$mode\n"), mode)
+            // 0664, 0755 and 0444. A file that nobody may write can still be replaced.
+            for (mode, bits) in [("664", 436u32), ("755", 493), ("444", 292)] {
+                suite.system("chmod", [mode.clone(), open.clone()])?
+                let _ = suite.ok(root, ["update", suite.get_str(suite.ok(root, ["list"])?, "issues.0.id")?, "--append", mode.clone()])?
+                std.test.assert_eq(mode, permissions(open)?, bits)
+                std.test.assert_msg(suite.writes.read_path(open)?.ends_with("\n$mode\n"), mode)
+            }
         }
     }
 }
