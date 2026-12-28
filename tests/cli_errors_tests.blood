@@ -84,6 +84,67 @@ test "invalid_usage_exits_with_status_2" {
     }
 }
 
+/// Runs zban with `args` in `dir` after `redirect`, shell code that changes the standard output.
+priv fn redirected(dir: str, redirect: str, args: [str]) -> suite.Output needs { suite.World } fails { suite.Broken } {
+    let command = std.sys.command("bash")
+    command.args = ["-c", "unset ZBAN_TEST_PAUSE; $redirect; exec \"$$0\" \"$$@\"", suite.zban_bin()?]
+    for arg in args { command.args.push(arg.clone()) }
+    command.cwd = dir.clone()
+    command.timeout_ns = suite.DEADLINE.ns.to_u64()
+    let ended = try { std.sys.run_bytes(command, 1_000_000)? } catch { e => fail suite.broken("$redirect: $e") }
+    if ended.timed_out || ended.truncated || ended.spawn.is_some() { fail suite.broken("no end or no start after $redirect") }
+    let .Code(status) = ended.status else { fail suite.broken("a signal ended zban after $redirect") }
+    suite.Output {
+        code: status.to_i64(),
+        stdout: std.text.from_utf8_lossy(ended.stdout),
+        stderr: std.text.from_utf8_lossy(ended.stderr),
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "output_that_cannot_be_written_is_an_io_error" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        let root = dir.path()
+        let finished = "error: the command finished, but its output could not be written: "
+        let commands: Vec<Vec<str>> = [
+            ["list"], ["--json", "list"], ["prime"], ["--help"],
+            ["create", "Saved once"], ["--json", "update", A, "--title", "Saved too"], ["delete", G],
+        ]
+        for args in commands {
+            let output = redirected(root, "exec >/dev/full", args)?
+            std.test.assert_msg(output.code == 1, "$args: $output")
+            std.test.assert_msg(output.stderr.starts_with(finished) && output.stderr.ends_with(" [io]\n"), "$args: $output")
+        }
+        let (_, listed) = suite.run_json(root, ["list", "--search", "Saved"])?
+        assert suite.get_list(listed, "issues")?.len() == 2
+        assert suite.error_code(root, ["show", G])? == "not_found"
+
+        // The reason of a failed command is not lost with its document.
+        let output = redirected(root, "exec >/dev/full", ["--json", "show", "zb-000000"])?
+        std.test.assert_msg(output.code == 1 && output.stderr.contains("[not_found]\n"), "$output")
+        std.test.assert_msg(output.stderr.ends_with(" [io]\n") && !output.stderr.contains("finished"), "$output")
+    }
+}
+
+// @mara verifies REQ-JSON-OUTPUT
+test "a_closed_pipe_is_no_error" {
+    provide { std.sys.Host } {
+        let dir = suite.fixture.project()?
+        defer dir.close_quiet()
+        // The reader has ended before zban starts.
+        let closed = r"exec > >(:); wait $!"
+        let runs: Vec<(Vec<str>, i64)> = [
+            (["list"], 0), (["--json", "list"], 0), (["--json", "show", "zb-000000"], 1), (["--json", "nope"], 2),
+        ]
+        for (args, code) in runs {
+            let output = redirected(dir.path(), closed, args)?
+            std.test.assert_msg(output.code == code && output.stderr.is_empty(), "$args: $output")
+        }
+    }
+}
+
 /// Every error code. "the error codes are those of the Rust version" in
 /// `src/vocabulary_tests.blood` fails when zban gets another one, which then needs a case below.
 priv const CODES: [str; 18] = [

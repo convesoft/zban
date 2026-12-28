@@ -172,8 +172,7 @@ pub fn run_command(words: Vec<str>) -> u8
     let arguments = Arguments.parse(words) catch {
         stop => {
             if stop.code != 0 { return report_error(json_requested(words), Error.new(.Usage, cli.show(stop).trim_end())) }
-            write_out(cli.show(stop))
-            return 0
+            return write_out(cli.show(stop), 0, FINISHED)
         }
     }
     try {
@@ -183,9 +182,8 @@ pub fn run_command(words: Vec<str>) -> u8
                 write_err("warning: skipped ${warning.path}: ${warning.message} [${warning.code}]\n")
             }
         }
-        write_out(reply.text)
-        if !reply.text.is_empty() && !reply.text.ends_with("\n") { write_out("\n") }
-        if reply.failed { 1 } else { 0 }
+        if !reply.text.is_empty() && !reply.text.ends_with("\n") { reply.text.push("\n") }
+        write_out(reply.text, if reply.failed { 1 } else { 0 }, FINISHED)
     } catch { e => report_error(arguments.json, e) }
 }
 
@@ -293,15 +291,31 @@ pub fn error_json(error: Error) -> str {
 /// Prints `error` and returns its exit status: 2 for invalid usage, 1 otherwise.
 // @mara implements REQ-JSON-OUTPUT
 priv fn report_error(json: bool, error: Error) -> u8 needs { std.sys.Stdio } {
-    if json {
-        write_out("${error_json(error)}\n")
-    } else {
-        write_err("error: ${error.message} [${error.code.as_str()}]\n")
-    }
-    if error.code == .Usage { 2 } else { 1 }
+    let status: u8 = if error.code == .Usage { 2 } else { 1 }
+    let line = "error: ${error.message} [${error.code.as_str()}]\n"
+    if json { return write_out("${error_json(error)}\n", status, "${line}error: the command failed, and") }
+    write_err(line)
+    status
 }
 
-/// Writes to standard output, ignoring a closed pipe such as `| head`.
-priv fn write_out(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out_no_sigpipe(text) }
+/// How `write_out` starts its error after a command that ran, so that nobody repeats a saved change.
+priv const FINISHED: str = "error: the command finished, but"
+
+/// Writes to standard output and returns `status`. A closed pipe, such as `| head`, is no error.
+/// After another failure, prints an `io` error that starts with `outcome` and returns 1.
+// @mara implements REQ-JSON-OUTPUT
+priv fn write_out(text: str, status: u8, outcome: str) -> u8 needs { std.sys.Stdio } {
+    if text.is_empty() { return status }
+    try {
+        std.sys.Stdio.write_out_no_sigpipe(text)?
+        status
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .BrokenPipe { return status }
+            write_err("$outcome its output could not be written: ${os_error(kind)} [io]\n")
+            1
+        }
+    }
+}
 
 priv fn write_err(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(text) }
