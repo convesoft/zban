@@ -27,7 +27,7 @@ dev 0.5.0 runs the steps of one call side by side. The order in the `needs` of a
 ## Summary of Changes
 
 - `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml` pin 0.5.0.
-- In `dev.toml`, `verify contracts` needs `test`, and `test` needs `check`. All three write the Blood stores of the checkout, and the last two write `src/out/zban-debug`. Only `check --variant assumptions` runs beside them, because it only reads.
+- In `dev.toml`, `verify contracts` needs `test`, and `test` needs `check`. All three write the Blood stores of the checkout, and `test` and `verify contracts` also write `src/out/zban-debug`. Only `check --variant assumptions` runs beside them, because it only reads.
 - `release.yml` and `[release]` stay as they are. With 0.5.0, `dev npm pack`, `dev npm publish --dry-run`, `dev release publish --dry-run`, `dev npm check` and `dev npm verify` all pass on the published files of 2.0.0-rc.5.
 - Checks: `dev checks` with 0.5.0, twice from a clean build and three times after it, each with 171 and 127 tests, as with 0.4.1. CI on the pull request covers the last item.
 
