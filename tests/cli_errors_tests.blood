@@ -113,7 +113,7 @@ test "output_that_cannot_be_written_is_an_io_error" {
             ["create", "Saved once"], ["--json", "update", A, "--title", "Saved too"], ["delete", G],
         ]
         for args in commands {
-            let output = redirected(root, "exec >/dev/full", args)?
+            let output = redirected(root, "exec 1</dev/null", args)?
             std.test.assert_msg(output.code == 1, "$args: $output")
             std.test.assert_msg(output.stderr.starts_with(finished) && output.stderr.ends_with(" [io]\n"), "$args: $output")
         }
@@ -122,7 +122,7 @@ test "output_that_cannot_be_written_is_an_io_error" {
         assert suite.error_code(root, ["show", G])? == "not_found"
 
         // The reason of a failed command is not lost with its document.
-        let output = redirected(root, "exec >/dev/full", ["--json", "show", "zb-000000"])?
+        let output = redirected(root, "exec 1</dev/null", ["--json", "show", "zb-000000"])?
         std.test.assert_msg(output.code == 1 && output.stderr.contains("[not_found]\n"), "$output")
         std.test.assert_msg(output.stderr.ends_with(" [io]\n") && !output.stderr.contains("finished"), "$output")
     }

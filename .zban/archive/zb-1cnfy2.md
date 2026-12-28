@@ -24,6 +24,6 @@ A caller can tell that the output was lost, and does not repeat a change that wa
 
 `write_out` in `src/command.blood` now returns the exit status. A closed pipe keeps the status of the command. Any other failure prints an `io` error on standard error and gives status 1. After a command that ran, the error starts with "the command finished, but", so that nobody repeats a saved change. If the JSON document of an error is lost, standard error names that error first. REQ-JSON-OUTPUT and the table of error codes state the rule.
 
-Checks: `dev checks` passed on `main` at 04bf19e with 171 and 129 tests and 33 contracts. `output_that_cannot_be_written_is_an_io_error` in `tests/cli_errors_tests.blood` failed before the fix (exit status 0). `a_closed_pipe_is_no_error` starts zban after the reader has ended. macOS is untested and has no `/dev/full`.
+Checks: `dev checks` passed on `main` at 04bf19e with 171 and 129 tests and 33 contracts. `output_that_cannot_be_written_is_an_io_error` in `tests/cli_errors_tests.blood` failed before the fix (exit status 0). `a_closed_pipe_is_no_error` starts zban after the reader has ended. macOS is untested. The test writes to a standard output that is open only for reading, because macOS has no `/dev/full` and the release runs the tests there.
 
 Ruled out: copying the output to add its last newline, which would hold a large list in memory twice.
