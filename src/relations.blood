@@ -12,10 +12,15 @@ pub struct IssueFile {
     pub problems: Vec<Problem>
 }
 
+/// The ID that the name of an issue file stands for, or `.None` when it is not one.
+pub fn id_of_path(prefix: str, path: str) -> Option<str> {
+    let name = std.path.file_name_view(path) ?? ""
+    parse_id(prefix, if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" })
+}
+
 /// Reads the issue in `raw`.
 pub fn IssueFile.read(mut parser: HeaderParser, prefix: str, move raw: RawFile) -> IssueFile {
-    let name = std.path.file_name_view(raw.path) ?? ""
-    let id = parse_id(prefix, if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { "" })
+    let id = id_of_path(prefix, raw.path)
     if raw.unreadable is .Some(reason) {
         let problems: Vec<Problem> = [Problem { code: .Unparseable, message: "cannot read the file: $reason" }]
         return IssueFile { raw, id, issue: .None, problems }

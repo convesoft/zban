@@ -188,6 +188,12 @@ before `zban check --fix`. It moves misplaced files, except relative symbolic
 links, which would break in the other directory, and deletes `.zban-*.tmp`
 files, including those a running write may still need.
 
+`unparseable` also covers an issue file that is a symbolic link and leads
+nowhere, for example because its target was archived or deleted. `list` and
+`show` treat such an issue as missing without a warning. Point the link to its
+file again, or delete it. `check --fix` can itself break a link when it moves
+the target, and then reports that.
+
 ## Requirements
 
 ---
@@ -248,8 +254,8 @@ another. Creation must reject a taken name. See
 
 Before moving or deleting an issue, compare its bytes with those last read or
 written. Leave a changed file in place. A stale deletion fails with `conflict`.
-If the source of a move changed or vanished and the destination is free,
-`check --fix` reports `conflict`.
+If the source of a move changed or vanished, `check --fix` goes on with the next file
+and reports what is on disk afterwards.
 
 ---
 
@@ -415,4 +421,5 @@ if at least one such file remains.
 Report findings in path and code order with severity, code, absolute path, and
 message. Only errors fail the check. With `--fix`, move misplaced files without
 replacing a target or breaking a relative symbolic link, delete leftover temporary
-files, and report remaining findings at their current paths.
+files, and report the findings that remain on disk afterwards. Report an issue file
+that is a symbolic link and leads nowhere as `unparseable`.

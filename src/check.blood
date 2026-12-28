@@ -34,20 +34,20 @@ pub fn Checked.has_errors(checked: Checked) -> bool {
 ///
 /// With `fix`, each misplaced file first moves into the directory that its status requires, unless
 /// that name is taken or the file is a relative link, and each leftover temporary file is deleted.
-/// The findings are those that remain.
+/// The findings are those of a new check afterwards, because a move can break a link to the moved file.
 // @mara implements REQ-CHECK
 pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock, Pause, Removal } fails { Error } {
     let root = find_root(start)?
     match move Project.try_open(root)? {
         .Ok(project) => {
-            let Loaded { issues, temporary } = project.load()?
-            let files = read_files(project.prefix, issues)
+            let loaded = project.load()?
             if fix {
-                place_all(project, mut files)?
+                let Loaded { issues, temporary, .. } = move loaded
+                place_all(project, read_files(project.prefix, issues))?
                 for path in temporary { delete_temporary(path)? }
-                temporary = []
+                return check(root, false)?
             }
-            Checked { findings: findings(project, Graph.new(files), temporary) }
+            Checked { findings: findings(project, move loaded) }
         }
         .Err(message) => {
             Checked { findings: [Finding.new(config_path(root), Problem { code: .InvalidConfig, message })] }
@@ -55,22 +55,28 @@ pub fn check(start: str, fix: bool) -> Checked needs { std.sys.Fs, std.sys.Clock
     }
 }
 
-/// Moves each misplaced file.
-priv fn place_all(project: Project, mut files: Vec<IssueFile>) needs { std.sys.Fs, Pause } fails { Error } {
-    for i in 0..files.len() {
-        let .Some(issue) = files[i].issue else { continue }
+/// Moves each misplaced file. One whose new name is taken stays, and so does one that changed or
+/// vanished since it was read, such as a link to a file that has just moved.
+priv fn place_all(project: Project, files: Vec<IssueFile>) needs { std.sys.Fs, Pause } fails { Error } {
+    for file in files {
+        let .Some(issue) = file.issue else { continue }
         let closed = issue.status.is_closed()
-        if closed == files[i].raw.archived { continue }
-        match move (try project.place(files[i].raw, closed)) {
-            .Ok(placed) => files[i].raw = placed
-            // The name is taken, and the finding remains.
-            .Err(e) => if e.code != .AmbiguousId { fail e }
-        }
+        if closed == file.raw.archived { continue }
+        let placed = try project.place(file.raw, closed)
+        if placed is .Err(e) && e.code != .AmbiguousId && e.code != .Conflict { fail e }
     }
 }
 
-priv fn findings(project: Project, graph: Graph, temporary: Vec<std.path.OsPath>) -> Vec<Finding> needs { std.sys.Fs } {
+priv fn findings(project: Project, move loaded: Loaded) -> Vec<Finding> needs { std.sys.Fs } {
+    let Loaded { issues, dangling, temporary } = move loaded
+    let graph = read_graph(project.prefix, issues)
     let found: Vec<Finding> = []
+    for path in dangling {
+        // Other names can be meant to lead nowhere, such as the lock files of Emacs, `.#<name>`.
+        if id_of_path(project.prefix, path).is_none() { continue }
+        let message = "the file is a link that leads nowhere; point it to its issue file again or delete it"
+        found.push(Finding.new(path, Problem { code: .Unparseable, message }))
+    }
     for path in temporary {
         let message = "a temporary file that an interrupted write left behind; `zban check --fix` deletes it"
         found.push(Finding.new(path.to_str_lossy(), Problem { code: .TemporaryFile, message }))
