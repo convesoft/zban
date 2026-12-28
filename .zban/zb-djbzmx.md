@@ -30,3 +30,5 @@ The Blood program is on `main` since #130, still as 1.0.0. The user chose a rele
 - 2.0.0-rc.4 is on npm under `next` since 2026-12-27 (zb-rqgdnw). The program is the same as rc.3. It is the first release with `dev`.
 
 - 2.0.0-rc.5 is on npm under `next` since 2026-12-27 (zb-prg5mb). Its npm command is the native program, so an update must allow the install script.
+
+- 2.0.0-rc.6 is on npm under `next` since 2026-12-28 (zb-g6tjmf). It has the fixes since rc.5, most of them for `check` and for issue files that are links.
