@@ -162,7 +162,8 @@ priv fn exercise<E>(dir: str, call: Request -> std.json.Value fails E) needs { s
         arguments: "{\"id\": \"$id\", \"remove_tag\": [\"storage\"]}"
     })?
     let left = suite.get_list(removed, "tags")?
-    for i in 0..left.len() { std.test.assert_msg(suite.get(left, "$i")? != std.json.Value.Str("storage"), "$removed") }
+    let kept = stored.filter { tag => tag != "storage" }
+    std.test.assert_msg(left == suite.parse(json(kept))?, "$removed")
 
     // Hand-written files that carry a refused tag between accepted ones.
     for n in 0..REFUSED.len() {

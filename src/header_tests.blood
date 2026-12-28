@@ -82,7 +82,7 @@ test "a header reads the same after any other header" {
 }
 
 test "lines below an unknown key are kept up to the next key" {
-    for block in ["notes: |\n  text\n  # kept\n", "notes: |+\n  text\n\n\n", "notes: >-\n  a\n\n  # b\n  c\n", "notes: |\r\n  a\r\n  # b\r\n", "notes: [\n  a,\n ]\n"] {
+    for block in ["notes: |\n  text\n  # kept\n", "notes: |+\n  text\n\n\n", "notes: >-\n  a\n\n  # b\n  c\n", "notes: |\r\n  a\r\n  # b\r\n", "notes: [\n  a,\n ]\n", "notes:\n-\ta\n", "notes:\n-\n  a: 1\n", "notes: a\n\t# b\n\t\n"] {
         for after in ["", "status: todo\n"] {
             let entries = parse_header("title: a\n$block$after", 2)?
             assert entries[1].text == block
@@ -100,13 +100,14 @@ test "an integer of any size is quoted" {
 
 // @mara verifies ADR-BLOOD-DEPENDENCIES
 test "a header that YAML or zban cannot place is refused with its line" {
-    let rows: [(str, str); 30] = [
+    let rows: [(str, str); 31] = [
         ("title: a: b\n", "2: mapping values are not allowed in this context"),
         ("title: a\ntitle: b\n", "3: duplicate mapping key"),
         ("notes: [\n  a,\n]\n", "4: flow continuation line not indented enough"),
         ("title: x\0y\n", "2: forbidden control character"),
         ("- a\n", "2: start the first key in the first column of its own line"),
         ("title\n", "2: expected `key: value`"),
+        ("[a, b]\n", "2: expected `key: value`"),
         ("title: a\n...\n", "3: expected `key: value`"),
         ("%YAML 1.2\ntitle: a\n", "3: expected '---' after directives"),
         ("? title\n: a\n", "2: expected the key `title` here, in the first column and without quotes"),
