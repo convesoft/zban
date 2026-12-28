@@ -135,7 +135,7 @@ test "a_closed_pipe_is_no_error" {
         defer dir.close_quiet()
         // The only reader is closed before zban starts. It is no background process, because the end
         // of one can interrupt the opening of the pipe on macOS.
-        let closed = r"mkfifo pipe; exec 3<>pipe >pipe 3>&-; rm pipe"
+        let closed = r"mkfifo pipe && exec 3<>pipe >pipe 3>&- && rm pipe || exit 125"
         let runs: Vec<(Vec<str>, i64)> = [
             (["list"], 0), (["--json", "list"], 0), (["--json", "show", "zb-000000"], 1), (["--json", "nope"], 2),
         ]
