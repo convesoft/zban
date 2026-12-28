@@ -21,13 +21,19 @@ permissions:
 
 jobs:
   guards:
-    name: Break each guard
+    name: Break each guard (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/install-blood
       - uses: ./.github/actions/install-tools
-      - run: dev verify guards
+      - run: dev verify guards "$PART"

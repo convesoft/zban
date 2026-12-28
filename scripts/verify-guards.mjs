@@ -2,9 +2,10 @@
 // checks that a test in src/ then fails.
 //
 //   node scripts/verify-guards.mjs [PATTERN]      only guards whose description matches PATTERN
+//   node scripts/verify-guards.mjs PART/PARTS     such as 1/4, every fourth guard from the first
 //
 // Prints one line for each guard and exits with 1 when the tests miss one. Takes about 10 s a guard, so
-// run two halves at once, such as '^(stage|create)' and '^(?!stage|create)'.
+// run the parts at once, such as 1/2 and 2/2. Together they have each guard once.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -76,8 +77,11 @@ const GUARDS = [
   ['sync: an error other than a missing feature is reported', '!is_unsupported(e.kind) && !(e.kind is .Invalid)', 'e.kind is .Invalid'],
 ];
 
-const pattern = new RegExp(process.argv[2] ?? '');
-if (!GUARDS.some(([name]) => pattern.test(name))) throw new Error(`no guard matches ${pattern}`);
+const choice = process.argv[2] ?? '';
+const [part, parts] = /^\d+\/\d+$/.test(choice) ? choice.split('/').map(Number) : [];
+const pattern = new RegExp(choice);
+const chosen = GUARDS.filter(([name], i) => (parts === undefined ? pattern.test(name) : i % parts === part - 1));
+if (!chosen.length) throw new Error(`no guard matches ${choice}`);
 const base = join(homedir(), '.tmp');
 mkdirSync(base, { recursive: true });
 const scratch = mkdtempSync(join(base, 'guards.'));
@@ -103,8 +107,7 @@ try {
   spawnSync(blood, ['pkg', 'fetch']);
   const before = runTests();
   if (!before.isRun || before.isCaught) throw new Error(`the tests fail before anything is broken:\n${before.text}`);
-  for (const [name, guard, broken] of GUARDS) {
-    if (!pattern.test(name)) continue;
+  for (const [name, guard, broken] of chosen) {
     if (original.split(guard).length !== 2) throw new Error(`${name}: the guard is not there exactly once`);
     writeFileSync(file, original.replace(guard, () => broken));
     const { isRun, isCaught, text } = runTests();
