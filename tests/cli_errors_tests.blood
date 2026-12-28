@@ -133,8 +133,8 @@ test "a_closed_pipe_is_no_error" {
     provide { std.sys.Host } {
         let dir = suite.fixture.project()?
         defer dir.close_quiet()
-        // The reader has ended before zban starts.
-        let closed = r"exec > >(:); wait $!"
+        // The reader has ended before zban starts. Bash 3.2 of macOS cannot wait for a `>(:)`.
+        let closed = r"mkfifo pipe; : <pipe & exec >pipe; wait $!; rm pipe"
         let runs: Vec<(Vec<str>, i64)> = [
             (["list"], 0), (["--json", "list"], 0), (["--json", "show", "zb-000000"], 1), (["--json", "nope"], 2),
         ]
