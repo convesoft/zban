@@ -5,7 +5,7 @@ name: Guards
 on:
   workflow_dispatch:
   push:
-    branches: [main, chore/guards-in-ci] # TEMPORARY
+    branches: [main]
     paths:
       - src/**
       - scripts/blood
