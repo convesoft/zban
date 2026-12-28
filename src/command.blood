@@ -108,7 +108,7 @@ priv fn read_input(mut request: UpdateRequest) needs { std.sys.Stdio } fails { E
             fail Error.new(.Usage, "$first and ${text.0} both read standard input; at most one option can")
         }
         first = text.0.clone()
-        // Read before looking further, as the Rust version does: a failure here comes first.
+        // Read before looking further: a failure here comes first.
         let input: Option<str> = .Some(read_text()?)
         match first {
             "--body" => request.body = input

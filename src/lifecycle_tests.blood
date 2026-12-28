@@ -1,5 +1,4 @@
-/// Closing and archiving, and updates that compare a whole file, without a file system. Expected
-/// values are those of the Rust tests that these replaced.
+/// Closing and archiving, and updates that compare a whole file, without a file system.
 namespace zban
 
 /// A line for each file that `request` changes: its place, `open` or `archive`, and its new text.
@@ -157,8 +156,8 @@ test "a hand-written header is rewritten in canonical form" {
 
 // @mara verifies REQ-PRESERVE-CONTENT
 test "an update keeps block scalars below unknown keys and refuses an indented header" {
-    let rows: [(str, str); 7] = [
-        ("notes: |\n  line one\n  line two\n", ""), ("notes: |-\n  stripped\n\n", ""), ("notes: |+\n  kept\n\n", ""), ("empty: |\n", "")
+    let rows: [(str, str); 8] = [
+        ("notes: |\n  line one\n  line two\n", ""), ("summary: >\n  folded\n  text\n# about the status\n", ""), ("notes: |-\n  stripped\n\n", ""), ("notes: |+\n  kept\n\n", ""), ("empty: |\n", "")
         ("extra:\n  nested: |\n    text\n", ""), ("", "notes: |\n  last\n"), ("", "notes: >-\n  folded\nreviewers: [ana, bo]\nestimate: 3\n")
     ]
     for row in rows {
