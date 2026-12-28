@@ -108,13 +108,13 @@ priv fn misplaced(project: Project, file: IssueFile) -> Option<Problem> needs { 
     if closed == file.raw.archived { return .None }
     let dir = if closed { ".zban/archive/" } else { ".zban/" }
     let place = "the status ${issue.status.as_str()} belongs in $dir"
-    let is_free = (try project.destination(file.raw, closed)) is .Ok(_)
-    let message = if !is_free {
-        "$place, but a file with this name already exists there"
-    } else if (try is_relative_link(file.raw.path)) is .Ok(true) {
-        "$place, but the file is a link that may lead elsewhere from there; move it by hand and check its target"
-    } else {
-        "$place; `zban check --fix` moves the file"
+    let message = match (try project.destination(file.raw, closed)) {
+        .Err(e) => if e.code == .AmbiguousId { "$place, but a file with this name already exists there" } else { "$place, but ${e.message}" }
+        .Ok(_) => if (try is_relative_link(file.raw.path)) is .Ok(true) {
+            "$place, but the file is a link that may lead elsewhere from there; move it by hand and check its target"
+        } else {
+            "$place; `zban check --fix` moves the file"
+        }
     }
     .Some(Problem { code: .Misplaced, message })
 }
