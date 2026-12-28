@@ -206,6 +206,7 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
             for args in runs { outputs.push(suite.zban(root, args)?) }
         }
         assert outputs[0].code == 0 && outputs[1].code == 1
+        for output in outputs { std.test.assert_eq_str("the standard error", output.stderr, "") }
         let listing = suite.document(outputs[0])?
         std.test.assert_eq("listed", suite.ids(listing)?, if expected.len() == 2 { [] } else { ["zb-aaaaaa"] })
         for reports in [suite.get_list(listing, "warnings")?, suite.get_list(suite.document(outputs[1])?, "findings")?] {
@@ -219,10 +220,15 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
                 std.test.assert_msg(expected[i] != "zb-aaaaaa" || message.contains("Permission denied"), message)
             }
         }
-        let codes: Vec<str> = [suite.json_error_code(output) for output in outputs[2..]]
-        // Root reads the first one, which is then no error.
-        let first: str = if expected.len() == 2 { "unreadable" } else { "" }
-        std.test.assert_eq("shown", codes, [first, "unreadable", "not_found"])
+        let codes: Vec<str> = []
+        for i in 2..outputs.len() {
+            // Root reads the first one.
+            if i == 2 && expected.len() == 1 { continue }
+            codes.push(suite.error_of(outputs[i].code, suite.document(outputs[i])?)?)
+        }
+        let shown: Vec<str> = ["unreadable" for _ in expected]
+        shown.push("not_found")
+        std.test.assert_eq("shown", codes, shown)
     }
 }
 
