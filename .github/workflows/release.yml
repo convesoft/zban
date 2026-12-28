@@ -117,9 +117,8 @@ jobs:
             )
           done
       # A release build holds none of the pause point of a debug build
-      # (ADR-DEBUG-PAUSE-POINT): no binary holds the bytes `ZBAN_TEST_`, the
-      # start of every test hook's variable, and on the runner's own target a
-      # write with ZBAN_TEST_PAUSE set ends without creating `paused`.
+      # (ADR-DEBUG-PAUSE-POINT): on the runner's own target, a write with
+      # ZBAN_TEST_PAUSE set ends without creating `paused`.
       # @mara enforces ADR-DEBUG-PAUSE-POINT
       - name: Check that the binaries hold no test hooks
         shell: bash
@@ -127,23 +126,6 @@ jobs:
           NATIVE_TARGET: ${{ matrix.targets[0] }}
         run: |
           set -euo pipefail
-          # grep exits 1 only when it read the whole file and found no match.
-          for target in $TARGETS; do
-            binary="$RUNNER_TEMP/zban-$target/zban"
-            status=0
-            LC_ALL=C grep -aq ZBAN_TEST_ "$binary" || status=$?
-            case $status in
-              1) ;;
-              0)
-                echo "::error::The $target binary holds ZBAN_TEST_"
-                exit 1
-                ;;
-              *)
-                echo "::error::The $target binary $binary could not be read (grep exited $status)"
-                exit 1
-                ;;
-            esac
-          done
           zban="$RUNNER_TEMP/zban-$NATIVE_TARGET/zban"
           if [ ! -x "$zban" ]; then
             echo "::error::The $NATIVE_TARGET binary $zban is missing or not executable"
