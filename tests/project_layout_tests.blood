@@ -2,6 +2,7 @@
 namespace suite.project_layout
 
 // @mara verifies REQ-ONE-FILE
+// @mara verifies REQ-MERGE-SAFE-IDS
 test "init_creates_the_project_once" {
     provide { std.sys.Host } {
         let dir = suite.temp_dir()?
