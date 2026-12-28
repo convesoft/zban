@@ -193,16 +193,22 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
         }
 
         suite.system("chmod", ["000", "$root/locked"])?
-        // The directory can be removed only with its permissions back.
-        defer { let _ = try suite.system("chmod", ["755", "$root/locked"]) }
-        // Root can look into every directory.
-        let is_locked = (try std.sys.Fs.read("$root/locked/issue.md")).is_err()
-        let expected: Vec<str> = if is_locked { ["zb-aaaaaa", "zb-bbbbbb"] } else { ["zb-bbbbbb"] }
-        let listing = suite.ok(root, ["list"])?
-        std.test.assert_eq("listed", suite.ids(listing)?, if is_locked { [] } else { ["zb-aaaaaa"] })
-        let (status, checked) = suite.check_json(root, [])?
-        assert status == 1
-        for reports in [suite.get_list(listing, "warnings")?, suite.get_list(checked, "findings")?] {
+        let expected: Vec<str> = ["zb-aaaaaa", "zb-bbbbbb"]
+        let outputs: Vec<suite.Output> = []
+        {
+            // The directory can be removed only with its permissions back, and a failed `assert` runs no
+            // `defer`, so the outputs are checked afterwards.
+            defer { let _ = try suite.system("chmod", ["755", "$root/locked"]) }
+            // Root can look into every directory.
+            if (try std.sys.Fs.read("$root/locked/issue.md")).is_ok() { expected = ["zb-bbbbbb"] }
+            let runs: Vec<Vec<str>> = [["list", "--json"], ["check", "--json"]]
+            for id in ["zb-aaaaaa", "zb-bbbbbb", "zb-eeeeee"] { runs.push(["show", id.clone(), "--json"]) }
+            for args in runs { outputs.push(suite.zban(root, args)?) }
+        }
+        assert outputs[0].code == 0 && outputs[1].code == 1
+        let listing = suite.document(outputs[0])?
+        std.test.assert_eq("listed", suite.ids(listing)?, if expected.len() == 2 { [] } else { ["zb-aaaaaa"] })
+        for reports in [suite.get_list(listing, "warnings")?, suite.get_list(suite.document(outputs[1])?, "findings")?] {
             std.test.assert_eq("reports", reports.len(), expected.len())
             for i in 0..expected.len() {
                 let report = suite.get(reports, "$i")?
@@ -213,8 +219,10 @@ test "a_link_whose_target_cannot_be_examined_is_reported" {
                 std.test.assert_msg(expected[i] != "zb-aaaaaa" || message.contains("Permission denied"), message)
             }
         }
-        for id in expected { std.test.assert_eq_str(id, suite.error_code(root, ["show", id.clone()])?, "unreadable") }
-        std.test.assert_eq_str("a directory", suite.error_code(root, ["show", "zb-eeeeee"])?, "not_found")
+        let codes: Vec<str> = [suite.json_error_code(output) for output in outputs[2..]]
+        // Root reads the first one, which is then no error.
+        let first: str = if expected.len() == 2 { "unreadable" } else { "" }
+        std.test.assert_eq("shown", codes, [first, "unreadable", "not_found"])
     }
 }
 
