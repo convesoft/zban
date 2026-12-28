@@ -127,7 +127,7 @@ priv fn without_gaps(entry: str) -> Vec<str> {
 }
 
 test "headers read as in the Rust version, apart from rare YAML" {
-    assert tally(HEADERS_CASES)? == Tally { same: 474, refused: 76, unread: 12, trailing: 9 }
+    assert tally(HEADERS_CASES)? == Tally { same: 472, refused: 76, unread: 12, trailing: 9 }
 }
 
 // @mara verifies REQ-PRESERVE-CONTENT

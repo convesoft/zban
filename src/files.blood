@@ -153,7 +153,7 @@ priv fn resolve_dir(start: str) -> str needs { std.sys.Fs } fails { Error } {
 priv fn nearest_root(top: str) -> Option<str> needs { std.sys.Fs } {
     let root = top.clone()
     loop {
-        if is_file_behind(std.path.OsPath.from_str(config_path(root))) { return .Some(root) }
+        if is_regular_file(config_path(root)) { return .Some(root) }
         let above = std.path.parent(root) ?? ""
         if above.is_empty() || above == root { return .None }
         root = above
@@ -762,6 +762,10 @@ priv fn is_taken(path: str) -> bool needs { std.sys.Fs } fails { Error } {
 priv fn is_missing(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
 
 /// Whether `path` is a regular file, or a link to one.
+priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
+    is_file_behind(std.path.OsPath.from_str(path))
+}
+
 priv fn is_file_behind(path: std.path.OsPath) -> bool needs { std.sys.Fs } {
     let found = try std.sys.Fs.stat_follow_os(path)
     found is .Ok(stat) && stat.kind is .File

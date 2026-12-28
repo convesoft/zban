@@ -99,11 +99,7 @@ priv fn after_mcp(id: str, removed: [str]) -> Vec<suite.Entry> needs { suite.Wor
 }
 
 /// `items` as a JSON list.
-priv fn list_of(items: [str]) -> str {
-    let list: Vec<str> = []
-    for item in items { list.push(item.clone()) }
-    std.json.encode(list)
-}
+priv fn list_of(items: [str]) -> str { std.json.encode([item.clone() for item in items]) }
 
 /// A link that the issue being updated stores is removed even when the other issue is damaged, and
 /// only that issue is written. A link to an unknown issue is removed where it is stored, and otherwise
@@ -229,7 +225,7 @@ test "a_failed_removal_writes_none_of_the_other_changes" {
             let (code, document) = suite.run_json(dir.path(), ["update", E, "--append", "More", "--remove-related", A])?
             std.test.assert_msg(code == 0, "$expected: exit status $code: $document")
             std.test.assert_msg(suite.get(document, "related")? == suite.parse("[]")?, "$expected: $document")
-            std.test.assert_msg(suite.snapshot(dir.path(), [])? != before, "$expected: nothing was written")
+            std.test.assert_eq_str(expected, suite.get_str(suite.shown(dir.path(), E)?, "body")?, "Notes\n\nMore\n")
         }
     }
 }

@@ -3,7 +3,7 @@
 //
 //   pnpm run benchmark:cli [--only COMMAND]... [NAME=PATH...]
 //
-// `--only` limits the run to the commands that an unfinished port has.
+// `--only` limits the run to the named commands.
 // Every executable must give the output that the generated project requires, and change no
 // other file, before any of them is timed.
 

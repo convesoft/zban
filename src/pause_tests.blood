@@ -1,9 +1,14 @@
 namespace zban
 
-/// Removes the marker on each sleep if it names a path under `below`, as a test script does.
+/// Removes the marker on each sleep if it names a path under `below`, as a test script does, and
+/// keeps its text in `/seen`.
 priv layer ResumingClock(move marker: str, move below: str): std.sys.Clock needs { std.sys.Fs, std.sys.Clock } {
     fn sleep(_d: std.time.Duration) {
-        if text_at(marker).starts_with(below) { let _ = try std.sys.Fs.remove(marker) }
+        let text = text_at(marker)
+        if text.starts_with(below) {
+            let _ = try std.sys.Fs.write("/seen", std.bytes.of_str(text))
+            let _ = try std.sys.Fs.remove(marker)
+        }
     }
     ..
 }
@@ -14,6 +19,7 @@ test "Pause.Dir publishes the path and waits until the marker is removed" {
         provide { ResumingClock("/pause/paused", "/p/.zban/a.md"), Pause.Dir("/pause") } {
             Pause.at("/p/.zban/a.md")?
         }
+        assert text_at("/seen") == "/p/.zban/a.md"
         assert std.sys.Fs.list("/pause")?.is_empty()
     }
 }

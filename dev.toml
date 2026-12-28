@@ -7,13 +7,17 @@ run = [
 ]
 
 [doctor]
-programs = ["blood", "clang", "hyperfine", "ld.lld", "node", "pnpm", "zban"]
+# .mcp.json starts mara and zban from PATH. The commands below use those that package.json pins.
+programs = ["blood", "clang", "mara", "node", "pnpm", "zban"]
 
 # Debug builds, tests and checks take seconds, so they do not wait in the queue.
 [task.build]
 run = "scripts/blood build"
 weight = "light"
 
+# dev runs steps side by side unless one needs the other. `check`, `test` and `verify contracts` write
+# the same Blood stores, and Blood stops a check when a test starts on its store. So `verify contracts`
+# needs `check`, and no call may run `test` beside one of them.
 [task.test]
 run = "scripts/test.sh"
 weight = "light"
@@ -27,6 +31,7 @@ run = "pnpm run check:assumptions"
 
 [task.verify.variant.contracts]
 run = "pnpm run verify:contracts"
+needs = ["check"]
 weight = "light"
 
 [task.verify.variant.guards]
@@ -36,12 +41,12 @@ run = "pnpm run verify:guards"
 run = "pnpm run benchmark:cli"
 weight = "exclusive"
 
-# What must pass before a change is done, the fast ones first.
+# What must pass before a change is done. The assumptions only read, so they run beside the others.
+# `verify contracts` runs every test, so `test` is not in the list.
 [task.checks]
 needs = [
   "check",
   { task = "check", variant = "assumptions" },
-  "test",
   { task = "verify", variant = "contracts" },
 ]
 

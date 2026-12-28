@@ -19,3 +19,5 @@ The slop audit of 2026-12-27 found helpers in `src/files.blood`, `src/header.blo
 `src/header.blood` and `src/config.blood` use the standard library for hexadecimal text, digits and searches in a set of characters. Both prefix checks are now `is_prefix`, which implements `REQ-MERGE-SAFE-IDS`, and the guard in `scripts/verify-guards.mjs` names it. One test and two assertions that other tests cover are gone. The comments on `RawFile` and on the duration of the guards are correct again. Behaviour is unchanged.
 
 `dev verify guards` caught all 47 guards, in three calls at once. The checks of `dev checks` passed: 170 tests in `src/`, 127 in `tests/`, 33 contracts judged. In the first run the build of `verify contracts` was superseded by that of `test`, which ran at the same time. `dev verify contracts` passed when run again alone.
+
+After the merge with `main`, `is_regular_file` in `src/files.blood` stays, because the fix of zb-fj08jf needs it. `dev checks` passed again on the result, and `dev verify guards` caught the guard of the prefix. The other guards ran before the merge.

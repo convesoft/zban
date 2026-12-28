@@ -44,7 +44,7 @@ test "create refuses invalid requests in a fixed order and writes nothing" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, CountingRandom, Pause.Off } {
         put_project()?
         let rows: Vec<(CreateRequest, str)> = [
-            (CreateRequest { title: "", status: .Some("x") }, "invalid_value: ")
+            (CreateRequest { title: "", status: .Some("x") }, "invalid_value: `title` must be a non-empty single line")
             (CreateRequest { title: "T", status: .Some("x"), issue_type: .Some("y") }, "invalid_value: invalid status")
             (CreateRequest { title: "T", tags: ["ok", "NO"], parent: .Some("x") }, "invalid_value: invalid tag")
             (CreateRequest { title: "T", parent: .Some("x"), related: ["y"] }, "invalid_reference: `parent` names \"x\", which is not an issue ID with prefix `zb`")
@@ -67,6 +67,7 @@ test "create writes one new file where its status belongs" {
         let before = count_files()?
         let open = CreateRequest { title: "Yes: no", tags: ["b", "a", "b"], parent: .Some("ZB-BBBBBB"), blocked_by: ["zb-cccccc", "zb-cccccc"] }
         assert created(open) == "todo "
+        assert std.sys.Fs.list("/w/.zban/archive")?.len() == 2
         let view = create(Project.open("/w")?, CreateRequest { title: "Yes: no", status: .Some("done"), tags: ["b", "a", "b"], body: .Some("- [x] a\n\n\n") })?
         assert view.path == "/w/.zban/archive/${view.id}.md" && view.not_ready == ["status"]
         assert text_at(view.path)

@@ -34,16 +34,6 @@ priv fn fails_with(dir: str, args: [str]) -> std.json.Value needs { suite.World 
     suite.get(value, "error")?
 }
 
-/// The issue `id` in a `list` document.
-priv fn in_listing(listing: std.json.Value, id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    let issues = suite.get_list(listing, "issues")?
-    for i in 0..issues.len() {
-        let issue = suite.get(issues, "$i")?
-        if issue.get_view("id") == .Some(std.json.Value.Str(id.clone())) { return issue }
-    }
-    fail suite.broken("$id is not listed: $listing")
-}
-
 /// The absolute path that zban reports for `path`, relative to the project root.
 priv fn reported(root: str, path: str) -> str needs { suite.World } fails { suite.Broken } {
     let resolved = try { std.sys.Fs.resolve(root)? } catch { e => fail suite.broken("$root: $e") }
@@ -65,9 +55,7 @@ priv fn progress(checked: u64, total: u64) -> std.json.Value needs { suite.World
 
 /// A JSON list of texts.
 priv fn texts(items: [str]) -> std.json.Value needs { suite.World } fails { suite.Broken } {
-    let list: Vec<str> = []
-    for item in items { list.push(item.clone()) }
-    suite.parse(std.json.encode(list))?
+    suite.parse(std.json.encode([item.clone() for item in items]))?
 }
 
 // @mara verifies REQ-AUTO-ARCHIVE
@@ -221,7 +209,7 @@ test "archived_issues_appear_everywhere_but_the_default_listing" {
             let found = suite.listed(root, args)?
             std.test.assert_msg(found == expected, "list $args: $found")
         }
-        let a = in_listing(suite.ok(root, ["list", "--all"])?, A)?
+        let a = suite.issue_of(suite.ok(root, ["list", "--all"])?, A)?
         assert suite.get_str(a, "status")? == "cancelled"
         assert suite.get_str(a, "path")? == reported(root, suite.archived(A))?
 
@@ -271,7 +259,7 @@ test "archived_issues_appear_everywhere_but_the_default_listing" {
 priv fn listed_progress(root: str, args: [str], id: str) -> std.json.Value needs { suite.World } fails { suite.Broken } {
     let all: Vec<str> = ["list"]
     for arg in args { all.push(arg.clone()) }
-    suite.get(in_listing(suite.ok(root, all)?, id)?, "checklist")?
+    suite.get(suite.issue_of(suite.ok(root, all)?, id)?, "checklist")?
 }
 
 /// The line of issue `id` in the text that `list` with `args` prints.
