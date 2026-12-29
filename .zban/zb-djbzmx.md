@@ -32,3 +32,5 @@ The Blood program is on `main` since #130, still as 1.0.0. The user chose a rele
 - 2.0.0-rc.5 is on npm under `next` since 2026-12-27 (zb-prg5mb). Its npm command is the native program, so an update must allow the install script.
 
 - 2.0.0-rc.6 is on npm under `next` since 2026-12-28 (zb-g6tjmf). It has the fixes since rc.5, most of them for `check` and for issue files that are links.
+
+- 2.0.0-rc.7 is on npm under `next` since 2026-12-29 (zb-02vp6x). It adds the TypeScript bindings. The program is the same as rc.6.

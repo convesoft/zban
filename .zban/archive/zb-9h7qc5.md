@@ -42,13 +42,13 @@ Each function also takes `bin` and `signal`.
 
 ## For t3f-8b9rk2
 
-The issue t3f-8b9rk2 in araketski/t3code can use these bindings instead of a parser of its own, from the first release after 2.0.0-rc.6. What its tracker package has to decide itself:
+The issue t3f-8b9rk2 in araketski/t3code can use these bindings instead of a parser of its own, from 2.0.0-rc.7, which is on npm under `next`. What its tracker package has to decide itself:
 
 - zban records no update time. `IssueSummary.updatedAt` there needs a value, such as `closed_at ?? created_at`. Pages are ordered by creation, also when the interface asks for `updated`.
 - `labels` there means every one of the labels. `listIssues` has no filter for tags.
 - Links there are compared in lower case, but folder names can differ only in case. Do not change the case of `directory`.
 - The package does not install on Windows. Declare it as an optional dependency and load it with `import()`.
-- pnpm must allow the install script of `@convesoft/zban` (`allowBuilds`). Otherwise, and in a bundled server, set `bin`.
+- pnpm must allow the install script of `@convesoft/zban` (`allowBuilds`), and npm with `allowScripts` in `package.json`. Otherwise, and in a bundled server, set `bin`.
 
 ## Summary of Changes
 
