@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, expectTypeOf, test } from "vitest";
@@ -9,14 +9,16 @@ import {
 } from "./index.mts";
 
 const bin = process.env["ZBAN_BIN"] ?? "";
+let root: string;
 let directory: string;
 
 beforeEach(() => {
   if (!path.isAbsolute(bin)) throw new Error("ZBAN_BIN names no zban to test: run scripts/test-bindings.sh");
-  directory = realpathSync(mkdtempSync(path.join(tmpdir(), "zban bindings #")));
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "zban bindings #")));
+  directory = root;
   zban("init", "--prefix", "web");
 });
-afterEach(() => rmSync(directory, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function zban(...args: string[]): string {
   return execFileSync(bin, args, { cwd: directory, encoding: "utf8" });
@@ -141,6 +143,34 @@ test("many keys give their issues in order, without those that cannot be read", 
 });
 
 // @mara verifies REQ-TYPESCRIPT-READS
+test("keys ignore the case of ASCII letters only, as zban does", async () => {
+  write("web-00000k", "2026-01-01T00:00:00Z");
+  expect(keys(await getIssues({ directory, bin, keys: ["WEB-00000K"] }))).toEqual(["web-00000k"]);
+  expect(keys(await getIssues({ directory, bin, keys: ["web-00000\u212a"] }))).toEqual([]);
+});
+
+// @mara verifies REQ-TYPESCRIPT-READS
+test("the folder means the same as on the command line", async () => {
+  const outer = create("Outer");
+  const other = path.join(root, "other");
+  mkdirSync(path.join(other, "sub"), { recursive: true });
+  directory = other;
+  zban("init", "--prefix", "web");
+  const inner = create("Inner");
+  symlinkSync(path.join(other, "sub"), path.join(root, "link"));
+  expect(keys(await listIssues({ directory: `${root}/link/..`, bin }))).toEqual([inner]);
+
+  mkdirSync(path.join(root, "-=x"));
+  const before = process.cwd();
+  process.chdir(root);
+  try {
+    for (const relative of ["", ".", "-=x"]) expect(keys(await listIssues({ directory: relative, bin })), relative).toEqual([outer]);
+  } finally {
+    process.chdir(before);
+  }
+});
+
+// @mara verifies REQ-TYPESCRIPT-READS
 test("a failure has the code of zban", async () => {
   await expect(getIssue({ directory, bin, key: "web-zzzzzz" })).rejects.toMatchObject({ name: "ZbanError", code: "not_found" });
   await expect(getIssue({ directory, bin, key: "--help" })).rejects.toMatchObject({ code: "not_found" });
@@ -154,6 +184,10 @@ test("a failure has the code of zban", async () => {
 test("a program that gives no answer is unavailable", async () => {
   const missing = path.join(directory, "missing");
   await expect(listIssues({ directory, bin: missing })).rejects.toMatchObject({ code: "unavailable" });
+  // The system refuses to start a program with these arguments.
+  for (const search of ["a\0b", "x".repeat(3_000_000)]) {
+    await expect(listIssues({ directory, bin, search })).rejects.toMatchObject({ name: "ZbanError", code: "unavailable" });
+  }
   // What the command prints until its install script is allowed.
   await expect(listIssues({ directory, bin: fakeProgram("", 127) })).rejects.toMatchObject({ code: "unavailable", message: "a reason" });
 });

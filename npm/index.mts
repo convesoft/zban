@@ -281,7 +281,9 @@ export async function getIssues(
 ): Promise<Pick<IssuePage, "issues" | "warnings">> {
   const { issues, warnings } = await run(options, ["list", "--all"], schemas.list);
   const byKey = new Map(issues.map((issue) => [issue.id, issue]));
-  const found = [...new Set(options.keys.map((key) => key.toLowerCase()))].flatMap((key) => byKey.get(key) ?? []);
+  // zban ignores the case of ASCII letters only, and `toLowerCase` also turns the Kelvin sign into a `k`.
+  const keys = options.keys.map((key) => key.replace(/[A-Z]/g, (letter) => letter.toLowerCase()));
+  const found = [...new Set(keys)].flatMap((key) => byKey.get(key) ?? []);
   return { issues: found.map(withExtras), warnings };
 }
 
@@ -340,7 +342,10 @@ function withExtras<I extends ListedIssue | ShownIssue>(issue: I): I & IssueExtr
 /** Runs zban and returns its JSON document, which fits `schema`. */
 async function run<S>(options: ProjectOptions, args: readonly string[], schema: S & Schema): Promise<Value<S>> {
   const bin = options.bin ?? fileURLToPath(new URL("../bin/zban", import.meta.url));
-  const { stdout, stderr, error } = await execute(bin, ["--json", "--directory", path.resolve(options.directory), ...args], options.signal);
+  // zban refuses a value that starts with a hyphen. `path.resolve` would read `link/..` as the folder that
+  // holds the link, and the system reads it as the parent of the link's target.
+  const directory = path.isAbsolute(options.directory) ? options.directory : `./${options.directory}`;
+  const { stdout, stderr, error } = await execute(bin, ["--json", "--directory", directory, ...args], options.signal);
   if (error?.name === "AbortError") throw error;
 
   const document = parseJson(stdout);
@@ -356,10 +361,15 @@ async function run<S>(options: ProjectOptions, args: readonly string[], schema: 
 
 function execute(bin: string, args: readonly string[], signal: AbortSignal | undefined) {
   return new Promise<{ stdout: string; stderr: string; error: Error | null }>((resolve) => {
-    // The default limit of 1 MB is less than the output for a few thousand issues.
-    execFile(bin, args, { maxBuffer: Infinity, ...(signal && { signal }) }, (error, stdout, stderr) => {
-      resolve({ stdout, stderr, error });
-    });
+    try {
+      // The default limit of 1 MB is less than the output for a few thousand issues.
+      execFile(bin, args, { maxBuffer: Infinity, ...(signal && { signal }) }, (error, stdout, stderr) => {
+        resolve({ stdout, stderr, error });
+      });
+    } catch (error) {
+      // Node throws for some arguments that no program can get, such as a text with a NUL or a too long one.
+      resolve({ stdout: "", stderr: "", error: error instanceof Error ? error : new Error(String(error)) });
+    }
   });
 }
 
