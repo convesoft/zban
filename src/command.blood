@@ -2,7 +2,7 @@
 /// output and an exit status.
 namespace zban
 
-priv const VERSION: str = "2.0.0-rc.6"
+priv const VERSION: str = "2.0.0-rc.7"
 
 /// The program's arguments. `cli` reads them, writes the help and words the usage errors.
 /// `--json` and `--directory` may also stand after the command.
