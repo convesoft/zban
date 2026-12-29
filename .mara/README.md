@@ -6,6 +6,7 @@ Install the repository's Mara version and fetch the pinned grammars.
 pnpm install --frozen-lockfile
 pnpm mara --no-daemon code add blood
 pnpm mara --no-daemon code add yaml
+pnpm mara --no-daemon code add typescript
 pnpm mara --no-daemon schema validate
 pnpm mara --no-daemon project validate
 ```

@@ -32,6 +32,7 @@ jobs:
       - uses: ./.github/actions/install-blood
       - uses: ./.github/actions/install-tools
       - run: dev test
+      - run: dev test --variant bindings
 
   test-macos:
     # Off while no macOS runner is available, so nothing tests macOS. main requires this check, and
@@ -66,6 +67,7 @@ jobs:
           restore-keys: mara-grammars-${{ runner.os }}-
       - run: pnpm mara --no-daemon code add blood
       - run: pnpm mara --no-daemon code add yaml
+      - run: pnpm mara --no-daemon code add typescript
       - run: dev check --variant assumptions
       # Packing needs the programs for all four platforms, so only release.yml does it.
       # @mara enforces ADR-NPM-DISTRIBUTION

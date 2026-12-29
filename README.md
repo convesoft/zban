@@ -146,6 +146,16 @@ zban mcp            # MCP server over stdio
 zban prime          # agent guide for CLI-only agents and hooks
 ```
 
+To read issues from a TypeScript program, import the typed functions of the npm package:
+
+```ts
+import { listIssues } from "@convesoft/zban";
+
+const { issues } = await listIssues({ directory: ".", search: "parse", limit: 20 });
+```
+
+See [TypeScript](docs/typescript.mara.md) for all of them.
+
 ## Documentation
 
 The [documentation](docs/index.mara.md) pairs the user guide with the product goals,
@@ -154,6 +164,7 @@ requirements, decisions, and risks.
 - [What zban is](docs/product.mara.md)
 - [Issues](docs/issues.mara.md)
 - [Command line](docs/cli.mara.md)
+- [TypeScript](docs/typescript.mara.md)
 - [MCP server](docs/mcp.mara.md)
 - [Using zban with agents](docs/agents.mara.md)
 - [Decisions and risks](docs/decisions.mara.md)
@@ -165,7 +176,7 @@ without the repository.
 ## Development
 
 zban is written in Blood. `src/` is the Blood package. The tests in `tests/` run
-the program from outside. The specification is maintained with
+the program from outside. `npm/` holds the TypeScript bindings. The specification is maintained with
 [Mara](https://github.com/convesoft/mara); see [`.mara/README.md`](.mara/README.md)
 for setup. Contributors and coding agents start with [AGENTS.md](AGENTS.md).
 

@@ -234,6 +234,9 @@ jobs:
           aarch64-apple-darwin darwin-arm64
           x86_64-apple-darwin darwin-x64
           END
+      # dev-npm runs no scripts and fails if these files are missing.
+      - name: Compile the TypeScript bindings
+        run: pnpm run build:bindings
       # Fails if a program is for another platform, has another version or is not executable in its
       # package, or if a package lacks a file.
       # @mara enforces ADR-NPM-DISTRIBUTION
@@ -291,6 +294,22 @@ jobs:
           "$zban" --version | grep -Fx "zban $VERSION"
           "$zban" init
           "$zban" check
+      # The bindings find the program of their own package, without `bin`.
+      # @mara verifies ADR-TYPESCRIPT-BINDINGS
+      - name: Read an issue with the installed bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/with-npm"
+          node_modules/.bin/zban --directory "$RUNNER_TEMP/npm-project" create "Read me" --body "The body"
+          cat > read.mjs <<'END'
+          import { getIssue, listIssues } from "@convesoft/zban";
+          const directory = process.argv[2];
+          const { issues: [{ id }] } = await listIssues({ directory, search: "read me" });
+          const { body } = await getIssue({ directory, key: id });
+          if (body.trim() !== "The body") throw new Error(`unexpected body: ${body}`);
+          END
+          node read.mjs "$RUNNER_TEMP/npm-project"
       # @mara verifies ADR-NPM-DISTRIBUTION
       - name: Install the packed files with pnpm and run zban
         shell: bash

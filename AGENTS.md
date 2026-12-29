@@ -18,6 +18,7 @@ rules below add to the guide.
 
 zban tracks issues in Markdown files in the repository. The program is the Blood
 package in `src/`. The tests that drive it from outside are in `tests/`, a second Blood package.
+`npm/` holds the TypeScript bindings of the npm package and their tests (`ADR-TYPESCRIPT-BINDINGS`).
 Keep the tool small (`GOAL-SMALL-TOOL`). Read `ADR-SMALL-SCOPE` before proposing a new
 capability.
 V1 excludes claims, cross-worktree state, Git automation, agent execution,
@@ -39,7 +40,8 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 | Command | Tools and environment | Duration | Tests run | Report format and path if any |
 | --- | --- | --- | --- | --- |
 | `dev test [NAME]` | `scripts/test.sh`: the tests in `src/`, then those in `tests/`, against a debug build. Needs Blood. | 28 s, then 29 s | Yes | None. Results go to the terminal. |
-| `dev check` | `pnpm run check`: `blood check` for both packages. Needs pnpm and Blood. | 3 s, then 1 s | No | None |
+| `dev test --variant bindings` | `scripts/test-bindings.sh`: the tests in `npm/` with Vitest, against a debug build or `ZBAN_BIN`. Needs pnpm, Blood and Node. | 2 s | Yes | None |
+| `dev check` | `pnpm run check`: `blood check` for both packages and `tsc` for `npm/`. Needs pnpm, Blood and Node. | 3 s, then 1 s | No | None |
 | `dev check --variant assumptions` | `pnpm run check:assumptions`: `zban check` and Mara's schema and project validation. Needs pnpm and a host that Mara supports (see below). It uses the zban that `package.json` pins, so raise that pin when the issue format changes. | 2 s | No | None |
 | `dev verify contracts` | `pnpm run verify:contracts`: every test, then Mara's gate `tests-passed` for each contract with linked tests. Runs `dev check` first. For a failed test it prints only the place, name and state, so run `dev test NAME` for the rest. Needs all of the above. | Like `dev checks` | Yes | The rows of each Mara query as JSON in `target/contracts/`. |
 | `dev verify guards [PATTERN]` or `[PART/PARTS]` | `pnpm run verify:guards`: breaks each guard against lost or partial writes in a scratch copy and requires a failing test. Needs pnpm and Blood. | 21 min, or 8 min as three calls at once: `1/3`, `2/3` and `3/3` | Yes | None |
@@ -65,6 +67,8 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
   for the form. Follow each `start`, `connect` or temporary directory with the `defer` that its
   comment names. A failed `assert` ends the test without running any `defer`, a failed `?` runs
   them. So check with `suite.require` while a zban runs.
+- A change to the JSON output of `list` or `show` also changes the schema in `npm/index.mts`. The tests
+  there fail for a field that the schema lacks.
 - To run these tests against another executable, set `ZBAN_BIN` to its absolute path:
   `ZBAN_BIN=/path/to/zban scripts/test.sh`. It must be a debug build, because the tests of
   interrupted writes need the pause. Give a new one of those `@tag("pause")`. For a release build, run
@@ -86,7 +90,7 @@ from a laptop with 4 threads, first in a new worktree, then again after an edit.
 - In a fresh checkout, install the Blood release that `src/package.blood` pins, then run
   `dev setup`. `dev doctor` names missing programs that `dev setup`, `dev build`, `dev checks` and the
   MCP servers need. The table lists the tools of every command. On a new machine, also run
-  `pnpm mara --no-daemon code add blood` and the same with `yaml`. Every build
+  `pnpm mara --no-daemon code add blood` and the same with `yaml` and `typescript`. Every build
   needs `clang`. Release builds on Linux also need `musl-dev` and `lld`. For the benchmark, put the
   program of the [Hyperfine 2.0.0 release](https://github.com/sharkdp/hyperfine/releases/tag/v2.0.0) on `PATH`,
   because Ubuntu's package is version 1.
@@ -181,7 +185,7 @@ pnpm mara --no-daemon query view enforcement-map --limit 100
 ```
 
 Put one marker per comment line above the declaration or check. Use `//`
-in Blood and `#` in workflows. In Blood, put it below the `///` lines and above
+in Blood and TypeScript, and `#` in workflows. In Blood, put it below the `///` lines and above
 any `@derive`. Register other file families in `.mara/config.toml`.
 
 - `// @mara implements REQ-READY` identifies an implementation boundary.
