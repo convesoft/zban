@@ -33,7 +33,8 @@ there for `.zban/`. Every function also takes a `signal` to stop the program.
   case, so `ENG-123` of another tracker never matches. In prose, a word such as `re-create`
   also has this form. Pass the candidates to `getIssues` to find the real ones.
 - `issueUrl({ directory, key })` writes a link such as `zban:///home/me/project/zb-n938cw`.
-  `parseIssueUrl(url)` reads it, and returns `null` for any other URL.
+  `parseIssueUrl(url)` reads it, and returns `null` for any other URL. `directory` must be the
+  absolute path of the folder that holds `.zban/`, without `.` or `..`.
 - A link names the folder that holds `.zban/`, not the file, so closing an issue does not
   change it. Another worktree or machine has another folder and so another link.
 - `stateOf(status)`, `OPEN_STATUSES` and `CLOSED_STATUSES` map each status to `open` or
@@ -99,7 +100,7 @@ A failure has a stable code: that of the program, `unavailable` if the program g
 
 The npm package tells the form of a zban key from the keys of other trackers, without access to a project. Every ID that zban can create matches.
 
-An issue link is `zban://`, the absolute path of the folder that holds `.zban/` with each part percent-encoded, `/` and the key. Reading a link gives back the same folder and key. Any other URL is no issue link. Closing or reopening an issue does not change its link.
+An issue link is `zban://`, the absolute path of the folder that holds `.zban/` with each part percent-encoded, `/` and the key. Reading a link gives back the same folder and key. A folder that is not absolute or has a part `.` or `..` has no link, and neither has a text that is no key. Any other URL is no issue link. Closing or reopening an issue does not change its link.
 
 ## Decisions
 

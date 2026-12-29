@@ -308,10 +308,18 @@ export interface IssueLink {
   readonly key: string;
 }
 
-/** The link of an issue: `zban://`, the folder that holds `.zban/`, `/` and the key. */
+/**
+ * The link of an issue: `zban://`, the folder that holds `.zban/`, `/` and the key. Throws a
+ * `ZbanError` with the code `usage` for a key in another form, and for a folder that is not absolute
+ * or has a part `.` or `..`, because only the file system knows which folder that is.
+ */
 // @mara implements REQ-ISSUE-LINKS
 export function issueUrl({ directory, key }: IssueLink): string {
-  const parts = path.resolve(directory).split(path.sep).filter((part) => part !== "");
+  const parts = directory.split("/").filter((part) => part !== "");
+  if (!directory.startsWith("/") || !parts.every(isFolderName)) {
+    throw new ZbanError("usage", `a link needs an absolute folder without \`.\` or \`..\`, not ${directory}`);
+  }
+  if (!isIssueKey(key)) throw new ZbanError("usage", `not a zban key: ${key}`);
   return `zban:///${[...parts, key].map(encodeURIComponent).join("/")}`;
 }
 
@@ -327,9 +335,13 @@ export function parseIssueUrl(url: string | URL): IssueLink | null {
     return null;
   }
   const key = parts.pop();
-  if (key === undefined || !isIssueKey(key)) return null;
+  if (key === undefined || !isIssueKey(key) || !parts.every(isFolderName)) return null;
   const link = { directory: `/${parts.join("/")}`, key };
   return issueUrl(link) === String(url) ? link : null;
+}
+
+function isFolderName(part: string): boolean {
+  return part !== "" && part !== "." && part !== ".." && !part.includes("/");
 }
 
 function withExtras<I extends ListedIssue | ShownIssue>(issue: I): I & IssueExtras {

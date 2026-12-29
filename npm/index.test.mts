@@ -158,7 +158,9 @@ test("the folder means the same as on the command line", async () => {
   zban("init", "--prefix", "web");
   const inner = create("Inner");
   symlinkSync(path.join(other, "sub"), path.join(root, "link"));
-  expect(keys(await listIssues({ directory: `${root}/link/..`, bin }))).toEqual([inner]);
+  const { issues } = await listIssues({ directory: `${root}/link/..`, bin });
+  expect(keys({ issues })).toEqual([inner]);
+  expect(issues.map((issue) => parseIssueUrl(issue.url))).toEqual([{ directory: other, key: inner }]);
 
   mkdirSync(path.join(root, "-=x"));
   const before = process.cwd();
@@ -257,11 +259,21 @@ test("a link gives back the folder and the key", () => {
 });
 
 // @mara verifies REQ-ISSUE-LINKS
+test("a link refuses a folder or key that it cannot name", () => {
+  const key = "zb-n938cw";
+  for (const directory of ["", ".", "a", "./a", "/a/link/..", "/a/./b", "/.."]) {
+    expect(() => issueUrl({ directory, key }), directory).toThrow(expect.objectContaining({ code: "usage" }));
+  }
+  expect(() => issueUrl({ directory: "/a", key: "ENG-123" })).toThrow(expect.objectContaining({ code: "usage" }));
+  expect(parseIssueUrl(issueUrl({ directory: "/a/..b/...", key }))).toEqual({ directory: "/a/..b/...", key });
+});
+
+// @mara verifies REQ-ISSUE-LINKS
 test("another URL is no issue link", () => {
   for (const url of [
     "https://linear.app/a/issue/ENG-123", "file:///a/.zban/zb-n938cw.md", "zban://host/a/zb-n938cw", "zban:///a/ENG-123",
     "zban:///a/zb-n938cw?x=1", "zban:///a/zb-n938cw#x", "zban:///a/%zz/zb-n938cw", "zban:///a%2Fb/zb-n938cw",
-    "zban:///a/../b/zb-n938cw", "zban:///", "zb-n938cw", "",
+    "zban:///a/../b/zb-n938cw", "zban:///a/%2e%2e/zb-n938cw", "zban:///a//zb-n938cw", "zban:///", "zb-n938cw", "",
   ]) {
     expect(parseIssueUrl(url), url).toBeNull();
   }

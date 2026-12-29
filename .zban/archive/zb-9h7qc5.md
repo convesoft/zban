@@ -52,9 +52,9 @@ The issue t3f-8b9rk2 in araketski/t3code can use these bindings instead of a par
 
 ## Summary of Changes
 
-- `npm/index.mts` holds the bindings, without runtime dependencies. One schema constant gives the types and checks the output. `npm/index.test.mts` has 19 tests, which run against the real program.
+- `npm/index.mts` holds the bindings, without runtime dependencies. One schema constant gives the types and checks the output. `npm/index.test.mts` has 20 tests, which run against the real program.
 - `dev.toml` packs `npm/` into `@convesoft/zban`, `release.yml` compiles it and reads an issue with the installed package, and `ci.yml` runs the tests. `dev checks` judges their results by contract.
-- `dev checks` passed: 321 test results, 36 contracts, 0 problems. `scripts/lint-workflows.sh` passed.
+- `dev checks` passed: 322 test results, 36 contracts, 0 problems. `scripts/lint-workflows.sh` passed.
 - `dev npm pack` packed the five packages in a scratch copy, with the programs of 2.0.0-rc.6 from npm. After `npm install` of these files, the bindings read an issue with the packed program. With the install script blocked, they fail with `unavailable` and the text on how to allow it. The packed types compile with the module resolutions `NodeNext` and `Bundler`.
 - Twelve faults put into the bindings one at a time each made a test fail.
 - Not run: the changed `release.yml`, which runs in the dry run of the next release, and anything on macOS.
