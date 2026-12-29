@@ -8,4 +8,4 @@ if [ -z "${ZBAN_BIN:-}" ]; then
   ZBAN_BIN=$(pwd -P)/src/out/zban-debug
 fi
 export ZBAN_BIN
-exec node_modules/.bin/vitest run --root npm "$@"
+exec node_modules/.bin/vitest run --dir npm "$@"
