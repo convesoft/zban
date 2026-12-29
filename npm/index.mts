@@ -317,7 +317,7 @@ export interface IssueLink {
 export function issueUrl({ directory, key }: IssueLink): string {
   const parts = directory.split("/").filter((part) => part !== "");
   if (!directory.startsWith("/") || !parts.every(isFolderName)) {
-    throw new ZbanError("usage", `a link needs an absolute folder without \`.\` or \`..\`, not ${directory}`);
+    throw new ZbanError("usage", `a link needs a valid absolute folder without \`.\` or \`..\`, not ${directory}`);
   }
   if (!isIssueKey(key)) throw new ZbanError("usage", `not a zban key: ${key}`);
   return `zban:///${[...parts, key].map(encodeURIComponent).join("/")}`;
@@ -340,8 +340,9 @@ export function parseIssueUrl(url: string | URL): IssueLink | null {
   return issueUrl(link) === String(url) ? link : null;
 }
 
+/** Whether a link can name this folder. No path has a NUL, and half a surrogate pair has no percent-encoding. */
 function isFolderName(part: string): boolean {
-  return part !== "" && part !== "." && part !== ".." && !part.includes("/");
+  return part !== "" && part !== "." && part !== ".." && !/[/\0\p{Surrogate}]/u.test(part);
 }
 
 function withExtras<I extends ListedIssue | ShownIssue>(issue: I): I & IssueExtras {

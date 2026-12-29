@@ -250,7 +250,7 @@ test("the key pattern accepts every ID of zban and no key of another tracker", (
 test("a link gives back the folder and the key", () => {
   const key = "zb-n938cw";
   expect(issueUrl({ directory: "/home/me/project", key })).toBe("zban:///home/me/project/zb-n938cw");
-  for (const directory of ["/", "/a b", "/ü/#1?x", "/100%", "/a%2Fb", "/A/b;c@d:e", "/it's (new)", "/back\\slash"]) {
+  for (const directory of ["/", "/a b", "/ü/#1?x", "/100%", "/a%2Fb", "/A/b;c@d:e", "/it's (new)", "/back\\slash", "/\u{1f600}"]) {
     const url = issueUrl({ directory, key });
     expect(parseIssueUrl(url), url).toEqual({ directory, key });
     // A URL object must not rewrite it.
@@ -261,7 +261,7 @@ test("a link gives back the folder and the key", () => {
 // @mara verifies REQ-ISSUE-LINKS
 test("a link refuses a folder or key that it cannot name", () => {
   const key = "zb-n938cw";
-  for (const directory of ["", ".", "a", "./a", "/a/link/..", "/a/./b", "/.."]) {
+  for (const directory of ["", ".", "a", "./a", "/a/link/..", "/a/./b", "/..", "/a\0b", "/\ud800"]) {
     expect(() => issueUrl({ directory, key }), directory).toThrow(expect.objectContaining({ code: "usage" }));
   }
   expect(() => issueUrl({ directory: "/a", key: "ENG-123" })).toThrow(expect.objectContaining({ code: "usage" }));
@@ -273,7 +273,8 @@ test("another URL is no issue link", () => {
   for (const url of [
     "https://linear.app/a/issue/ENG-123", "file:///a/.zban/zb-n938cw.md", "zban://host/a/zb-n938cw", "zban:///a/ENG-123",
     "zban:///a/zb-n938cw?x=1", "zban:///a/zb-n938cw#x", "zban:///a/%zz/zb-n938cw", "zban:///a%2Fb/zb-n938cw",
-    "zban:///a/../b/zb-n938cw", "zban:///a/%2e%2e/zb-n938cw", "zban:///a//zb-n938cw", "zban:///", "zb-n938cw", "",
+    "zban:///a/../b/zb-n938cw", "zban:///a/%2e%2e/zb-n938cw", "zban:///a//zb-n938cw",
+    "zban:///a/\ud800/zb-n938cw", "zban:///a/%00b/zb-n938cw", "zban:///\ud83d\ude00/zb-n938cw", "zban:///", "zb-n938cw", "",
   ]) {
     expect(parseIssueUrl(url), url).toBeNull();
   }
