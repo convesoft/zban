@@ -5,8 +5,10 @@
   "license": "MIT OR Apache-2.0",
   "scripts": {
     "benchmark:cli": "node bench/cli.mjs",
-    "check": "scripts/blood check && scripts/blood --tests check",
+    "build:bindings": "tsc -p npm/tsconfig.build.json",
+    "check": "scripts/blood check && scripts/blood --tests check && tsc -p npm",
     "check:assumptions": "zban check && mara --no-daemon schema validate && mara --no-daemon project validate",
+    "test:bindings": "scripts/test-bindings.sh",
     "verify:contracts": "node scripts/verify-contracts.mjs",
     "verify:guards": "node scripts/verify-guards.mjs"
   },
@@ -14,7 +16,10 @@
     "@convesoft/dev": "0.5.1",
     "@convesoft/dev-npm": "0.5.1",
     "@convesoft/mara": "0.4.1-rc.4",
-    "@convesoft/zban": "2.0.0-rc.3"
+    "@convesoft/zban": "2.0.0-rc.3",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "packageManager": "pnpm@12.21.0"
 }

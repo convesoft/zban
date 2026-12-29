@@ -160,8 +160,9 @@ notes would expose unrelated work.
 | Contributes to | [GOAL-AGENT-WORKFLOW](product.mara.md#01M764FJ3Z3VPB3JGPG1P94AXW) |
 | Enforcement | structural |
 
-Ship a main package with the command and versioned docs, and exact optional dependencies
-on four platform packages, which hold the program and its notices. `[extension.npm]` in
+Ship a main package with the command, versioned docs and the
+[TypeScript bindings](typescript.mara.md), and exact optional dependencies on four platform
+packages, which hold the program and its notices. `[extension.npm]` in
 `dev.toml` declares them, and `dev npm` packs, publishes and checks them, so zban has no npm
 scripts of its own. It uses npm for all of this. The npm of the runner is enough, except to
 publish, because Trusted Publishing needs npm 11.5.1 or later. Publishing with pnpm would need no

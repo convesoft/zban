@@ -168,3 +168,9 @@ include = ["src/**/*.blood", "tests/*.blood"]
 comment_prefixes = ["//", "///"]
 grammar = { version = "0.0.24", checksum = "blake3:412c06e46d6556e127f84d04a76532bd3f531bba674d28d18155b02753a237e7" }
 tests = { commit = "8ac9f3d0390eaea43993214d7074988eaf3d368b", checksum = "blake3:575186f7fb902833f7587c50641a76d794b13aae570b4b4f9337eb3c496b3a03" }
+
+[code.languages.typescript]
+include = ["npm/*.mts"]
+comment_prefixes = ["//"]
+grammar = { version = "0.23.2", checksum = "blake3:5ca218b308ae51189c7c2fbae1282d1efb0cdaa1998fa2ca69a111e8027d0b86" }
+tests = { commit = "f5de49e19e36587bcc63ba94f00bc0a45d155f57", checksum = "blake3:e884f580e6b6f22c3e68eefd24623b347281c20679d12f8dc24b7905f6ba4aa6" }

@@ -6,6 +6,7 @@ Start with [what zban is](product.mara.md) for the goals and limits of the tool.
 | --- | --- |
 | [Issues](issues.mara.md) | Edit issue files, interpret readiness, and repair the backlog |
 | [Command line](cli.mara.md) | Run commands and interpret JSON results and errors |
+| [TypeScript](typescript.mara.md) | Read issues from a TypeScript program |
 | [MCP server](mcp.mara.md) | Configure a client and select a project for each tool call |
 | [Using zban with agents](agents.mara.md) | Load the workflow guide and hand off work |
 | [Decisions and risks](decisions.mara.md) | Understand the tradeoffs and known limits |

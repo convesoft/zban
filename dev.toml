@@ -22,6 +22,10 @@ weight = "light"
 run = "scripts/test.sh"
 weight = "light"
 
+[task.test.variant.bindings]
+run = "pnpm run test:bindings"
+weight = "light"
+
 [task.check]
 run = "pnpm run check"
 weight = "light"
@@ -74,9 +78,10 @@ environment = "npm"
 
 [[extension.npm.package]]
 name = "@convesoft/zban"
-description = "A file-based issue tracker for you and your coding agents: Markdown issues in your repository, managed through a CLI and MCP server"
 platforms = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"]
 program = "dist/{platform}/zban"
 launcher = "direct"
+# The TypeScript bindings. `pnpm run build:bindings` makes the files that its package.json names.
+from = "npm"
 files = ["docs"]
 platform_files = ["dist/{platform}/THIRD-PARTY-NOTICES.txt"]

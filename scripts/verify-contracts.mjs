@@ -58,8 +58,16 @@ function bloodRows(folder, options = []) {
 const inside = bloodRows('src');
 const outside = bloodRows('tests', ['--tests']);
 
+
+/** Runs the tests of the TypeScript bindings and returns their rows. */
+function bindingsRows() {
+  const report = path.join(dir, 'vitest.json');
+  run('scripts/test-bindings.sh', ['--includeTaskLocation', '--reporter=json', `--outputFile.json=${report}`], { env, mayFail: true });
+  return read('vitest', [report, '--reporter', 'vitest']);
+}
+
 const cases = path.join(dir, 'cases.json');
-fs.writeFileSync(cases, JSON.stringify([...inside, ...outside]));
+fs.writeFileSync(cases, JSON.stringify([...inside, ...outside, ...bindingsRows()]));
 
 const inputs = ['--input', `candidate=${candidate}`, '--input', `test_case=@${cases}`, '--complete', 'test_case'];
 
