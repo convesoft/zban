@@ -15,7 +15,7 @@
   "devDependencies": {
     "@convesoft/dev": "0.5.1",
     "@convesoft/dev-npm": "0.5.1",
-    "@convesoft/mara": "0.4.1-rc.4",
+    "@convesoft/mara": "0.4.1-rc.6",
     "@convesoft/zban": "2.0.0-rc.3",
     "@types/node": "26.6.12",
     "typescript": "7.1.2",
