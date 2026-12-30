@@ -159,9 +159,7 @@ priv fn plain_round_trips(value: str) -> bool {
         if needs_escape(c) { return false }
     }
     // `yaml` reads an integer that needs more than 64 bits as a string. Other parsers do not.
-    if (value.starts_with("0x") || value.starts_with("0o")) && value.len() > 2 && are_digits(value[2..], value.starts_with("0x")) {
-        return false
-    }
+    if is_yaml_int(value) { return false }
     let source = "title: $value\n"
     let doc = yaml.parse(source) catch { yaml.Error { .. } => return false }
     let .Some(root) = doc.root_id() else { return false }
@@ -171,10 +169,20 @@ priv fn plain_round_trips(value: str) -> bool {
         && doc.as_f64(id).is_none()
 }
 
-/// Whether `text` has only hexadecimal or octal digits.
-priv fn are_digits(text: str, hexadecimal: bool) -> bool {
+/// Whether `value` is a YAML 1.2.2 Core Schema integer, which other parsers may read as a number
+/// even when `yaml` reads it as a string.
+priv fn is_yaml_int(value: str) -> bool {
+    if value.starts_with("0o") { return are_digits(value[2..], "01234567") }
+    if value.starts_with("0x") { return are_digits(value[2..], "0123456789abcdefABCDEF") }
+    let digits = if value.starts_with("+") || value.starts_with("-") { value[1..] } else { value }
+    are_digits(digits, "0123456789")
+}
+
+/// Whether `text` is not empty and has only bytes from `digits`.
+priv fn are_digits(text: str, digits: str) -> bool {
+    if text.is_empty() { return false }
     for i in 0..text.len() {
-        if std.bytes.find_byte_opt(if hexadecimal { "0123456789abcdefABCDEF" } else { "01234567" }, text.byte(i)).is_none() { return false }
+        if std.bytes.find_byte_opt(digits, text.byte(i)).is_none() { return false }
     }
     true
 }

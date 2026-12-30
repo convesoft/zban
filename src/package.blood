@@ -3,7 +3,7 @@ Package {
     name: "zban"
     version: "2.0.0-rc.7"
     entry: "zban.main"
-    toolchain: "0.0.25"
+    toolchain: "0.0.28"
     deps: [
         Dep { name: "mcp", source: .Blood, caps: [] }
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }

@@ -25,7 +25,7 @@ pub fn serve_mcp(start: str)
     try {
         let config = mcp.Session.Config.new("zban", VERSION.clone())
         config.instructions = .Some(instructions)
-        // 16 MiB with the line feed. The package's default of 4 MiB refuses bodies that zban accepts.
+        // 16 MiB with the line feed.
         config.max_message_bytes = 16 * 1024 * 1024 - 1
         let tools: Vec<mcp.Tool> = []
         for spec in tool_specs() {
@@ -60,7 +60,7 @@ priv fn call_tool(start: str, name: str, raw: str) -> mcp.Tool.Result
         }
     }
     let structured = mcp.JsonObject.parse(text)?
-    mcp.Tool.Result { content: [.Text(text)], structured: .Some(structured), status }
+    mcp.Tool.Result { content: [.Text(text)], structured: .Some(structured.into_value()), status }
 }
 
 /// Runs the operation of tool `name` and returns its document.
