@@ -114,7 +114,7 @@ blocks the binary until you run `xattr -d com.apple.quarantine ~/.local/bin/zban
 ### From source
 
 zban is written in [Blood](https://github.com/anomalyco/blood). You need version
-0.0.25 exactly, with `blood` on your `PATH`. On Linux, also install musl, Clang
+0.0.28 exactly, with `blood` on your `PATH`. On Linux, also install musl, Clang
 and LLD, such as with `sudo apt-get install musl-dev clang lld` on Ubuntu. The
 build script needs Debian or Ubuntu there.
 

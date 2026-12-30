@@ -92,7 +92,7 @@ test "lines below an unknown key are kept up to the next key" {
 
 // @mara verifies REQ-PRESERVE-CONTENT
 test "an integer of any size is quoted" {
-    for text in ["0xFF", "0xffffffffffffffffff", "0o17", "0o7777777777777777777777777", "18446744073709551616", "1e999"] {
+    for text in ["0xFF", "0xffffffffffffffffff", "0o17", "0o7777777777777777777777777", "-9223372036854775809", "+18446744073709551616", "18446744073709551615", "18446744073709551616", "1e999"] {
         std.test.assert_eq(text, scalar(text), "\"$text\"")
     }
     for text in ["0x", "0xfg", "0o8", "0b1", "1e", "0xf f"] { std.test.assert_eq(text, scalar(text), text) }
